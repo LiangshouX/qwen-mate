@@ -55,7 +55,7 @@ class OpenFileHandler {
     /** Delay between attempts to locate the editor that shows the requested file. */
     private static final long SELECTION_RETRY_DELAY_MS = 50L;
     /** How many times to look for that editor before giving up on the range selection. */
-    private static final int MAX_SELECTION_ATTEMPTS = 20;
+    private static final int MAX_SELECTION_ATTEMPTS = 40; // ~2s in total: large files may need >1s
 
     private final HandlerContext context;
 
@@ -649,8 +649,9 @@ class OpenFileHandler {
             } else {
                 // The file itself was already opened and the caret placed by
                 // OpenFileDescriptor#navigate - only the range selection is lost.
+                // Do not navigate again here: a second navigate without a line
+                // would move the caret back to the start of the file.
                 LOG.warn("Editor not ready, skipped range selection for: " + virtualFile.getPath());
-                new OpenFileDescriptor(project, virtualFile).navigate(true);
             }
             return;
         }
@@ -686,6 +687,12 @@ class OpenFileHandler {
      */
     private static Editor findEditor(Project project, VirtualFile virtualFile) {
         FileEditorManager fileEditorManager = FileEditorManager.getInstance(project);
+        // Prefer the editor the user is actually looking at: when the same file is
+        // open in several splits, getAllEditors() order is not the focus order.
+        Editor selected = fileEditorManager.getSelectedTextEditor();
+        if (selected != null && isSameFile(selected, virtualFile)) {
+            return selected;
+        }
         for (FileEditor fileEditor : fileEditorManager.getAllEditors(virtualFile)) {
             if (fileEditor instanceof TextEditor textEditor) {
                 Editor editor = textEditor.getEditor();
@@ -693,10 +700,6 @@ class OpenFileHandler {
                     return editor;
                 }
             }
-        }
-        Editor selected = fileEditorManager.getSelectedTextEditor();
-        if (selected != null && isSameFile(selected, virtualFile)) {
-            return selected;
         }
         return null;
     }

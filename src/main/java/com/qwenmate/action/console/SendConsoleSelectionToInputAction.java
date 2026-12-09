@@ -51,6 +51,15 @@ public class SendConsoleSelectionToInputAction extends AnAction implements DumbA
     /** {@code null} when the key cannot be found on the running IDE. */
     private static final DataKey<Object> CONSOLE_VIEW_KEY = resolveConsoleViewKey(CONSOLE_VIEW_KEY_OWNERS);
 
+    static {
+        if (CONSOLE_VIEW_KEY == null) {
+            // Without the key the action silently stays disabled; log once so a
+            // future IDE rename is diagnosable instead of looking like a no-op.
+            LOG.warn("Console view DataKey not found in ExecutionDataKeys or LangDataKeys; "
+                    + "send-console-selection will stay disabled on this IDE");
+        }
+    }
+
     public SendConsoleSelectionToInputAction() {
         super(
                 QwenMateBundle.message("action.sendConsoleSelection.text"),

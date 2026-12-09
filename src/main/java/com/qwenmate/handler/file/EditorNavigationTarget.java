@@ -7,8 +7,8 @@ package com.qwenmate.handler.file;
  * 这样边界行为（空文件、行号越界、区间裁剪、空区间）可以脱离 IDE 直接单测，
  * 而不必起一个真实的编辑器窗口。</p>
  *
- * <p>行号对外一律是 <b>1 起始</b>（与用户在消息里写的 {@code file.py:100} 一致），
- * 内部换算成 <b>0 起始</b>的行下标。</p>
+ * <p>{@link #resolve} 的入参行号是 <b>1 起始</b>（与用户在消息里写的 {@code file.py:100} 一致），
+ * 内部换算成 <b>0 起始</b>的下标；{@link #line()} 返回的也是 <b>0 起始</b>下标。</p>
  */
 public final class EditorNavigationTarget {
 
