@@ -287,10 +287,11 @@
 - 控制台发送选中文本：反射解析的 `DataKey` 在 233 与 263 上都能取到
 - Java 类跳转：`OpenSourceUtil.navigate` 与原 `Navigatable.navigate` 的行为差异（尤其跳转到库中 class 的反编译场景）
 
-**本地复现**（无需账号）：
+**本地复现**（无需账号；脚本随仓库提供）：
 
 ```bash
-bash "Compatibility verification/qwenmate-verifier-reports/run_local_verification.sh" 1.1.1 2026.3
+bash docs/compatibility/scripts/run_verifier_local.sh \
+  build/distributions/qwen-mate-1.1.1.zip "/path/to/IntelliJ IDEA 2026.3"
 ```
 
 修完后 263.7307.200 的判定应为 `Compatible.`（无弃用、无 override-only）。
