@@ -646,3 +646,43 @@ Gradle 侧的 `externalPrefixes = ['com.jetbrains.python']` 就是为屏蔽这�
 - [Embedded Browser (JCEF)](https://plugins.jetbrains.com/docs/intellij/embedded-browser-jcef.html)
 - [2026.3: Breaking API change in Navigatable without announcement](https://platform.jetbrains.com/t/2026-3-breaking-api-change-in-navigatable-without-announcement/5252)
 - [How to correctly call NavigatablePsiElement.navigate()](https://platform.jetbrains.com/t/how-to-correctly-call-navigatablepsielement-navigate/3558)
+
+---
+
+## 8. 第三轮增补：`2026.3.2` (`263.9005.84`) 新增终端选区键弃用清零与 `2027.1` 前瞻预警
+
+### 8.1 上游溯源（`IJPL-259948` / `69559efd61`）与三大直接替换陷阱
+
+JetBrains 在 `2026.3.2`（`263.9005.22` Preview / `263.9005.84` GA，上游提交 `69559efd61`，对应 `IJPL-259948` *"Do not load classic terminal classes when checking if there is any selected text"*）将 `com.intellij.terminal.JBTerminalWidget.SELECTED_TEXT_DATA_KEY` 标记为 `@Deprecated`，并迁往新增的 `com.intellij.terminal.actions.TerminalPlatformDataKeys.CLASSIC_TERMINAL_SELECTED_TEXT_KEY`。原 `SendTerminalSelectionToInputAction` 对旧字段的直接引用会在 `2026.3.2` 上产生 1 条弃用告警。
+
+直接按 Javadoc 建议替换存在三处跨版本陷阱，均不可采用：
+
+| 常规改法 | `233` — `2026.3.1` 表现 | `2026.3.2+` (`263.9005.84`) 表现 | 否决依据 |
+|---|---|---|---|
+| 直接引用 `TerminalPlatformDataKeys.CLASSIC_TERMINAL_SELECTED_TEXT_KEY` | 编译基线 `243` 下类不存在无法编译；`< 2026.3.2` 运行时抛 `NoClassDefFoundError` | `TerminalPlatformDataKeys` 标注 `@ApiStatus.Experimental`，触发 Experimental API 告警 | 破坏兼容区间且引入实验 API 告警 |
+| 硬编码 `DataKey.create("com.intellij.terminal.JBTerminalWidget selected text")` | 正常命中 | **静默返回 `null`**（`2026.3.2` 已去掉底层 `DataKey` 字符串的包名前缀） | `2026.3.2+` 经典终端选区失效 |
+| 硬编码 `DataKey.create("JBTerminalWidget selected text")` | **静默返回 `null`**（`<= 2026.3.1` 注册名带完整包名前缀） | 正常命中 | `233` — `2026.3.1` 经典终端选区失效 |
+
+### 8.2 零告警跨版本方案：反射按序探测 + `TERMINAL_DATA_KEY` 二级兜底
+
+`SendTerminalSelectionToInputAction` 采用与 `SendConsoleSelectionToInputAction` 同构的双层解析策略：
+
+1. **主路径（反射按序探测官方 `DataKey<String>` 字段）**：类初始化时通过 `Class.forName` + `Field.get(null)` 按序读取：
+   - 第一顺位：`com.intellij.terminal.actions.TerminalPlatformDataKeys#CLASSIC_TERMINAL_SELECTED_TEXT_KEY`（`2026.3.2+` 命中，且避免提前触发 `JBTerminalWidget` 类加载）；
+   - 第二顺位：`com.intellij.terminal.JBTerminalWidget#SELECTED_TEXT_DATA_KEY`（`233` — `2026.3.1` 命中）。
+   - 校验字段为 `static` 且值为 `DataKey<?>`，兜住 `ReflectiveOperationException | LinkageError`，若均未命中仅输出单次 `LOG.warn`。编译产物常量池零 `@Deprecated` 字段引用、零 `@Experimental` 类引用。
+2. **二级兜底（`JBTerminalWidget.TERMINAL_DATA_KEY` 实例方法回退）**：当静态 `DataKey<String>` 未命中或取值为 `null` 时，回退读取 `e.getData(JBTerminalWidget.TERMINAL_DATA_KEY)` 并调用 `widget.getSelectedText()`。二者在 `233`、`243`、`263.9005.84` 及 `master` 均为公开稳定未废弃 API。
+
+### 8.3 本地字节码门禁与验证矩阵升级
+
+| 文件 | 升级内容 | 门禁效果 |
+|---|---|---|
+| `docs/compatibility/scripts/check_compiled_refs.py` | `WATCH` 纳入 `JBTerminalWidget.{SELECTED_TEXT_DATA_KEY, TERMINAL_DATA_KEY, getSelectedText}` 与 `TerminalPlatformDataKeys.CLASSIC_TERMINAL_SELECTED_TEXT_KEY`；将新旧两个选区 `DataKey` 列入 `DEPRECATED_DESTS` 并在 `dep_total > 0` 时 `return 1` | 本地毫秒级字节码扫描自动拦截弃用或 `@Experimental` 终端选区键残留（非零退出码阻断） |
+| `build.gradle` | `pluginVerification.ides` 的 `263` 上界从 `ide('IU', '263.7307.200', false)` 升至 `ide('IU', '263.9005.84', false)` | CI `./gradlew verifyPlugin` 直接覆盖 `2026.3.2` GA（含 `IJPL-259948`） |
+| `scripts/verify_platform_api_versions.py`、`scripts/audit_python_psi_apis.py` | 默认 `263` 源码核验标签从 `idea/263.7307.200` 升至 `idea/263.9005.84` | 平台 API 与 Python PSI 12 类源码审计基线对齐 `2026.3.2` GA |
+
+### 8.4 `2027.1` (`master` / `271.*`) 前瞻预警与暂缓策略
+
+对 `intellij-community` `master` 主线的超前核查识别出 1 项下一代大版本预备项，当前 `untilBuild = '263.*'` 周期采取暂缓策略：
+
+- **`FileEditorManager.closeFile(VirtualFile)`**（插件调用点：`InteractiveDiffManager.java:420`）：在 `idea/263.9005.84`（`2026.3.2` GA）中**未废弃、零告警**；在 `master`（`2027.1` / `271.*`）新标 `@Deprecated`，官方替代 `closeEditorTabs(VirtualFile)` 为 Kotlin `suspend` 方法且带 `@ApiStatus.Experimental`、在 `263.*` 中不存在。**决策**：`263.*` 周期保持现状不提前修改，留待未来 `untilBuild` 抬升至 `271.*` 时专题评估。（另确认 `master` 提交 `9fdb1f4f63` / `IJPL-258158` 拆分 `intellij.platform.terminal` 模块未改变 `com.intellij.terminal.*` 包名与类全限定名，现有 `terminal-features.xml` 可选依赖保持二进制兼容。）

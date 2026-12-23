@@ -7,7 +7,7 @@
 |---|---|
 | 需要几个 IDE | **1 个** —— 日常在用的那个（2026.2+ 更好）；233、Python 为可选项 |
 | 大概耗时 | 约 1 小时（含构建插件） |
-| 覆盖范围 | 本轮 5 个改动：URL 构造、DynamicBundle 委托、打开文件流程、控制台选区、类跳转 |
+| 覆盖范围 | 本轮 6 个改动：URL 构造、DynamicBundle 委托、打开文件流程、控制台选区、类跳转、终端选区 |
 
 ---
 
@@ -44,7 +44,7 @@ cd qwen-mate
 | A5 | 打开 `<F>:99999`（行号越界） | 夹到**最后一行**，不报错 | ☐ |
 | A6 | 打开**空文件** `:1` | 文件打开，不抛异常（可能无选区） | ☐ |
 | A7 | 打开**非文本文件**（如 `.png`）`:1` | 用默认编辑器打开，不抛异常 | ☐ |
-| A8 | 打开 `<F>:60-40`（区间倒置） | 只把光标移到第 60 行，**不产生选区** | ☐ |
+| A8 | 打开 `<F>:60-40`（区间倒置） | 文件正常打开，只把光标移到第 60 行，**不产生选区**（倒置结束行已归一化为单行定位） | ☐ |
 | A9 | 通过 **Skill** 触发打开文件 | 文件打开并聚焦 | ☐ |
 | A10 | 该文件**已在编辑器打开**时再次发指令 | 复用同一个标签页，光标定位到目标行 | ☐ |
 
@@ -155,7 +155,7 @@ Python PSI 的废弃状态已由静态审计证明（详见 `deprecation-audit-r
 |---|---|---|---|
 | F3.1 | 对 **233**（区间下界）跑 verifier | **0 弃用、0 override-only** | ✅ 已通过（2026-11-17） |
 | F3.2 | 对 **261**（近上界）跑 verifier | **0 弃用、0 override-only** | ✅ 已通过（2026-11-17） |
-| F3.3 | 对 **262 / 263** 跑 verifier | 同样 **0 弃用、0 override-only** | ☐ 待跑（走 CI） |
+| F3.3 | 对 **262 / 263（263.9005.84）** 跑 verifier | 同样 **0 弃用、0 override-only** | ☐ 待跑（走 CI） |
 | F3.4 | 打开 `build.gradle`，看 `pluginVerification { failureLevel = [...] }` | 列表含 `DEPRECATED_API_USAGES` + `OVERRIDE_ONLY_API_USAGES` | ✅ 已确认 |
 
 > **别被那一条 "compatibility problem" 吓到**：没有 Python 插件的 IDE 一定会报
@@ -177,6 +177,23 @@ Python PSI 的废弃状态已由静态审计证明（详见 `deprecation-audit-r
 
 ---
 
+## 8.5 G 组 · 终端选区发送（4 格）
+
+改动：`JBTerminalWidget.SELECTED_TEXT_DATA_KEY`（2026.3.2 已废弃）→ 运行时反射按序探测 `TerminalPlatformDataKeys` / `JBTerminalWidget` + `TERMINAL_DATA_KEY` 实例兜底。
+
+| # | 操作 | 期望结果 | 通过 |
+|---|---|---|---|
+| G1 | 打开默认 **New Terminal（Reworked Terminal）**，选中一段非空输出文字并右键点击发送到 AI | 右键菜单项可点击，选中的文字**准确进入聊天输入框** | ☐ |
+| G2 | 在 `Settings → Tools → Terminal` **关闭 `Enable New Terminal`** 后新建 **Classic Terminal** 标签页，选中一段输出文字并右键点击发送到 AI | 右键菜单项可点击，选中的文字**准确进入聊天输入框** | ☐ |
+| G3 | 在终端（含 Classic Terminal）**未选中任何文字**，或仅选中**纯空白**（空格 / 换行）时触发右键发送 | **不发送空内容**（不向聊天框插入空白消息，无报错弹窗） | ☐ |
+| G4 | 完成 G1–G3 后打开 `Help → Show Log in Explorer` 查看 `idea.log`，搜索 `[TerminalSend]` | **无 `[TerminalSend]` 相关的 `LinkageError`（`NoSuchFieldError` / `NoClassDefFoundError`）异常栈，且无 `DataKey not found` 告警** | ☐ |
+
+**不通过的样子**：Classic Terminal 下菜单项始终灰掉或点击无响应 / 空选区插入空白 / `idea.log` 出现 `[TerminalSend]` `LinkageError` 或 `Classic terminal selected-text DataKey not found`。
+
+> **版本分支说明**：反射顺序为"先 `TerminalPlatformDataKeys.CLASSIC_TERMINAL_SELECTED_TEXT_KEY`（2026.3.2+ 命中）、再回退 `JBTerminalWidget.SELECTED_TEXT_DATA_KEY`（≤2026.3.1 命中）"。日常 IDE 只会走到其中一个分支，另一分支由单元测试覆盖，在 §9 记明实测 IDE 版本即可。
+
+---
+
 ## 9. 收口
 
 ### 验证记录
@@ -191,13 +208,14 @@ Python PSI 的废弃状态已由静态审计证明（详见 `deprecation-audit-r
 |  | F1 | ☐ 通过 ☐ 失败 ☐ 未测 |  |
 |  | F2 | ☐ 通过 ☐ 失败 ☐ 未测 |  |
 |  | F3 | ☐ 通过 ☐ 失败 ☐ 未测 |  |
+|  | G | ☐ 通过 ☐ 失败 ☐ 未测 |  |
 
 ### 发布判定
 
-- **可以发布**：A–E 全通过，F1.1 / F1.2 / F1.4 通过，verifier 在 **233 / 261 上 0 弃用**（已实测）。
-- **必须先修**：任一组出现 `NoSuchMethodError` / `NoSuchFieldError` / `NoClassDefFoundError`，或 A、B、C、D、E 任一格失败。
-- **建议补齐**：262 / 263 的 verifier 跑一次（CI 即可，不阻塞发布）。
-- **允许未覆盖**（记入上表即可，不阻塞发布）：B 组的 `LangDataKeys` 回退分支（日常 IDE ≥263 时）、F2 全部、F1.3 / F1.5（无 233 时）。
+- **可以发布**：A–E、G 全通过，F1.1 / F1.2 / F1.4 通过，verifier 在 **233 / 261 上 0 弃用**（已实测）。
+- **必须先修**：任一组出现 `NoSuchMethodError` / `NoSuchFieldError` / `NoClassDefFoundError`，或 A、B、C、D、E、G 任一格失败。
+- **建议补齐**：262 / 263（`263.9005.84`）的 verifier 跑一次（CI 即可，不阻塞发布）。
+- **允许未覆盖**（记入上表即可，不阻塞发布）：B 组的 `LangDataKeys` 回退分支（日常 IDE ≥263 时）、G 组未命中的另一版本反射分支（日常 IDE ≥2026.3.2 时的 `JBTerminalWidget` 回退分支，或 <2026.3.2 时的 `TerminalPlatformDataKeys` 主分支）、F2 全部、F1.3 / F1.5（无 233 时）。
 - **待决策**：F1.2 的实测结果决定要不要做 JCEF 类隔离重构 —— 拿到结果再决定，不要盲改。
 
 ---
