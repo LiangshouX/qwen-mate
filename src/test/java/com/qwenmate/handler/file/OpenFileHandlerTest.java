@@ -47,6 +47,43 @@ public class OpenFileHandlerTest {
         assertFalse(lineInfo.hasLineInfo());
     }
 
+    // ---------- inverted / degenerate line ranges (#QM-W1-T2) ----------
+
+    @Test
+    public void parsesInvertedLineRangeAsSingleLineWithoutSelection() {
+        // A reversed range ("60-40") must not turn the whole token into a file name:
+        // the file still opens and the caret lands on the start line with no selection,
+        // matching EditorNavigationTarget.resolve when endLineNumber < lineNumber.
+        OpenFileHandler.LineInfo lineInfo = OpenFileHandler.parseLineInfo("Main.java:60-40");
+
+        assertEquals("Main.java", lineInfo.actualPath());
+        assertEquals(60, lineInfo.lineNumber());
+        assertEquals(-1, lineInfo.endLineNumber());
+        assertTrue(lineInfo.hasLineInfo());
+    }
+
+    @Test
+    public void parsesSingleLineEqualRangePreservingEndLine() {
+        // "42-42" is a valid single-line range and must keep its end line.
+        OpenFileHandler.LineInfo lineInfo = OpenFileHandler.parseLineInfo("Main.java:42-42");
+
+        assertEquals("Main.java", lineInfo.actualPath());
+        assertEquals(42, lineInfo.lineNumber());
+        assertEquals(42, lineInfo.endLineNumber());
+        assertTrue(lineInfo.hasLineInfo());
+    }
+
+    @Test
+    public void rejectsZeroLineNumber() {
+        // Line 0 is not a valid target: the token stays a plain file name.
+        OpenFileHandler.LineInfo lineInfo = OpenFileHandler.parseLineInfo("Main.java:0");
+
+        assertEquals("Main.java:0", lineInfo.actualPath());
+        assertEquals(-1, lineInfo.lineNumber());
+        assertEquals(-1, lineInfo.endLineNumber());
+        assertFalse(lineInfo.hasLineInfo());
+    }
+
     // ---------- extractFileName ----------
 
     @Test

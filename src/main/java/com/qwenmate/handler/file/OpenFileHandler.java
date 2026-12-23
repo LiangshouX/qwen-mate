@@ -140,8 +140,16 @@ class OpenFileHandler {
         try {
             int lineNumber = Integer.parseInt(matcher.group(2));
             int endLineNumber = matcher.group(3) != null ? Integer.parseInt(matcher.group(3)) : -1;
-            if (lineNumber <= 0 || (endLineNumber > 0 && endLineNumber < lineNumber)) {
+            if (lineNumber <= 0) {
                 return new LineInfo(filePath, -1, -1, false);
+            }
+            if (endLineNumber == 0 || (endLineNumber > 0 && endLineNumber < lineNumber)) {
+                // Inverted ("Foo.java:60-40") or empty ("Foo.java:60-0") range: keep the
+                // start line and drop the range instead of treating the whole token as a
+                // file name. The editor then opens the file with the caret on the start
+                // line and no selection - the same contract
+                // EditorNavigationTarget.resolve applies when endLineNumber < lineNumber.
+                endLineNumber = -1;
             }
 
             return new LineInfo(actualPath, lineNumber, endLineNumber, true);
