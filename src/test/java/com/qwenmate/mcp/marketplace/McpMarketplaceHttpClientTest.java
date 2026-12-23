@@ -94,4 +94,21 @@ public class McpMarketplaceHttpClientTest {
     public void toUrlRejectsUrlWithoutProtocolAsIoException() {
         Assert.assertThrows(IOException.class, () -> McpMarketplaceHttpClient.toUrl("api.github.com/orgs"));
     }
+
+    @Test
+    public void toUrlRejectsNullAsIoException() {
+        // A null URL must surface as the checked IOException the caching / stale-fallback
+        // path handles - an unchecked NullPointerException from URI.create would escape it.
+        IOException error = Assert.assertThrows(IOException.class,
+            () -> McpMarketplaceHttpClient.toUrl(null));
+        Assert.assertTrue(error.getMessage().contains("Malformed marketplace URL"));
+    }
+
+    @Test
+    public void toUrlRejectsBlankUrlAsIoException() {
+        // A blank URL carries no scheme and must be rejected with the same checked error.
+        IOException error = Assert.assertThrows(IOException.class,
+            () -> McpMarketplaceHttpClient.toUrl("   "));
+        Assert.assertTrue(error.getMessage().contains("Malformed marketplace URL"));
+    }
 }

@@ -136,6 +136,12 @@ final class McpMarketplaceHttpClient {
      * {@code IOException}-based caching and fallback logic.</p>
      */
     static URL toUrl(String urlValue) throws IOException {
+        if (urlValue == null || urlValue.isBlank()) {
+            // URI.create(null) would throw an unchecked NullPointerException and
+            // URI.create("   ") a URI without a scheme - both must surface as the
+            // checked IOException the caching / stale-fallback path already handles.
+            throw new IOException("Malformed marketplace URL: " + urlValue);
+        }
         try {
             return URI.create(urlValue).toURL();
         } catch (IllegalArgumentException e) {
