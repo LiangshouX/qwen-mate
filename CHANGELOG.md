@@ -1,5 +1,21 @@
 # Changelog
 
+##### 1.2.0 (2026-12-23)
+
+Compatibility and stability release achieving zero deprecated, experimental, internal, or override-only platform API usages across IntelliJ IDEA 2023.3 – 2026.3.2 (builds 233.0 – 263.*).
+
+Improvements:
+
+- Eliminated the IntelliJ IDEA 2026.3.2 classic terminal selection DataKey deprecation (`JBTerminalWidget.SELECTED_TEXT_DATA_KEY`) via runtime reflective lookup across `TerminalPlatformDataKeys` and `JBTerminalWidget` with a `JBTerminalWidget.TERMINAL_DATA_KEY` widget fallback, preserving Send Selection to QwenMate in both Reworked and Classic terminals without introducing `@Experimental` bytecode references
+- Migrated file opening and line/range navigation from deprecated `FileEditorManager.openFile` and `openTextEditor` to `OpenFileDescriptor.navigate(true)` with explicit range selection and clamping
+- Migrated `QwenMateBundle` from deprecated `DynamicBundle(String)` inheritance to composition delegation (`DynamicBundle(Class, String)`), console selection lookup from deprecated `LangDataKeys.CONSOLE_VIEW` to runtime reflective resolution (`ExecutionDataKeys` with `LangDataKeys` fallback), Java class navigation from override-only `Navigatable.navigate(boolean)` to `OpenSourceUtil.navigate`, and MCP marketplace URL construction from deprecated `URL(String)` to `URI.create(...).toURL()`
+- Expanded the automated compatibility verification matrix (`233.15619.7` through `263.9005.84` / 2026.3.2 GA) and compiled bytecode constant-pool gate to fail builds on any deprecated or override-only API regression
+
+Fixed:
+
+- Opening a file reference with an inverted or zero-ended line range (such as `Main.java:60-40`) now normalizes to opening the file with the caret placed at the start line without selection instead of reporting file not found
+- Passing a `null` or blank URL to `McpMarketplaceHttpClient.toUrl` now consistently throws a checked `IOException` so stale marketplace cache fallback continues to work without an uncaught `NullPointerException`
+
 ##### 1.1.1 (2026-10-27)
 
 Maintenance release focused on slash-command UX and Skills: `/model` is now handled by the GUI with a global-default picker, and the Skills page manages custom commands as well as skills.

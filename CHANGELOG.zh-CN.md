@@ -1,5 +1,21 @@
 # 更新日志
 
+##### 1.2.0 (2026-12-23)
+
+跨版本兼容性与稳定性版本：在 IntelliJ IDEA 2023.3 – 2026.3.2（`233.0 – 263.*`）全支持区间内实现平台弃用（Deprecated）、实验性（Experimental）、内部（Internal）及仅限重写（Override-only）API 告警全面清零。
+
+优化：
+
+- 消除 IntelliJ IDEA 2026.3.2 新增的经典终端选区键 `JBTerminalWidget.SELECTED_TEXT_DATA_KEY` 弃用告警：改为运行时按序反射探测 `TerminalPlatformDataKeys` 与 `JBTerminalWidget` 并以 `JBTerminalWidget.TERMINAL_DATA_KEY` 实例方法二级兜底，在不引入 `@Experimental` 字节码引用的前提下完整保留新旧终端「发送选区到 QwenMate」能力
+- 打开文件与行号区间定位由已废弃的 `FileEditorManager.openFile` / `openTextEditor` 全面迁移至 `OpenFileDescriptor.navigate(true)`，统一行号越界夹取与选区定位语义
+- 完成四项跨代 API 升级：`QwenMateBundle` 改为组合委托 `DynamicBundle(Class, String)`；控制台选区改为运行时按序反射解析 `ExecutionDataKeys` / `LangDataKeys`；Java 类源码跳转改走 `OpenSourceUtil.navigate`（消除 `Navigatable.navigate` override-only 告警）；MCP 市场客户端改用 `URI.create(...).toURL()`（消除 JDK 20+ `URL(String)` 构造器弃用告警）
+- 升级自动化兼容性验证矩阵（覆盖 `233.15619.7` 至 `263.9005.84` / 2026.3.2 正式版）与编译产物字节码常量池门禁，将弃用与 override-only 告警纳入构建硬阻断
+
+修复：
+
+- 修复打开文件指令携带倒置行区间（如 `Main.java:60-40`）时被误判为文件名导致报错找不到文件的问题：现自动归一化为打开文件并将光标定位至起始行且不产生选区
+- 修复 `McpMarketplaceHttpClient.toUrl` 传入 `null` 或纯空白地址时抛出未受检 `NullPointerException` 的边界问题：现统一抛出受检 `IOException`，确保本地过期市场缓存降级链路稳健生效
+
 ##### 1.1.1 (2026-10-27)
 
 维护版本，聚焦斜杠命令体验与 Skills：`/model` 改由界面本地处理并提供全局默认模型弹窗，Skills 页同时管理自定义命令。
