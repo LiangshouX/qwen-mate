@@ -29,7 +29,8 @@ os.makedirs(CACHE, exist_ok=True)
 
 DEFAULT_TAGS = {
     '243': 'idea/243.22562.145',
-    '263': 'idea/263.7307.200',
+    # 263.9005.84 is the official IntelliJ IDEA 2026.3.2 GA release tag.
+    '263': 'idea/263.9005.84',
 }
 
 # Python PSI types referenced by com.qwenmate.handler.context.PythonContextCollector

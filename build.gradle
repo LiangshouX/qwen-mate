@@ -169,8 +169,8 @@ intellijPlatform {
             ide('IU', '262.9437.185', false)
             // 2026.2 stable.
             ide('IU', '262.11879.100', false)
-            // 2026.3 stable – current untilBuild.
-            ide('IU', '263.7307.200', false)
+            // 2026.3.2 stable – current untilBuild upper bound (covers IJPL-259948 terminal DataKey deprecation).
+            ide('IU', '263.9005.84', false)
             // NOTE: the third argument `useInstaller = false` is required, not a style
             // choice. With the default (true) the plugin resolves the IDE from
             // download.jetbrains.com, which only publishes product versions

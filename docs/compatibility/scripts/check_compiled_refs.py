@@ -49,9 +49,17 @@ WATCH = {
         'java.net.URL.<init>(...)',
     ('com/intellij/pom/Navigatable', 'navigate'):
         'com.intellij.pom.Navigatable.navigate(boolean)',
+    ('com/intellij/terminal/JBTerminalWidget', 'SELECTED_TEXT_DATA_KEY'):
+        'JBTerminalWidget.SELECTED_TEXT_DATA_KEY',
+    ('com/intellij/terminal/JBTerminalWidget', 'TERMINAL_DATA_KEY'):
+        'JBTerminalWidget.TERMINAL_DATA_KEY',
+    ('com/intellij/terminal/JBTerminalWidget', 'getSelectedText'):
+        'JBTerminalWidget.getSelectedText()',
+    ('com/intellij/terminal/actions/TerminalPlatformDataKeys', 'CLASSIC_TERMINAL_SELECTED_TEXT_KEY'):
+        'TerminalPlatformDataKeys.CLASSIC_TERMINAL_SELECTED_TEXT_KEY (@Experimental)',
 }
 
-# Exact descriptors that the 2026.3 verifier flags as deprecated.
+# Exact descriptors that the 2026.3 verifier flags as deprecated (or experimental).
 # (owner, name) -> set of deprecated descriptors; None => every overload is deprecated.
 DEPRECATED_DESTS = {
     ('com/intellij/openapi/fileEditor/FileEditorManager', 'openFile'): None,
@@ -63,6 +71,8 @@ DEPRECATED_DESTS = {
         '(Ljava/lang/String;Ljava/net/URL;)V',
     },
     ('com/intellij/pom/Navigatable', 'navigate'): {'(Z)V'},
+    ('com/intellij/terminal/JBTerminalWidget', 'SELECTED_TEXT_DATA_KEY'): None,
+    ('com/intellij/terminal/actions/TerminalPlatformDataKeys', 'CLASSIC_TERMINAL_SELECTED_TEXT_KEY'): None,
 }
 
 
@@ -188,7 +198,7 @@ def main():
             print('      %-70s %s%s' % (rel, desc, mark))
 
     print('\n=> remaining deprecated call sites in compiled output: %d' % dep_total)
-    return 0
+    return 1 if dep_total > 0 else 0
 
 
 if __name__ == '__main__':

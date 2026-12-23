@@ -12,7 +12,7 @@ class, so it is fetched from GitHub instead:
 Tags used:
     233 -> idea/233.11799.300
     243 -> idea/243.22562.145
-    263 -> idea/263.7307.200
+    263 -> idea/263.9005.84  (2026.3.2 GA)
 
 What it checks
 --------------
@@ -34,7 +34,8 @@ import urllib.request
 TAGS = {
     '233': 'idea/233.11799.300',
     '243': 'idea/243.22562.145',
-    '263': 'idea/263.7307.200',
+    # 263.9005.84 is the official IntelliJ IDEA 2026.3.2 GA release tag.
+    '263': 'idea/263.9005.84',
 }
 
 # Downloaded sources are cached outside the repository - they are re-fetchable
