@@ -106,6 +106,60 @@ public class SendTerminalSelectionToInputActionTest {
     }
 
     @Test
+    public void classicSelectedTextKeyPrefersFirstAvailableCandidate() {
+        String[][] candidates = {
+                {EmptyKeyHolder.class.getName(), "CLASSIC_TERMINAL_SELECTED_TEXT_KEY"},
+                {NewKeyHolder.class.getName(), "CLASSIC_TERMINAL_SELECTED_TEXT_KEY"},
+                {LegacyKeyHolder.class.getName(), "SELECTED_TEXT_DATA_KEY"},
+        };
+
+        Assert.assertSame(NewKeyHolder.CLASSIC_TERMINAL_SELECTED_TEXT_KEY,
+                SendTerminalSelectionToInputAction.resolveClassicSelectedTextKey(candidates));
+    }
+
+    @Test
+    public void classicSelectedTextKeyFallsBackToLegacyHolder() {
+        String[][] candidates = {
+                {"com.qwenmate.terminal.NonExistentTerminalPlatformDataKeys", "CLASSIC_TERMINAL_SELECTED_TEXT_KEY"},
+                {LegacyKeyHolder.class.getName(), "SELECTED_TEXT_DATA_KEY"},
+        };
+
+        Assert.assertSame(LegacyKeyHolder.SELECTED_TEXT_DATA_KEY,
+                SendTerminalSelectionToInputAction.resolveClassicSelectedTextKey(candidates));
+    }
+
+    @Test
+    public void classicSelectedTextKeyReturnsNullWhenNoCandidateMatches() {
+        String[][] candidates = {
+                {EmptyKeyHolder.class.getName(), "CLASSIC_TERMINAL_SELECTED_TEXT_KEY"},
+                {NonStaticKeyHolder.class.getName(), "INSTANCE_KEY"},
+                {"com.qwenmate.terminal.NonExistentTerminalPlatformDataKeys", "SELECTED_TEXT_DATA_KEY"},
+        };
+
+        Assert.assertNull(SendTerminalSelectionToInputAction.resolveClassicSelectedTextKey(candidates));
+    }
+
+    @Test
+    public void classicSelectedTextKeyResolvesOnRunningIdeSdk() {
+        DataKey<String> key = SendTerminalSelectionToInputAction.resolveClassicSelectedTextKey(
+                SendTerminalSelectionToInputAction.CLASSIC_SELECTED_TEXT_KEY_CANDIDATES);
+
+        Assert.assertNotNull("classic terminal selection key must resolve on the running IDE", key);
+    }
+
+    @Test
+    public void classicTerminalSelectionIsResolvedViaReflectiveKey() {
+        SendTerminalSelectionToInputAction.setSelectionProvider(event -> null);
+        DataKey<String> classicKey = SendTerminalSelectionToInputAction.resolveClassicSelectedTextKey(
+                SendTerminalSelectionToInputAction.CLASSIC_SELECTED_TEXT_KEY_CANDIDATES);
+        Assert.assertNotNull(classicKey);
+
+        AnActionEvent event = createEvent(createClassicSelectionContext(classicKey, "classic-payload"));
+
+        Assert.assertEquals("classic-payload", SendTerminalSelectionToInputAction.resolveSelectedText(event));
+    }
+
+    @Test
     public void terminalFeaturesDoNotRegisterVersionSpecificContextMenusStatically() throws IOException {
         try (InputStream stream = getClass().getClassLoader().getResourceAsStream("META-INF/terminal-features.xml")) {
             Assert.assertNotNull("terminal-features.xml should be on the test classpath", stream);
@@ -187,10 +241,41 @@ public class SendTerminalSelectionToInputActionTest {
         return dataId -> terminalViewKey.getName().equals(dataId) ? terminalView : null;
     }
 
+    private static DataContext createClassicSelectionContext(DataKey<String> classicKey, String text) {
+        return dataId -> classicKey.getName().equals(dataId) ? text : null;
+    }
+
     private static List<String> childIds(TestActionManager actionManager, DefaultActionGroup group) {
         return Arrays.stream(group.getChildActionsOrStubs())
                 .map(actionManager::getId)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Stands in for the 2026.3.2+ holder class
+     * {@code TerminalPlatformDataKeys.CLASSIC_TERMINAL_SELECTED_TEXT_KEY}.
+     */
+    public static final class NewKeyHolder {
+        public static final DataKey<String> CLASSIC_TERMINAL_SELECTED_TEXT_KEY =
+                DataKey.create("qwenmate.test.classic.new");
+    }
+
+    /**
+     * Stands in for the 233.0 - 2026.3.1 holder class
+     * {@code JBTerminalWidget.SELECTED_TEXT_DATA_KEY}.
+     */
+    public static final class LegacyKeyHolder {
+        public static final DataKey<String> SELECTED_TEXT_DATA_KEY =
+                DataKey.create("qwenmate.test.classic.legacy");
+    }
+
+    /** Holder class without any selection key field. */
+    public static final class EmptyKeyHolder {
+    }
+
+    /** Holder class whose selection key field is not static. */
+    public static final class NonStaticKeyHolder {
+        public final DataKey<String> INSTANCE_KEY = DataKey.create("qwenmate.test.classic.instance");
     }
 
     private static final class FakeTerminalView {

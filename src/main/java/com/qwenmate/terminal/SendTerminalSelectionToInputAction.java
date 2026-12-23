@@ -18,7 +18,9 @@ import com.intellij.terminal.JBTerminalWidget;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 
 public class SendTerminalSelectionToInputAction extends AnAction implements DumbAware {
@@ -32,6 +34,45 @@ public class SendTerminalSelectionToInputAction extends AnAction implements Dumb
     // If JetBrains renames this key, the feature degrades silently (returns null).
     private static final DataKey<Object> TERMINAL_VIEW_DATA_KEY =
             DataKey.create("TerminalView");
+
+    /**
+     * Holder classes of the classic terminal selection {@code DataKey}, probed in order.
+     *
+     * <p>IntelliJ IDEA 2026.3.2 (263.9005.22+) deprecated
+     * {@code JBTerminalWidget.SELECTED_TEXT_DATA_KEY} and moved the key to
+     * {@code TerminalPlatformDataKeys.CLASSIC_TERMINAL_SELECTED_TEXT_KEY}. The new
+     * holder does not exist before 2026.3.2 (including the 243 compile baseline) and
+     * is annotated {@code @ApiStatus.Experimental}. A static field reference can
+     * therefore not satisfy both ends of the supported range (233 - 263.*): it would be
+     * a deprecation warning on 263 and a {@code NoSuchFieldError} on 233.
+     *
+     * <p>Resolving the field reflectively keeps the bytecode free of any field
+     * reference (the verifier then has nothing to complain about) while still working
+     * on every supported IDE version. The owner names are plain strings on purpose:
+     * importing or naming the new holder class in code would reintroduce exactly the
+     * reference this indirection removes.</p>
+     */
+    static final String[][] CLASSIC_SELECTED_TEXT_KEY_CANDIDATES = {
+            {"com.intellij.terminal.actions.TerminalPlatformDataKeys", "CLASSIC_TERMINAL_SELECTED_TEXT_KEY"},
+            {"com.intellij.terminal.JBTerminalWidget", "SELECTED_TEXT_DATA_KEY"},
+    };
+
+    /**
+     * {@code null} when the classic terminal selection key cannot be found on the
+     * running IDE; the terminal widget accessor is then used as the only fallback.
+     */
+    private static final DataKey<String> CLASSIC_SELECTED_TEXT_DATA_KEY =
+            resolveClassicSelectedTextKey(CLASSIC_SELECTED_TEXT_KEY_CANDIDATES);
+
+    static {
+        if (CLASSIC_SELECTED_TEXT_DATA_KEY == null) {
+            // Without the key the classic-terminal branch stays unavailable; log once so
+            // a future IDE rename is diagnosable instead of looking like a no-op.
+            LOG.warn("[TerminalSend] Classic terminal selection DataKey not found in "
+                    + "TerminalPlatformDataKeys or JBTerminalWidget; send-terminal-selection "
+                    + "will rely on the terminal widget accessor on this IDE");
+        }
+    }
 
     // Reflective method names for reworked terminal API (not public, may change across IDE versions)
     private static final String METHOD_GET_TEXT_SELECTION_MODEL = "getTextSelectionModel";
@@ -107,7 +148,7 @@ public class SendTerminalSelectionToInputAction extends AnAction implements Dumb
     static @Nullable String resolveSelectedText(@Nullable AnActionEvent e) {
         String rawSelection = selectionProvider.resolveSelection(e);
         if (rawSelection == null && e != null) {
-            rawSelection = e.getData(JBTerminalWidget.SELECTED_TEXT_DATA_KEY);
+            rawSelection = resolveClassicTerminalSelection(e);
         }
         if (rawSelection == null) {
             rawSelection = resolveReworkedTerminalSelection(e);
@@ -119,6 +160,92 @@ public class SendTerminalSelectionToInputAction extends AnAction implements Dumb
             }
         }
         return SelectionTextUtils.normalizeSendableText(rawSelection);
+    }
+
+    /**
+     * Resolve the classic terminal selection carried by the action event.
+     *
+     * <p>Two independent paths are used so the feature survives a key rename:</p>
+     * <ol>
+     *   <li>the reflective {@code DataKey} resolved for the running IDE - the primary
+     *       path, and the only one that survives a class or field rename of the
+     *       classic terminal selection holder, and</li>
+     *   <li>the public, non-deprecated terminal widget accessor - the fallback that
+     *       still works when the {@code DataKey} itself cannot be resolved.</li>
+     * </ol>
+     *
+     * @param e the action event, may be {@code null}
+     * @return the selected text, or {@code null} when the event carries no selection
+     */
+    static @Nullable String resolveClassicTerminalSelection(@Nullable AnActionEvent e) {
+        if (e == null) {
+            return null;
+        }
+
+        DataKey<String> classicKey = CLASSIC_SELECTED_TEXT_DATA_KEY;
+        if (classicKey != null) {
+            try {
+                String selection = e.getData(classicKey);
+                if (selection != null) {
+                    return selection;
+                }
+            } catch (Exception | LinkageError ex) {
+                LOG.debug("[TerminalSend] Classic terminal selection lookup via DataKey failed", ex);
+            }
+        }
+
+        try {
+            Object widget = e.getData(JBTerminalWidget.TERMINAL_DATA_KEY);
+            if (widget instanceof JBTerminalWidget) {
+                return ((JBTerminalWidget) widget).getSelectedText();
+            }
+        } catch (Exception | LinkageError ex) {
+            LOG.debug("[TerminalSend] Classic terminal selection lookup via widget failed", ex);
+        }
+        return null;
+    }
+
+    /**
+     * Look up the classic terminal selection {@code DataKey} in the given holder
+     * classes, in order.
+     *
+     * @param candidates pairs of {@code {ownerClassName, fieldName}}; the first pair
+     *                   that resolves wins
+     * @return the key, or {@code null} when no candidate resolves
+     */
+    static @Nullable DataKey<String> resolveClassicSelectedTextKey(String[][] candidates) {
+        if (candidates == null) {
+            return null;
+        }
+        for (String[] candidate : candidates) {
+            if (candidate == null || candidate.length < 2) {
+                continue;
+            }
+            DataKey<String> key = readClassicSelectedTextKey(candidate[0], candidate[1]);
+            if (key != null) {
+                return key;
+            }
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable DataKey<String> readClassicSelectedTextKey(String ownerClassName, String fieldName) {
+        try {
+            Class<?> owner = Class.forName(ownerClassName);
+            Field field = owner.getField(fieldName);
+            if (!Modifier.isStatic(field.getModifiers())) {
+                return null;
+            }
+            Object value = field.get(null);
+            return value instanceof DataKey<?> ? (DataKey<String>) value : null;
+        } catch (ClassNotFoundException | NoSuchFieldException | IllegalAccessException e) {
+            // Holder class or field missing on this IDE version - try the next candidate.
+            return null;
+        } catch (LinkageError e) {
+            // The holder class exists but cannot be linked on this IDE version.
+            return null;
+        }
     }
 
     static boolean isTerminalPopupPlace(@Nullable String place) {
