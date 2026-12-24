@@ -1,19 +1,11 @@
-import { useState } from 'react';
 import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
 import type { DiffThemeMode } from '../../../utils/diffTheme';
 import type { UiFontConfig, CodeFontConfig } from '../hooks/useSettingsBasicActions';
+import type { SettingsRouteFocus } from '../hooks/useSettingsPageState';
 import AppearanceTab from './AppearanceTab';
 import BehaviorTab from './BehaviorTab';
-import EnvironmentTab from './EnvironmentTab';
-
-type BasicTab = 'appearance' | 'behavior' | 'environment';
-
-const BASIC_TABS: { key: BasicTab; icon: string; labelKey: string }[] = [
-  { key: 'appearance', icon: 'codicon-symbol-color', labelKey: 'settings.basic.tabs.appearance' },
-  { key: 'behavior', icon: 'codicon-gear', labelKey: 'settings.basic.tabs.behavior' },
-  { key: 'environment', icon: 'codicon-terminal', labelKey: 'settings.basic.tabs.environment' },
-];
+import { AppIcon } from '../../common/AppIcon';
 
 interface BasicConfigSectionProps {
   theme: 'light' | 'dark' | 'system';
@@ -67,7 +59,7 @@ interface BasicConfigSectionProps {
   // Diff expanded by default configuration
   diffExpandedByDefault?: boolean;
   onDiffExpandedByDefaultChange?: (enabled: boolean) => void;
-  // AI commit generation configuration
+  // AI commit generation configuration (kept for legacy BasicTab prop compatibility)
   commitGenerationEnabled?: boolean;
   onCommitGenerationEnabledChange?: (enabled: boolean) => void;
   // Status bar widget configuration
@@ -111,119 +103,124 @@ interface BasicConfigSectionProps {
   // Permission dialog timeout configuration
   permissionDialogTimeoutSeconds?: number;
   onPermissionDialogTimeoutChange?: (seconds: number) => void;
+  // Auto-collapse intermediate process steps
+  autoCollapseProcessEnabled?: boolean;
+  onAutoCollapseProcessEnabledChange?: (enabled: boolean) => void;
+  // Input history completion (adopted from legacy "other" page)
+  historyCompletionEnabled?: boolean;
+  onHistoryCompletionEnabledChange?: (enabled: boolean) => void;
+  // Deep-link focus highlight
+  focusedCard?: SettingsRouteFocus;
 }
 
 const BasicConfigSection = (props: BasicConfigSectionProps) => {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<BasicTab>('appearance');
 
   return (
     <div className={styles.configSection}>
-      <h3 className={styles.sectionTitle}>{t('settings.basic.title')}</h3>
-      <p className={styles.sectionDesc}>{t('settings.basic.description')}</p>
+      <header className={styles.generalHeader}>
+        <h2 className={styles.sectionTitle}>{t('settings.nav.general')}</h2>
+        <p className={styles.sectionDesc}>{t('settings.basic.description')}</p>
+      </header>
 
-      {/* Tab selector */}
-      <div className={styles.basicTabSelector}>
-        {BASIC_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            className={`${styles.basicTabBtn} ${activeTab === tab.key ? styles.active : ''}`}
-            onClick={() => setActiveTab(tab.key)}
-          >
-            <span className={`codicon ${tab.icon}`} />
-            <span>{t(tab.labelKey)}</span>
-          </button>
-        ))}
+      <div className={styles.generalCards} data-focused-card={props.focusedCard ?? ''}>
+        <section
+          className={styles.settingsCard}
+          data-card="appearance"
+          data-focused={props.focusedCard === 'appearance' ? 'true' : 'false'}
+          data-testid="settings-appearance-card"
+        >
+          <header className={styles.cardHeader}>
+            <span className={styles.cardIcon} aria-hidden="true">
+              <AppIcon name="Palette" size={18} />
+            </span>
+            <h3 className={styles.cardTitle}>{t('settings.general.appearanceCardTitle')}</h3>
+          </header>
+          <AppearanceTab
+            theme={props.theme}
+            onThemeChange={props.onThemeChange}
+            fontSizeLevel={props.fontSizeLevel}
+            onFontSizeLevelChange={props.onFontSizeLevelChange}
+            editorFontConfig={props.editorFontConfig}
+            uiFontConfig={props.uiFontConfig}
+            codeFontConfig={props.codeFontConfig}
+            onUiFontSelectionChange={props.onUiFontSelectionChange}
+            onSaveUiFontCustomPath={props.onSaveUiFontCustomPath}
+            onBrowseUiFontFile={props.onBrowseUiFontFile}
+            onCodeFontSelectionChange={props.onCodeFontSelectionChange}
+            onSaveCodeFontCustomPath={props.onSaveCodeFontCustomPath}
+            onBrowseCodeFontFile={props.onBrowseCodeFontFile}
+            chatBgColor={props.chatBgColor}
+            onChatBgColorChange={props.onChatBgColorChange}
+            userMsgColor={props.userMsgColor}
+            onUserMsgColorChange={props.onUserMsgColorChange}
+            chatBarColor={props.chatBarColor}
+            onChatBarColorChange={props.onChatBarColorChange}
+            diffTheme={props.diffTheme}
+            onDiffThemeChange={props.onDiffThemeChange}
+          />
+        </section>
+
+        <section
+          className={styles.settingsCard}
+          data-card="interaction"
+          data-focused={props.focusedCard === 'interaction' ? 'true' : 'false'}
+          data-testid="settings-interaction-card"
+        >
+          <header className={styles.cardHeader}>
+            <span className={styles.cardIcon} aria-hidden="true">
+              <AppIcon name="MessageSquare" size={18} />
+            </span>
+            <h3 className={styles.cardTitle}>{t('settings.general.interactionCardTitle')}</h3>
+          </header>
+          <BehaviorTab
+            sendShortcut={props.sendShortcut}
+            onSendShortcutChange={props.onSendShortcutChange}
+            streamingEnabled={props.streamingEnabled}
+            onStreamingEnabledChange={props.onStreamingEnabledChange}
+            autoOpenFileEnabled={props.autoOpenFileEnabled}
+            onAutoOpenFileEnabledChange={props.onAutoOpenFileEnabledChange}
+            diffExpandedByDefault={props.diffExpandedByDefault}
+            onDiffExpandedByDefaultChange={props.onDiffExpandedByDefaultChange}
+            statusBarWidgetEnabled={props.statusBarWidgetEnabled}
+            onStatusBarWidgetEnabledChange={props.onStatusBarWidgetEnabledChange}
+            aiTitleGenerationEnabled={props.aiTitleGenerationEnabled}
+            onAiTitleGenerationEnabledChange={props.onAiTitleGenerationEnabledChange}
+            managedMemoryEnabled={props.managedMemoryEnabled}
+            onManagedMemoryEnabledChange={props.onManagedMemoryEnabledChange}
+            managedMemoryOverridden={props.managedMemoryOverridden}
+            newSessionConfirmEnabled={props.newSessionConfirmEnabled}
+            onNewSessionConfirmEnabledChange={props.onNewSessionConfirmEnabledChange}
+            soundNotificationEnabled={props.soundNotificationEnabled}
+            onSoundNotificationEnabledChange={props.onSoundNotificationEnabledChange}
+            soundOnlyWhenUnfocused={props.soundOnlyWhenUnfocused}
+            onSoundOnlyWhenUnfocusedChange={props.onSoundOnlyWhenUnfocusedChange}
+            selectedSound={props.selectedSound}
+            onSelectedSoundChange={props.onSelectedSoundChange}
+            customSoundPath={props.customSoundPath}
+            onCustomSoundPathChange={props.onCustomSoundPathChange}
+            onSaveCustomSoundPath={props.onSaveCustomSoundPath}
+            onTestSound={props.onTestSound}
+            onBrowseSound={props.onBrowseSound}
+            taskCompletionNotificationEnabled={props.taskCompletionNotificationEnabled}
+            onTaskCompletionNotificationEnabledChange={props.onTaskCompletionNotificationEnabledChange}
+            askUserQuestionNotificationEnabled={props.askUserQuestionNotificationEnabled}
+            onAskUserQuestionNotificationEnabledChange={props.onAskUserQuestionNotificationEnabledChange}
+            detailedOutputEnabled={props.detailedOutputEnabled}
+            onDetailedOutputEnabledChange={props.onDetailedOutputEnabledChange}
+            systemNotificationOnlyWhenUnfocused={props.systemNotificationOnlyWhenUnfocused}
+            onSystemNotificationOnlyWhenUnfocusedChange={props.onSystemNotificationOnlyWhenUnfocusedChange}
+            askUserQuestionSoundNotificationEnabled={props.askUserQuestionSoundNotificationEnabled}
+            onAskUserQuestionSoundNotificationEnabledChange={props.onAskUserQuestionSoundNotificationEnabledChange}
+            permissionDialogTimeoutSeconds={props.permissionDialogTimeoutSeconds}
+            onPermissionDialogTimeoutChange={props.onPermissionDialogTimeoutChange}
+            autoCollapseProcessEnabled={props.autoCollapseProcessEnabled}
+            onAutoCollapseProcessEnabledChange={props.onAutoCollapseProcessEnabledChange}
+            historyCompletionEnabled={props.historyCompletionEnabled}
+            onHistoryCompletionEnabledChange={props.onHistoryCompletionEnabledChange}
+          />
+        </section>
       </div>
-
-      {/* Tab content */}
-      {activeTab === 'appearance' && (
-        <AppearanceTab
-          theme={props.theme}
-          onThemeChange={props.onThemeChange}
-          fontSizeLevel={props.fontSizeLevel}
-          onFontSizeLevelChange={props.onFontSizeLevelChange}
-          editorFontConfig={props.editorFontConfig}
-          uiFontConfig={props.uiFontConfig}
-          codeFontConfig={props.codeFontConfig}
-          onUiFontSelectionChange={props.onUiFontSelectionChange}
-          onSaveUiFontCustomPath={props.onSaveUiFontCustomPath}
-          onBrowseUiFontFile={props.onBrowseUiFontFile}
-          onCodeFontSelectionChange={props.onCodeFontSelectionChange}
-          onSaveCodeFontCustomPath={props.onSaveCodeFontCustomPath}
-          onBrowseCodeFontFile={props.onBrowseCodeFontFile}
-          chatBgColor={props.chatBgColor}
-          onChatBgColorChange={props.onChatBgColorChange}
-          userMsgColor={props.userMsgColor}
-          onUserMsgColorChange={props.onUserMsgColorChange}
-          chatBarColor={props.chatBarColor}
-          onChatBarColorChange={props.onChatBarColorChange}
-          diffTheme={props.diffTheme}
-          onDiffThemeChange={props.onDiffThemeChange}
-        />
-      )}
-
-      {activeTab === 'behavior' && (
-        <BehaviorTab
-          sendShortcut={props.sendShortcut}
-          onSendShortcutChange={props.onSendShortcutChange}
-          streamingEnabled={props.streamingEnabled}
-          onStreamingEnabledChange={props.onStreamingEnabledChange}
-          autoOpenFileEnabled={props.autoOpenFileEnabled}
-          onAutoOpenFileEnabledChange={props.onAutoOpenFileEnabledChange}
-          diffExpandedByDefault={props.diffExpandedByDefault}
-          onDiffExpandedByDefaultChange={props.onDiffExpandedByDefaultChange}
-          commitGenerationEnabled={props.commitGenerationEnabled}
-          onCommitGenerationEnabledChange={props.onCommitGenerationEnabledChange}
-          statusBarWidgetEnabled={props.statusBarWidgetEnabled}
-          onStatusBarWidgetEnabledChange={props.onStatusBarWidgetEnabledChange}
-          aiTitleGenerationEnabled={props.aiTitleGenerationEnabled}
-          onAiTitleGenerationEnabledChange={props.onAiTitleGenerationEnabledChange}
-          managedMemoryEnabled={props.managedMemoryEnabled}
-          onManagedMemoryEnabledChange={props.onManagedMemoryEnabledChange}
-          managedMemoryOverridden={props.managedMemoryOverridden}
-          newSessionConfirmEnabled={props.newSessionConfirmEnabled}
-          onNewSessionConfirmEnabledChange={props.onNewSessionConfirmEnabledChange}
-          soundNotificationEnabled={props.soundNotificationEnabled}
-          onSoundNotificationEnabledChange={props.onSoundNotificationEnabledChange}
-          soundOnlyWhenUnfocused={props.soundOnlyWhenUnfocused}
-          onSoundOnlyWhenUnfocusedChange={props.onSoundOnlyWhenUnfocusedChange}
-          selectedSound={props.selectedSound}
-          onSelectedSoundChange={props.onSelectedSoundChange}
-          customSoundPath={props.customSoundPath}
-          onCustomSoundPathChange={props.onCustomSoundPathChange}
-          onSaveCustomSoundPath={props.onSaveCustomSoundPath}
-          onTestSound={props.onTestSound}
-          onBrowseSound={props.onBrowseSound}
-          taskCompletionNotificationEnabled={props.taskCompletionNotificationEnabled}
-          onTaskCompletionNotificationEnabledChange={props.onTaskCompletionNotificationEnabledChange}
-          askUserQuestionNotificationEnabled={props.askUserQuestionNotificationEnabled}
-          onAskUserQuestionNotificationEnabledChange={props.onAskUserQuestionNotificationEnabledChange}
-          detailedOutputEnabled={props.detailedOutputEnabled}
-          onDetailedOutputEnabledChange={props.onDetailedOutputEnabledChange}
-          systemNotificationOnlyWhenUnfocused={props.systemNotificationOnlyWhenUnfocused}
-          onSystemNotificationOnlyWhenUnfocusedChange={props.onSystemNotificationOnlyWhenUnfocusedChange}
-          askUserQuestionSoundNotificationEnabled={props.askUserQuestionSoundNotificationEnabled}
-          onAskUserQuestionSoundNotificationEnabledChange={props.onAskUserQuestionSoundNotificationEnabledChange}
-          permissionDialogTimeoutSeconds={props.permissionDialogTimeoutSeconds}
-          onPermissionDialogTimeoutChange={props.onPermissionDialogTimeoutChange}
-        />
-      )}
-
-      {activeTab === 'environment' && (
-        <EnvironmentTab
-          nodePath={props.nodePath}
-          onNodePathChange={props.onNodePathChange}
-          onSaveNodePath={props.onSaveNodePath}
-          savingNodePath={props.savingNodePath}
-          nodeVersion={props.nodeVersion}
-          minNodeVersion={props.minNodeVersion}
-          workingDirectory={props.workingDirectory}
-          onWorkingDirectoryChange={props.onWorkingDirectoryChange}
-          onSaveWorkingDirectory={props.onSaveWorkingDirectory}
-          savingWorkingDirectory={props.savingWorkingDirectory}
-        />
-      )}
     </div>
   );
 };

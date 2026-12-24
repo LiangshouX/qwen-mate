@@ -357,6 +357,11 @@ export function useSettingsBasicActions({
   }, [workingDirectory]);
 
   const handleUiFontSelectionChange = useCallback((selection: string) => {
+    if (selection === 'modernPreset') {
+      sendToJava(`set_ui_font_config:${JSON.stringify({ mode: 'modernPreset' })}`);
+      return;
+    }
+
     if (selection === 'followEditor') {
       sendToJava(`set_ui_font_config:${JSON.stringify({ mode: 'followEditor' })}`);
       return;
@@ -382,6 +387,11 @@ export function useSettingsBasicActions({
   }, []);
 
   const handleCodeFontSelectionChange = useCallback((selection: string) => {
+    if (selection === 'modernPreset') {
+      sendToJava(`set_code_font_config:${JSON.stringify({ mode: 'modernPreset' })}`);
+      return;
+    }
+
     if (selection === 'followEditor') {
       sendToJava(`set_code_font_config:${JSON.stringify({ mode: 'followEditor' })}`);
       return;

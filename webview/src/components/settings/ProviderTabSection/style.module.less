@@ -1,127 +1,181 @@
 .providerTabSection {
-  min-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 1080px;
+  min-width: 0;
   padding-bottom: 24px;
 }
 
-.sectionTitle {
-  font-size: 20px;
+.runtimeHealthBar {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.healthSummary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 0.16s ease;
+
+  &:hover {
+    background: var(--bg-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-focus-ring, var(--accent-primary));
+    outline-offset: -2px;
+  }
+}
+
+.healthIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.healthTitle {
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 600;
-  margin: 0 0 8px 0;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.healthBadges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-primary);
+  font-size: calc(11px * var(--font-scale, 1));
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.statusBadgeOk {
+  color: var(--status-ok, var(--color-success));
+}
+
+.statusBadgeWarn {
+  color: var(--status-err, var(--color-error));
+}
+
+.healthDir {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-tertiary);
+  font-family: var(--font-code, var(--idea-editor-font-family, monospace));
+}
+
+.healthToggleText {
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.healthChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.runtimeCollapsible {
+  border-top: 1px solid transparent;
+}
+
+.runtimeDetails {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px 16px 18px 16px;
+  border-top: 1px solid var(--border-primary);
+  min-width: 0;
+}
+
+.runtimeSubsection {
+  min-width: 0;
+}
+
+.runtimeSubsectionTitle {
+  margin: 0 0 10px 0;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.providerManageArea {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.manageHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: calc(20px * var(--font-scale, 1));
+  font-weight: 600;
   color: var(--text-primary);
 }
 
 .sectionDesc {
+  margin: 0;
+  font-size: calc(13px * var(--font-scale, 1));
   color: var(--text-tertiary);
-  margin: 0 0 16px 0;
-  font-size: 13px;
 }
 
-.tabSelector {
-  display: flex;
-  background: var(--bg-secondary);
-  padding: 4px;
-  border-radius: 6px;
-  border: 1px solid var(--border-secondary);
-  margin-bottom: 20px;
-}
-
-.tabBtn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 16px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-  flex: 1;
-  justify-content: center;
-
-  &:hover {
-    background: var(--bg-hover);
-  }
-
-  &.active {
-    background: var(--button-primary-background, #0078d4);
-    color: #ffffff;
-  }
-}
-
-.pluginModelsRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  margin-bottom: 12px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-secondary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.15s;
-
-  &:hover {
-    background: var(--bg-hover);
-  }
-}
-
-.pluginModelsLabel {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.pluginModelsBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--button-primary-background, #0078d4);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.pluginModelsManageBtn {
-  padding: 3px 10px;
-  border: 1px solid var(--border-secondary);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  transition: all 0.15s;
-  white-space: nowrap;
-
-  &:hover {
-    background: var(--bg-hover);
-    color: var(--text-primary);
-  }
-}
-
-/* Responsive */
 @media (max-width: 480px) {
-  .providerTabSection {
-    min-width: auto;
+  .healthSummary {
+    flex-wrap: wrap;
+  }
+
+  .healthToggleText {
+    display: none;
   }
 
   .sectionTitle {
-    font-size: 16px;
-    margin-bottom: 6px;
+    font-size: calc(16px * var(--font-scale, 1));
   }
 
   .sectionDesc {
-    font-size: 12px;
-    margin-bottom: 12px;
-  }
-
-  .tabBtn {
-    padding: 6px 12px;
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
   }
 }

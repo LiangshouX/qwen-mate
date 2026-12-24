@@ -1,31 +1,64 @@
 import { useEffect, useRef } from 'react';
-import type { SettingsTab } from '../SettingsSidebar';
+import type { PrimarySettingsTab } from '../SettingsSidebar';
+import type { LibraryTab } from '../LibrarySection';
 
 interface LazyTabLoaders {
   loadAgents: () => void;
 }
 
-// Load heavy list / AI-feature data only when the corresponding tab is first opened.
+export interface LazyTabRouteOptions {
+  libraryTab?: LibraryTab;
+  runtimeEnvExpanded?: boolean;
+}
+
+// Load heavy list / AI-feature data only when the corresponding panel is first opened.
 // Opening Settings previously stampeded providers + agents + CLI probes at once.
 // Commit / prompt-enhancer config probes multiple CLIs and must stay off first paint.
 export function useLazyTabData(
-  currentTab: SettingsTab,
-  { loadAgents }: LazyTabLoaders
+  currentTab: PrimarySettingsTab,
+  { loadAgents }: LazyTabLoaders,
+  { libraryTab = 'agents', runtimeEnvExpanded = false }: LazyTabRouteOptions = {}
 ) {
-  const loadedListTabsRef = useRef(new Set<SettingsTab>());
+  const loadedRef = useRef(new Set<string>());
   useEffect(() => {
-    if (currentTab === 'agents' && !loadedListTabsRef.current.has('agents')) {
-      loadedListTabsRef.current.add('agents');
-      loadAgents();
+    const loadOnce = (key: string, run: () => void) => {
+      if (loadedRef.current.has(key)) return;
+      loadedRef.current.add(key);
+      run();
+    };
+
+    if (currentTab === 'modelsRuntime' && runtimeEnvExpanded) {
+      loadOnce('models-runtime-env', () => {
+        window.sendToJava?.('get_dependency_status:');
+      });
     }
-    if (currentTab === 'commit' && !loadedListTabsRef.current.has('commit')) {
-      loadedListTabsRef.current.add('commit');
-      window.sendToJava?.('get_commit_prompt:');
-      window.sendToJava?.('get_commit_ai_config:');
+
+    if (currentTab === 'aiFeatures') {
+      loadOnce('commit-ai', () => {
+        window.sendToJava?.('get_commit_prompt:');
+        window.sendToJava?.('get_commit_ai_config:');
+      });
+      loadOnce('prompt-enhancer', () => {
+        window.sendToJava?.('get_prompt_enhancer_config:');
+      });
     }
-    if (currentTab === 'promptEnhancer' && !loadedListTabsRef.current.has('promptEnhancer')) {
-      loadedListTabsRef.current.add('promptEnhancer');
-      window.sendToJava?.('get_prompt_enhancer_config:');
+
+    if (currentTab === 'library') {
+      if (libraryTab === 'agents') {
+        loadOnce('agents', () => {
+          loadAgents();
+        });
+      } else if (libraryTab === 'skills') {
+        loadOnce('skills', () => {
+          window.sendToJava?.('get_all_skills:{}');
+        });
+      } else if (libraryTab === 'prompts') {
+        loadOnce('prompts', () => {
+          window.sendToJava?.('get_project_info:{}');
+          window.sendToJava?.(`get_prompts:${JSON.stringify({ scope: 'global', provider: 'qwen' })}`);
+          window.sendToJava?.(`get_prompts:${JSON.stringify({ scope: 'project', provider: 'qwen' })}`);
+        });
+      }
     }
-  }, [currentTab, loadAgents]);
+  }, [currentTab, libraryTab, runtimeEnvExpanded, loadAgents]);
 }

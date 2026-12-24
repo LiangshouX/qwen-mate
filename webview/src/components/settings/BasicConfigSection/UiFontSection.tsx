@@ -8,6 +8,16 @@ const UI_FONT_CUSTOM_PATH_ID = 'settings-ui-font-custom-path';
 
 const NODE_PATH_SECTION_STYLE: React.CSSProperties = { marginTop: 12 };
 
+type UiFontMode = 'modernPreset' | 'followEditor' | 'customFile';
+
+const resolveUiFontMode = (config?: UiFontConfig): UiFontMode => {
+  const rawMode = (config as { mode?: string } | undefined)?.mode;
+  if (rawMode === 'modernPreset' || rawMode === 'followEditor' || rawMode === 'customFile') {
+    return rawMode;
+  }
+  return 'modernPreset';
+};
+
 interface UiFontSectionProps {
   uiFontConfig?: UiFontConfig;
   editorFontConfig?: {
@@ -28,18 +38,13 @@ const UiFontSection = ({
   onBrowseUiFontFile,
 }: UiFontSectionProps) => {
   const { t } = useTranslation();
-  const [selectedUiFontOption, setSelectedUiFontOption] = useState(() => {
-    if (!uiFontConfig || uiFontConfig.mode === 'followEditor') return 'followEditor';
-    return 'customFile';
-  });
+  const [selectedUiFontOption, setSelectedUiFontOption] = useState<UiFontMode>(() => (
+    resolveUiFontMode(uiFontConfig)
+  ));
   const [customFontPathDraft, setCustomFontPathDraft] = useState(uiFontConfig?.customFontPath || '');
 
   useEffect(() => {
-    if (!uiFontConfig || uiFontConfig.mode === 'followEditor') {
-      setSelectedUiFontOption('followEditor');
-    } else {
-      setSelectedUiFontOption('customFile');
-    }
+    setSelectedUiFontOption(resolveUiFontMode(uiFontConfig));
     setCustomFontPathDraft(uiFontConfig?.customFontPath || '');
   }, [uiFontConfig]);
 
@@ -53,15 +58,18 @@ const UiFontSection = ({
   const localizedUiFontWarning = uiFontConfig?.warningCode === 'fontUnavailable'
       ? t('settings.basic.editorFont.warningUnavailable')
       : uiFontConfig?.warning;
+  const effectiveUiFontMode = (uiFontConfig as { effectiveMode?: string } | undefined)?.effectiveMode;
   const uiFontHint = localizedUiFontWarning
-    || (uiFontConfig?.effectiveMode === 'customFile'
+    || (effectiveUiFontMode === 'customFile'
       ? t('settings.basic.editorFont.statusCustom', { font: currentUiFontDisplayName })
-      : t('settings.basic.editorFont.statusFollowEditor', {
-        font: uiFontConfig?.fontFamily || currentUiFontDisplayName,
-      }));
+      : effectiveUiFontMode === 'modernPreset'
+        ? t('settings.font.modeModernPresetHint')
+        : t('settings.basic.editorFont.statusFollowEditor', {
+          font: uiFontConfig?.fontFamily || currentUiFontDisplayName,
+        }));
 
   const handleUiFontSelectionChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const nextSelection = event.target.value;
+    const nextSelection = event.target.value as UiFontMode;
     setSelectedUiFontOption(nextSelection);
 
     if (nextSelection === 'customFile') {
@@ -95,6 +103,9 @@ const UiFontSection = ({
         value={selectedUiFontOption}
         onChange={handleUiFontSelectionChange}
       >
+        <option value="modernPreset">
+          {t('settings.font.modeModernPreset')}
+        </option>
         <option value="followEditor">
           {t('settings.basic.editorFont.followOption', { font: uiFontConfig?.fontFamily || '-' })}
         </option>
@@ -105,42 +116,55 @@ const UiFontSection = ({
         </option>
       </select>
 
+      {selectedUiFontOption === 'modernPreset' && (
+        <small className={`${styles.formHint} ${styles.inlineHint}`}>
+          <span className="codicon codicon-info" />
+          <span>{t('settings.font.modeModernPresetHint')}</span>
+        </small>
+      )}
+
       {isCustomUiFontSelected && (
-        <div className={styles.nodePathSection} style={NODE_PATH_SECTION_STYLE}>
-          <div className={styles.fieldHeader}>
-            <span className="codicon codicon-file-media" />
-            <label className={styles.fieldLabel} htmlFor={UI_FONT_CUSTOM_PATH_ID}>
-              {t('settings.basic.editorFont.customPathLabel')}
-            </label>
+        <>
+          <small className={`${styles.formHint} ${styles.inlineHint}`}>
+            <span className="codicon codicon-info" />
+            <span>{t('settings.font.woff2SupportedHint')}</span>
+          </small>
+          <div className={styles.nodePathSection} style={NODE_PATH_SECTION_STYLE}>
+            <div className={styles.fieldHeader}>
+              <span className="codicon codicon-file-media" />
+              <label className={styles.fieldLabel} htmlFor={UI_FONT_CUSTOM_PATH_ID}>
+                {t('settings.basic.editorFont.customPathLabel')}
+              </label>
+            </div>
+            <div className={styles.nodePathInputWrapper}>
+              <input
+                id={UI_FONT_CUSTOM_PATH_ID}
+                type="text"
+                className={styles.nodePathInput}
+                placeholder={t('settings.basic.editorFont.customPathPlaceholder')}
+                value={customFontPathDraft}
+                onChange={(event) => setCustomFontPathDraft(event.target.value)}
+              />
+              <button
+                type="button"
+                className={styles.saveBtn}
+                onClick={onBrowseUiFontFile}
+                aria-label={t('settings.basic.editorFont.browse')}
+                title={t('settings.basic.editorFont.browse')}
+              >
+                <span className="codicon codicon-folder-opened" />
+              </button>
+              <button
+                type="button"
+                className={styles.saveBtn}
+                onClick={handleSaveCustomUiFontPath}
+                disabled={isCustomPathEmpty}
+              >
+                {t('common.save')}
+              </button>
+            </div>
           </div>
-          <div className={styles.nodePathInputWrapper}>
-            <input
-              id={UI_FONT_CUSTOM_PATH_ID}
-              type="text"
-              className={styles.nodePathInput}
-              placeholder={t('settings.basic.editorFont.customPathPlaceholder')}
-              value={customFontPathDraft}
-              onChange={(event) => setCustomFontPathDraft(event.target.value)}
-            />
-            <button
-              type="button"
-              className={styles.saveBtn}
-              onClick={onBrowseUiFontFile}
-              aria-label={t('settings.basic.editorFont.browse')}
-              title={t('settings.basic.editorFont.browse')}
-            >
-              <span className="codicon codicon-folder-opened" />
-            </button>
-            <button
-              type="button"
-              className={styles.saveBtn}
-              onClick={handleSaveCustomUiFontPath}
-              disabled={isCustomPathEmpty}
-            >
-              {t('common.save')}
-            </button>
-          </div>
-        </div>
+        </>
       )}
 
       <small className={styles.formHint}>

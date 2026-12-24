@@ -44,7 +44,7 @@ describe('PromptEnhancerSection', () => {
       />
     );
 
-    expect(screen.getByText('settings.promptEnhancer.title')).toBeTruthy();
+    expect(screen.getByText('settings.aiFeatures.promptEnhancerCardTitle')).toBeTruthy();
     expect(screen.getByText('settings.promptEnhancer.description')).toBeTruthy();
     expect(screen.getByTestId('prompt-enhancer-provider-card')).toBeTruthy();
     expect(screen.getByTestId('ai-feature-mode-segment')).toBeTruthy();

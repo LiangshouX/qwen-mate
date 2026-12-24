@@ -8,6 +8,16 @@ const CODE_FONT_CUSTOM_PATH_ID = 'settings-code-font-custom-path';
 
 const NODE_PATH_SECTION_STYLE: React.CSSProperties = { marginTop: 12 };
 
+type CodeFontMode = 'modernPreset' | 'followEditor' | 'customFile';
+
+const resolveCodeFontMode = (config?: CodeFontConfig): CodeFontMode => {
+  const rawMode = (config as { mode?: string } | undefined)?.mode;
+  if (rawMode === 'modernPreset' || rawMode === 'followEditor' || rawMode === 'customFile') {
+    return rawMode;
+  }
+  return 'modernPreset';
+};
+
 interface CodeFontSectionProps {
   codeFontConfig?: CodeFontConfig;
   editorFontConfig?: {
@@ -28,18 +38,13 @@ const CodeFontSection = ({
   onBrowseCodeFontFile,
 }: CodeFontSectionProps) => {
   const { t } = useTranslation();
-  const [selectedCodeFontOption, setSelectedCodeFontOption] = useState(() => {
-    if (!codeFontConfig || codeFontConfig.mode === 'followEditor') return 'followEditor';
-    return 'customFile';
-  });
+  const [selectedCodeFontOption, setSelectedCodeFontOption] = useState<CodeFontMode>(() => (
+    resolveCodeFontMode(codeFontConfig)
+  ));
   const [customCodeFontPathDraft, setCustomCodeFontPathDraft] = useState(codeFontConfig?.customFontPath || '');
 
   useEffect(() => {
-    if (!codeFontConfig || codeFontConfig.mode === 'followEditor') {
-      setSelectedCodeFontOption('followEditor');
-    } else {
-      setSelectedCodeFontOption('customFile');
-    }
+    setSelectedCodeFontOption(resolveCodeFontMode(codeFontConfig));
     setCustomCodeFontPathDraft(codeFontConfig?.customFontPath || '');
   }, [codeFontConfig]);
 
@@ -53,12 +58,15 @@ const CodeFontSection = ({
   const localizedCodeFontWarning = codeFontConfig?.warningCode === 'fontUnavailable'
     ? t('settings.basic.codeFont.warningUnavailable')
     : codeFontConfig?.warning;
+  const effectiveCodeFontMode = (codeFontConfig as { effectiveMode?: string } | undefined)?.effectiveMode;
   const codeFontHint = localizedCodeFontWarning
-    || (codeFontConfig?.effectiveMode === 'customFile'
+    || (effectiveCodeFontMode === 'customFile'
       ? t('settings.basic.codeFont.statusCustom', { font: currentCodeFontDisplayName })
-      : t('settings.basic.codeFont.statusFollowEditor', {
-        font: editorFontConfig?.fontFamily || currentCodeFontDisplayName,
-      }));
+      : effectiveCodeFontMode === 'modernPreset'
+        ? t('settings.font.modeModernPresetHint')
+        : t('settings.basic.codeFont.statusFollowEditor', {
+          font: editorFontConfig?.fontFamily || currentCodeFontDisplayName,
+        }));
 
   return (
     <div className={styles.editorFontSection}>
@@ -74,7 +82,7 @@ const CodeFontSection = ({
         className={styles.languageSelect}
         value={selectedCodeFontOption}
         onChange={(event) => {
-          const nextSelection = event.target.value;
+          const nextSelection = event.target.value as CodeFontMode;
           setSelectedCodeFontOption(nextSelection);
 
           if (nextSelection === 'customFile' && hasSavedCustomCodeFont) {
@@ -82,11 +90,14 @@ const CodeFontSection = ({
             return;
           }
 
-          if (nextSelection === 'followEditor') {
+          if (nextSelection === 'modernPreset' || nextSelection === 'followEditor') {
             onCodeFontSelectionChange(nextSelection);
           }
         }}
       >
+        <option value="modernPreset">
+          {t('settings.font.modeModernPreset')}
+        </option>
         <option value="followEditor">
           {t('settings.basic.codeFont.followOption', { font: editorFontConfig?.fontFamily || '-' })}
         </option>
@@ -97,42 +108,55 @@ const CodeFontSection = ({
         </option>
       </select>
 
+      {selectedCodeFontOption === 'modernPreset' && (
+        <small className={`${styles.formHint} ${styles.inlineHint}`}>
+          <span className="codicon codicon-info" />
+          <span>{t('settings.font.modeModernPresetHint')}</span>
+        </small>
+      )}
+
       {isCustomCodeFontSelected && (
-        <div className={styles.nodePathSection} style={NODE_PATH_SECTION_STYLE}>
-          <div className={styles.fieldHeader}>
-            <span className="codicon codicon-file-media" />
-            <label className={styles.fieldLabel} htmlFor={CODE_FONT_CUSTOM_PATH_ID}>
-              {t('settings.basic.codeFont.customPathLabel')}
-            </label>
+        <>
+          <small className={`${styles.formHint} ${styles.inlineHint}`}>
+            <span className="codicon codicon-info" />
+            <span>{t('settings.font.woff2SupportedHint')}</span>
+          </small>
+          <div className={styles.nodePathSection} style={NODE_PATH_SECTION_STYLE}>
+            <div className={styles.fieldHeader}>
+              <span className="codicon codicon-file-media" />
+              <label className={styles.fieldLabel} htmlFor={CODE_FONT_CUSTOM_PATH_ID}>
+                {t('settings.basic.codeFont.customPathLabel')}
+              </label>
+            </div>
+            <div className={styles.nodePathInputWrapper}>
+              <input
+                id={CODE_FONT_CUSTOM_PATH_ID}
+                type="text"
+                className={styles.nodePathInput}
+                placeholder={t('settings.basic.codeFont.customPathPlaceholder')}
+                value={customCodeFontPathDraft}
+                onChange={(event) => setCustomCodeFontPathDraft(event.target.value)}
+              />
+              <button
+                type="button"
+                className={styles.saveBtn}
+                onClick={onBrowseCodeFontFile}
+                aria-label={t('settings.basic.codeFont.browse')}
+                title={t('settings.basic.codeFont.browse')}
+              >
+                <span className="codicon codicon-folder-opened" />
+              </button>
+              <button
+                type="button"
+                className={styles.saveBtn}
+                onClick={() => onSaveCodeFontCustomPath(customCodeFontPathDraft.trim())}
+                disabled={isCustomCodePathEmpty}
+              >
+                {t('common.save')}
+              </button>
+            </div>
           </div>
-          <div className={styles.nodePathInputWrapper}>
-            <input
-              id={CODE_FONT_CUSTOM_PATH_ID}
-              type="text"
-              className={styles.nodePathInput}
-              placeholder={t('settings.basic.codeFont.customPathPlaceholder')}
-              value={customCodeFontPathDraft}
-              onChange={(event) => setCustomCodeFontPathDraft(event.target.value)}
-            />
-            <button
-              type="button"
-              className={styles.saveBtn}
-              onClick={onBrowseCodeFontFile}
-              aria-label={t('settings.basic.codeFont.browse')}
-              title={t('settings.basic.codeFont.browse')}
-            >
-              <span className="codicon codicon-folder-opened" />
-            </button>
-            <button
-              type="button"
-              className={styles.saveBtn}
-              onClick={() => onSaveCodeFontCustomPath(customCodeFontPathDraft.trim())}
-              disabled={isCustomCodePathEmpty}
-            >
-              {t('common.save')}
-            </button>
-          </div>
-        </div>
+        </>
       )}
 
       <small className={styles.formHint}>

@@ -114,7 +114,7 @@ describe('AppearanceTab ui font selector', () => {
     expect(select.value).toBe('__follow_idea__');
   });
 
-  it('renders only follow-editor and custom options, plus custom path controls for custom mode', () => {
+  it('renders modern preset, follow-editor and custom options, plus custom path controls for custom mode', () => {
     const props = {
       theme: 'dark',
       onThemeChange: vi.fn(),
@@ -156,12 +156,60 @@ describe('AppearanceTab ui font selector', () => {
     const options = within(select).getAllByRole('option');
 
     expect(select).toBeTruthy();
-    expect(options).toHaveLength(2);
-    expect(screen.getByRole('option', { name: /settings.basic.editorFont.followOption/i })).toBeTruthy();
-    expect(screen.getByRole('option', { name: /settings.basic.editorFont.customOption/i })).toBeTruthy();
+    expect(options).toHaveLength(3);
+    expect(within(select).getByRole('option', { name: 'settings.font.modeModernPreset' })).toBeTruthy();
+    expect(within(select).getByRole('option', { name: /settings.basic.editorFont.followOption/i })).toBeTruthy();
+    expect(within(select).getByRole('option', { name: /settings.basic.editorFont.customOption/i })).toBeTruthy();
+    expect(screen.getByText('settings.font.woff2SupportedHint')).toBeTruthy();
     expect(screen.getByRole('combobox', { name: /settings.basic.codeFont.label/i })).toBeTruthy();
     expect(screen.getByDisplayValue('/tmp/MapleMono.ttf')).toBeTruthy();
     expect(screen.getByText(/font unavailable/i)).toBeTruthy();
+  });
+
+  it('defaults both font selectors to modernPreset and notifies the backend on switch', () => {
+    const onUiFontSelectionChange = vi.fn();
+    const onCodeFontSelectionChange = vi.fn();
+    renderAppearanceTab({
+      uiFontConfig: {
+        mode: 'followEditor',
+        effectiveMode: 'followEditor',
+        fontFamily: 'Monaco',
+        fontSize: 14,
+        lineSpacing: 1.35,
+      },
+      codeFontConfig: {
+        mode: 'followEditor',
+        effectiveMode: 'followEditor',
+        fontFamily: 'Monaco',
+        fontSize: 14,
+        lineSpacing: 1.35,
+      },
+      onUiFontSelectionChange,
+      onCodeFontSelectionChange,
+    });
+
+    fireEvent.change(screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i }), {
+      target: { value: 'modernPreset' },
+    });
+    expect(onUiFontSelectionChange).toHaveBeenCalledWith('modernPreset');
+
+    fireEvent.change(screen.getByRole('combobox', { name: /settings.basic.codeFont.label/i }), {
+      target: { value: 'modernPreset' },
+    });
+    expect(onCodeFontSelectionChange).toHaveBeenCalledWith('modernPreset');
+  });
+
+  it('shows the bundled modernPreset defaults when no font config has arrived yet', () => {
+    renderAppearanceTab({
+      uiFontConfig: undefined,
+      codeFontConfig: undefined,
+    });
+
+    const uiSelect = screen.getByRole('combobox', { name: /settings.basic.editorFont.label/i }) as HTMLSelectElement;
+    const codeSelect = screen.getByRole('combobox', { name: /settings.basic.codeFont.label/i }) as HTMLSelectElement;
+    expect(uiSelect.value).toBe('modernPreset');
+    expect(codeSelect.value).toBe('modernPreset');
+    expect(screen.getAllByText('settings.font.modeModernPresetHint').length).toBeGreaterThanOrEqual(2);
   });
 
   it('notifies selection changes immediately for custom font mode', () => {

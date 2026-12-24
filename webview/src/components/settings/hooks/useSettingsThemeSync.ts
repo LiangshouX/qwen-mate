@@ -14,6 +14,11 @@ import {
   isValidFontSizeLevel,
   parseFontSizeLevel,
 } from '../../../utils/fontScale';
+import {
+  applyResolvedFontConfig,
+  type ResolvedFontConfigPayload,
+} from '../../../utils/fontConfigCss';
+import type { UiFontConfig, CodeFontConfig } from '../../../types/uiFontConfig';
 
 // Extend window type for IDE theme injection
 declare global {
@@ -39,7 +44,13 @@ export interface UseSettingsThemeSyncReturn {
   setDiffTheme: (theme: DiffThemeMode) => void;
 }
 
-export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
+export interface UseSettingsThemeSyncOptions {
+  uiFontConfig?: UiFontConfig;
+  codeFontConfig?: CodeFontConfig;
+}
+
+export function useSettingsThemeSync(options: UseSettingsThemeSyncOptions = {}): UseSettingsThemeSyncReturn {
+  const { uiFontConfig, codeFontConfig } = options;
   const [themePreference, setThemePreference] = useState<'light' | 'dark' | 'system'>(() => {
     // Read theme preference from localStorage
     const savedTheme = localStorage.getItem('theme');
@@ -189,6 +200,20 @@ export function useSettingsThemeSync(): UseSettingsThemeSyncReturn {
   useEffect(() => {
     applyDiffTheme(diffTheme, ideTheme);
   }, [diffTheme, ideTheme, themePreference]);
+
+  // Live UI font config sync: modernPreset / followEditor / customFile updates
+  // are injected into @font-face + --font-ui immediately when the backend resolves them.
+  useEffect(() => {
+    if (!uiFontConfig) return;
+    applyResolvedFontConfig('ui', uiFontConfig as unknown as ResolvedFontConfigPayload);
+  }, [uiFontConfig]);
+
+  // Live code font config sync: modernPreset / followEditor / customFile updates
+  // are injected into @font-face + --font-code immediately when the backend resolves them.
+  useEffect(() => {
+    if (!codeFontConfig) return;
+    applyResolvedFontConfig('code', codeFontConfig as unknown as ResolvedFontConfigPayload);
+  }, [codeFontConfig]);
 
   return {
     themePreference,

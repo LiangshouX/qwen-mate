@@ -1,0 +1,38 @@
+.aiFeaturesSection {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 1080px;
+  min-width: 0;
+  padding-bottom: 24px;
+}
+
+.aiFeaturesHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aiFeaturesTitle {
+  margin: 0;
+  font-size: calc(20px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cardSlot {
+  min-width: 0;
+
+  &[data-focused='true'] {
+    outline: 1px solid var(--accent-soft-bg);
+    outline-offset: 4px;
+    border-radius: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .aiFeaturesTitle {
+    font-size: calc(16px * var(--font-scale, 1));
+  }
+}

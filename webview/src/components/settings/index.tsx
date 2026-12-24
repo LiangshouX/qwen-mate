@@ -58,13 +58,15 @@ const SettingsView = ({
   const { t } = useTranslation();
   const disabledTabs = useMemo<SettingsTab[]>(() => [], []);
 
-  // Page state: tabs, toasts, sidebar collapse, alert dialog
-  const pageState = useSettingsPageState({ initialTab, isCodexMode: false, disabledTabs });
+  // Page state: 6-column IA route, sub-segments, toasts, sidebar collapse, alert dialog
+  const pageState = useSettingsPageState({
+    initialTab,
+    initialProviderSubTab,
+    isCodexMode: false,
+    disabledTabs,
+  });
 
-  // Theme sync: theme preference, IDE theme, font size, chat colors
-  const themeSync = useSettingsThemeSync();
-
-  // Basic settings actions: node path, working dir, streaming, shortcuts, sound, commit prompt, etc.
+  // Basic settings actions: node path, working dir, streaming, shortcuts, sound, commit prompt, fonts, etc.
   const basicActions = useSettingsBasicActions({
     streamingEnabledProp,
     onStreamingEnabledChangeProp,
@@ -77,6 +79,12 @@ const SettingsView = ({
     currentProvider,
   });
 
+  // Theme sync: theme preference, IDE theme, font size, chat colors + live resolved font sync
+  const themeSync = useSettingsThemeSync({
+    uiFontConfig: basicActions.uiFontConfig,
+    codeFontConfig: basicActions.codeFontConfig,
+  });
+
   // Use agent management hook
   const agentManagement = useAgentManagement({
     onSuccess: (msg: string) => pageState.addToast(msg, 'success'),
@@ -84,9 +92,14 @@ const SettingsView = ({
 
   // Note: Prompt management is now handled internally by PromptSection component
 
-  useLazyTabData(pageState.currentTab, {
-    loadAgents: agentManagement.loadAgents,
-  });
+  useLazyTabData(
+    pageState.currentTab,
+    { loadAgents: agentManagement.loadAgents },
+    {
+      libraryTab: pageState.activeLibraryTab,
+      runtimeEnvExpanded: pageState.runtimeEnvExpanded,
+    }
+  );
 
   // Register window callbacks for Java bridge communication
   useSettingsWindowCallbacks({
@@ -115,7 +128,6 @@ const SettingsView = ({
           currentTab={pageState.currentTab}
           onTabChange={pageState.handleTabChange}
           isCollapsed={pageState.isCollapsed}
-          onToggleCollapse={pageState.toggleManualCollapse}
           disabledTabs={disabledTabs}
           onDisabledTabClick={() => pageState.addToast(t('settings.codexFeatureUnavailable'), 'warning')}
         />
@@ -128,6 +140,11 @@ const SettingsView = ({
           themeSync={themeSync}
           basicActions={basicActions}
           agentManagement={agentManagement}
+          activeLibraryTab={pageState.activeLibraryTab}
+          onLibraryTabChange={pageState.handleLibraryTabChange}
+          runtimeEnvExpanded={pageState.runtimeEnvExpanded}
+          onRuntimeEnvExpandedChange={pageState.setRuntimeEnvExpanded}
+          focusedCard={pageState.focusedCard}
         />
       </div>
 

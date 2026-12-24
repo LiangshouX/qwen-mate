@@ -1,142 +1,128 @@
 .sidebar {
-  width: 200px;
-  background: var(--bg-secondary);
-  border-right: 1px solid var(--border-primary);
-  padding: 8px 0;
-  overflow-y: auto;
-  transition: width 0.2s ease;
+  flex: 0 0 216px;
+  width: 216px;
+  max-width: 216px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-
-  &.collapsed {
-    width: 60px;
-
-    .sidebarItem {
-      justify-content: center;
-      padding: 10px 8px;
-    }
-
-    .sidebarItemText {
-      display: none;
-    }
-  }
+  padding: 12px 10px;
+  background: var(--bg-sidebar, var(--bg-secondary));
+  border-right: 1px solid var(--border-primary);
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: flex-basis 0.2s ease, width 0.2s ease, padding 0.2s ease;
 }
 
 .sidebarItems {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .sidebarItem {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--text-primary);
-  position: relative;
+  gap: 10px;
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
   white-space: nowrap;
-
-  .codicon:first-child {
-    font-size: 16px;
-    flex-shrink: 0;
-  }
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 0.16s ease, color 0.16s ease;
 
   &:hover {
     background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-focus-ring, var(--accent-primary));
+    outline-offset: 1px;
   }
 
   &.active {
-    background: var(--accent-primary);
-    color: #ffffff;
+    background: var(--accent-soft-bg);
+    color: var(--accent-primary);
     font-weight: 600;
-    position: relative;
-
-    &::before {
-      content: '';
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 3px;
-      background: #ffffff;
-    }
   }
+}
 
+.sidebarItemIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  color: inherit;
 }
 
 .sidebarItemText {
-  // 默认显示
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .disabled {
-  color: var(--text-secondary);
-  opacity: 0.6;
+  color: var(--text-tertiary);
+  opacity: 0.55;
   cursor: not-allowed;
 
   &:hover {
     background: transparent;
+    color: var(--text-tertiary);
   }
 }
 
-.sidebarToggle {
-  display: none; /* 隐藏侧边栏展开/收起按钮 */
-  align-items: center;
-  justify-content: center;
-  padding: 8px;
-  margin: 8px 8px 0 8px;
-  cursor: pointer;
-  color: #999;
-  border-radius: 4px;
-  transition: background 0.15s ease;
-  border-top: 1px solid #333;
-  margin-top: auto;
-  flex-shrink: 0;
-
-  .codicon {
-    font-size: 16px;
-  }
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
-  }
-}
-
-/* 响应式适配 - 480px 小屏幕 */
-@media (max-width: 480px) {
-  .sidebar {
-    width: 60px;
-    padding: 8px 0;
-  }
+/* Compact icon-only rail: JS collapse state */
+.sidebar.collapsed {
+  flex: 0 0 56px;
+  width: 56px;
+  max-width: 56px;
+  padding: 12px 8px;
 
   .sidebarItem {
-    flex-direction: column;
-    padding: 12px 8px;
-    gap: 4px;
-    font-size: 10px;
-    text-align: center;
+    justify-content: center;
+    gap: 0;
+    padding: 9px 0;
+  }
 
-    .codicon:first-child {
-      font-size: 16px;
+  .sidebarItemText {
+    display: none;
+  }
+}
+
+/* Narrow window (< 760px): rigid 56px icon-only rail with native Tooltips */
+@media (max-width: 760px) {
+  .sidebar {
+    flex: 0 0 56px;
+    width: 56px;
+    max-width: 56px;
+    padding: 12px 8px;
+
+    .sidebarItem {
+      justify-content: center;
+      gap: 0;
+      padding: 9px 0;
     }
 
-  }
-}
-
-/* 超小屏幕 360px */
-@media (max-width: 360px) {
-  .sidebar {
-    width: 50px;
-  }
-
-  .sidebarItem {
-    padding: 10px 4px;
-    font-size: 9px;
-
-    .codicon:first-child {
-      font-size: 16px;
+    .sidebarItemText {
+      display: none;
     }
   }
 }

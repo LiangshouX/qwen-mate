@@ -1,31 +1,52 @@
-import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
+import { AppIcon, type AppIconName } from '../../common/AppIcon';
+import styles from './style.module.less';
 
-export type SettingsTab = 'basic' | 'providers' | 'dependencies' | 'usage' | 'permissions' | 'promptEnhancer' | 'commit' | 'mcp' | 'agents' | 'prompts' | 'skills' | 'other';
+export type PrimarySettingsTab =
+  | 'general'
+  | 'modelsRuntime'
+  | 'aiFeatures'
+  | 'mcp'
+  | 'library'
+  | 'usage';
+
+/**
+ * Legacy tab literals kept for 100% external deep-link / type compatibility.
+ * `mcp` and `usage` already exist on PrimarySettingsTab; the resolver maps the
+ * rest onto the 6-column architecture + sub-segment / expanded state.
+ */
+export type LegacySettingsTab =
+  | 'basic'
+  | 'providers'
+  | 'dependencies'
+  | 'promptEnhancer'
+  | 'commit'
+  | 'skills'
+  | 'agents'
+  | 'prompts'
+  | 'other';
+
+export type SettingsTab = PrimarySettingsTab | LegacySettingsTab;
 
 interface SidebarItem {
-  key: SettingsTab;
-  icon: string;
-  labelKey: string; // Changed to i18n translation key
+  key: PrimarySettingsTab;
+  icon: AppIconName;
+  labelKey: string;
 }
 
 const sidebarItems: SidebarItem[] = [
-  { key: 'basic', icon: 'codicon-settings-gear', labelKey: 'settings.basic.title' },
-  { key: 'providers', icon: 'codicon-vm-connect', labelKey: 'settings.providers' },
-  { key: 'dependencies', icon: 'codicon-extensions', labelKey: 'settings.dependencies' },
-  { key: 'usage', icon: 'codicon-pulse', labelKey: 'settings.usageStats.title' },
-  { key: 'mcp', icon: 'codicon-server', labelKey: 'settings.mcp' },
-  { key: 'promptEnhancer', icon: 'codicon-sparkle', labelKey: 'settings.promptEnhancer.title' },
-  { key: 'commit', icon: 'codicon-git-commit', labelKey: 'settings.commit.title' },
-  { key: 'skills', icon: 'codicon-book', labelKey: 'settings.skills' },
-  { key: 'other', icon: 'codicon-ellipsis', labelKey: 'settings.other.title' },
+  { key: 'general', icon: 'SlidersHorizontal', labelKey: 'settings.nav.general' },
+  { key: 'modelsRuntime', icon: 'Cpu', labelKey: 'settings.nav.modelsRuntime' },
+  { key: 'aiFeatures', icon: 'Sparkles', labelKey: 'settings.nav.aiFeatures' },
+  { key: 'mcp', icon: 'Plug', labelKey: 'settings.nav.mcp' },
+  { key: 'library', icon: 'Blocks', labelKey: 'settings.nav.library' },
+  { key: 'usage', icon: 'BarChart3', labelKey: 'settings.nav.usage' },
 ];
 
 interface SettingsSidebarProps {
-  currentTab: SettingsTab;
+  currentTab: PrimarySettingsTab;
   onTabChange: (tab: SettingsTab) => void;
   isCollapsed: boolean;
-  onToggleCollapse: () => void;
   disabledTabs?: SettingsTab[];
   onDisabledTabClick?: (tab: SettingsTab) => void;
 }
@@ -34,22 +55,26 @@ const SettingsSidebar = ({
   currentTab,
   onTabChange,
   isCollapsed,
-  onToggleCollapse,
   disabledTabs = [],
   onDisabledTabClick,
 }: SettingsSidebarProps) => {
   const { t } = useTranslation();
 
   return (
-    <div className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}>
-      <div className={styles.sidebarItems}>
+    <aside
+      className={`${styles.sidebar} ${isCollapsed ? styles.collapsed : ''}`}
+      data-collapsed={isCollapsed ? 'true' : 'false'}
+    >
+      <nav className={styles.sidebarItems} aria-label={t('settings.title')}>
         {sidebarItems.map((item) => {
           const label = t(item.labelKey);
           const isDisabled = disabledTabs.includes(item.key);
+          const isActive = currentTab === item.key;
           return (
-            <div
+            <button
               key={item.key}
-              className={`${styles.sidebarItem} ${currentTab === item.key ? styles.active : ''} ${isDisabled ? styles.disabled : ''}`}
+              type="button"
+              className={`${styles.sidebarItem} ${isActive ? styles.active : ''} ${isDisabled ? styles.disabled : ''}`}
               onClick={() => {
                 if (isDisabled) {
                   onDisabledTabClick?.(item.key);
@@ -57,25 +82,21 @@ const SettingsSidebar = ({
                 }
                 onTabChange(item.key);
               }}
-              title={isCollapsed ? label : ''}
-              aria-disabled={isDisabled}
+              title={label}
+              aria-label={label}
+              aria-current={isActive ? 'page' : undefined}
+              aria-disabled={isDisabled || undefined}
+              data-tab={item.key}
             >
-              <span className={`codicon ${item.icon}`} />
+              <span className={styles.sidebarItemIcon} aria-hidden="true">
+                <AppIcon name={item.icon} size={18} />
+              </span>
               <span className={styles.sidebarItemText}>{label}</span>
-            </div>
+            </button>
           );
         })}
-      </div>
-
-      {/* Collapse toggle button */}
-      <div
-        className={styles.sidebarToggle}
-        onClick={onToggleCollapse}
-        title={isCollapsed ? t('settings.sidebar.expand') : t('settings.sidebar.collapse')}
-      >
-        <span className={`codicon ${isCollapsed ? 'codicon-chevron-right' : 'codicon-chevron-left'}`} />
-      </div>
-    </div>
+      </nav>
+    </aside>
   );
 };
 

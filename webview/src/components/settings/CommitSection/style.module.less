@@ -1,27 +1,180 @@
 .configSection {
-  max-width: 800px;
-  padding-bottom: 24px;
+  width: 100%;
+  min-width: 0;
+}
+
+.commitCard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cardIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: calc(16px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.masterToggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-primary);
+  min-width: 0;
+}
+
+.masterToggleText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.toggleTitle {
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.toggleHint {
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+
+.toggleWrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.toggleInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.toggleSlider {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-secondary);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+  flex-shrink: 0;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--text-tertiary);
+    transition: left 0.18s ease, background-color 0.18s ease;
+  }
+}
+
+.toggleInput:checked + .toggleSlider {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+
+  &::after {
+    left: 20px;
+    background: var(--text-white, #ffffff);
+  }
+}
+
+.toggleInput:focus-visible + .toggleSlider {
+  box-shadow: 0 0 0 2px var(--accent-focus-ring, var(--accent-primary));
+}
+
+.toggleLabel {
+  font-size: calc(12px * var(--font-scale, 1));
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.commitBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  transition: opacity 0.18s ease;
+
+  &:disabled,
+  &[disabled] {
+    opacity: 0.55;
+  }
+
+  h3 {
+    font-size: calc(16px * var(--font-scale, 1));
+  }
+
+  p {
+    font-size: calc(12px * var(--font-scale, 1));
+  }
 }
 
 .promptSection {
-  margin-bottom: 24px;
-  margin-top: 24px;
+  min-width: 0;
 }
 
 .fieldHeader {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+}
 
-  .codicon {
-    font-size: 16px;
-    color: var(--accent-primary);
-  }
+.fieldIcon {
+  color: var(--accent-primary);
+  flex-shrink: 0;
 }
 
 .fieldLabel {
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -29,7 +182,7 @@
 .promptInputWrapper {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   margin-bottom: 8px;
 }
 
@@ -38,20 +191,25 @@
   max-width: 100%;
   min-height: 120px;
   padding: 12px;
+  box-sizing: border-box;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-secondary);
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--text-primary);
-  font-size: 13px;
   font-family: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.6;
   resize: vertical;
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 
   &:focus {
     outline: none;
     border-color: var(--accent-primary);
-    box-shadow: 0 0 0 2px rgba(0, 120, 212, 0.15);
+    box-shadow: 0 0 0 2px var(--accent-soft-bg);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
   }
 
   &::placeholder {
@@ -61,36 +219,43 @@
 
 .saveBtn {
   align-self: flex-start;
-  min-width: 100px;
-  display: flex;
+  min-width: 96px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 20px;
-  border: none;
-  border-radius: 6px;
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: var(--accent-primary);
-  color: #ffffff;
+  color: var(--text-white, #ffffff);
   cursor: pointer;
-  font-size: 13px;
+  font-family: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 500;
-  transition: all 0.2s;
+  transition: background-color 0.18s ease;
 
   &:hover {
-    background: var(--accent-hover, #106ebe);
+    background: var(--accent-primary-hover, var(--accent-primary));
   }
 
   &:active {
-    background: var(--accent-active, #005a9e);
+    background: var(--accent-primary-active, var(--accent-primary));
   }
 
   &:disabled {
-    opacity: 0.6;
+    opacity: 0.55;
     cursor: not-allowed;
   }
+}
 
-  .codicon {
-    font-size: 14px;
+.saveIcon {
+  animation: commit-save-spin 1s linear infinite;
+}
+
+@keyframes commit-save-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -98,31 +263,33 @@
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-tertiary);
   line-height: 1.5;
-
-  .codicon {
-    font-size: 12px;
-    margin-top: 2px;
-    flex-shrink: 0;
-  }
 }
 
-/* 响应式适配 */
+.hintIcon {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
 @media (max-width: 480px) {
+  .commitCard {
+    padding: 14px;
+  }
+
+  .masterToggleRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
   .promptTextarea {
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     padding: 10px;
     min-height: 100px;
   }
 
   .saveBtn {
     width: 100%;
-    padding: 10px 16px;
-  }
-
-  .formHint {
-    font-size: 11px;
   }
 }

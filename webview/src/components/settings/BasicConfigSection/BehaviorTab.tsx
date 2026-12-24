@@ -5,6 +5,7 @@ import { PermissionDialogTimeoutSetting } from './PermissionDialogTimeoutSetting
 import { ToggleSettingSection } from './ToggleSettingSection';
 import { SendShortcutSection } from './SendShortcutSection';
 import { NotificationSettingsGroup } from './NotificationSettingsGroup';
+import OtherSettingsSection from '../OtherSettingsSection';
 
 export interface BehaviorTabProps {
   sendShortcut?: 'enter' | 'cmdEnter';
@@ -15,8 +16,6 @@ export interface BehaviorTabProps {
   onAutoOpenFileEnabledChange?: (enabled: boolean) => void;
   diffExpandedByDefault?: boolean;
   onDiffExpandedByDefaultChange?: (enabled: boolean) => void;
-  commitGenerationEnabled?: boolean;
-  onCommitGenerationEnabledChange?: (enabled: boolean) => void;
   statusBarWidgetEnabled?: boolean;
   onStatusBarWidgetEnabledChange?: (enabled: boolean) => void;
   aiTitleGenerationEnabled?: boolean;
@@ -60,6 +59,12 @@ export interface BehaviorTabProps {
   onAskUserQuestionSoundNotificationEnabledChange?: (enabled: boolean) => void;
   permissionDialogTimeoutSeconds?: number;
   onPermissionDialogTimeoutChange?: (seconds: number) => void;
+  /** Auto-collapse intermediate process steps (bound to UIStateContext.autoCollapseProcessEnabled). */
+  autoCollapseProcessEnabled?: boolean;
+  onAutoCollapseProcessEnabledChange?: (enabled: boolean) => void;
+  /** Legacy "other" page: input history completion. */
+  historyCompletionEnabled?: boolean;
+  onHistoryCompletionEnabledChange?: (enabled: boolean) => void;
 }
 
 const BehaviorTab = ({
@@ -71,8 +76,6 @@ const BehaviorTab = ({
   onAutoOpenFileEnabledChange = () => {},
   diffExpandedByDefault = false,
   onDiffExpandedByDefaultChange = () => {},
-  commitGenerationEnabled = true,
-  onCommitGenerationEnabledChange = () => {},
   statusBarWidgetEnabled = true,
   onStatusBarWidgetEnabledChange = () => {},
   aiTitleGenerationEnabled = true,
@@ -105,11 +108,42 @@ const BehaviorTab = ({
   onAskUserQuestionSoundNotificationEnabledChange = () => {},
   permissionDialogTimeoutSeconds = DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS,
   onPermissionDialogTimeoutChange = () => {},
+  autoCollapseProcessEnabled = true,
+  onAutoCollapseProcessEnabledChange = () => {},
+  historyCompletionEnabled = true,
+  onHistoryCompletionEnabledChange = () => {},
 }: BehaviorTabProps) => {
   const { t } = useTranslation();
 
   return (
     <div className={styles.tabContent}>
+      {/* Auto-collapse intermediate process steps (UIStateContext-backed) */}
+      <div className={styles.streamingSection} data-testid="auto-collapse-process-setting">
+        <div className={styles.fieldHeader}>
+          <span className="codicon codicon-fold" />
+          <span className={styles.fieldLabel}>{t('settings.general.autoCollapseProcessLabel')}</span>
+        </div>
+        <label className={styles.toggleWrapper}>
+          <input
+            type="checkbox"
+            className={styles.toggleInput}
+            checked={autoCollapseProcessEnabled}
+            onChange={(e) => onAutoCollapseProcessEnabledChange(e.target.checked)}
+            aria-label={t('settings.general.autoCollapseProcessLabel')}
+          />
+          <span className={styles.toggleSlider} />
+          <span className={styles.toggleLabel}>
+            {autoCollapseProcessEnabled
+              ? t('settings.basic.streaming.enabled')
+              : t('settings.basic.streaming.disabled')}
+          </span>
+        </label>
+        <small className={styles.formHint}>
+          <span className="codicon codicon-info" />
+          <span>{t('settings.general.autoCollapseProcessDesc')}</span>
+        </small>
+      </div>
+
       {/* Send shortcut configuration */}
       <SendShortcutSection
         sendShortcut={sendShortcut}
@@ -165,17 +199,6 @@ const BehaviorTab = ({
         enabledLabel={t('settings.basic.diffExpanded.enabled')}
         disabledLabel={t('settings.basic.diffExpanded.disabled')}
         hint={t('settings.basic.diffExpanded.hint')}
-      />
-
-      {/* AI commit generation toggle */}
-      <ToggleSettingSection
-        icon="codicon-git-commit"
-        label={t('settings.basic.commitGeneration.label')}
-        checked={commitGenerationEnabled}
-        onChange={onCommitGenerationEnabledChange}
-        enabledLabel={t('settings.basic.commitGeneration.enabled')}
-        disabledLabel={t('settings.basic.commitGeneration.disabled')}
-        hint={t('settings.basic.commitGeneration.hint')}
       />
 
       {/* Status bar widget toggle */}
@@ -246,6 +269,14 @@ const BehaviorTab = ({
         askUserQuestionSoundNotificationEnabled={askUserQuestionSoundNotificationEnabled}
         onAskUserQuestionSoundNotificationEnabledChange={onAskUserQuestionSoundNotificationEnabledChange}
       />
+
+      {/* ===== Input history completion (adopted from the legacy "other" page) ===== */}
+      <div className={styles.historyCompletionEmbed} data-testid="history-completion-embed">
+        <OtherSettingsSection
+          historyCompletionEnabled={historyCompletionEnabled}
+          onHistoryCompletionEnabledChange={onHistoryCompletionEnabledChange}
+        />
+      </div>
     </div>
   );
 };

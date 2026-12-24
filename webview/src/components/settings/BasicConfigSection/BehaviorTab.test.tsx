@@ -23,8 +23,6 @@ function renderBehaviorTab(overrides: Partial<ComponentProps<typeof BehaviorTab>
     onSendShortcutChange: vi.fn(),
     autoOpenFileEnabled: false,
     onAutoOpenFileEnabledChange: vi.fn(),
-    commitGenerationEnabled: true,
-    onCommitGenerationEnabledChange: vi.fn(),
     aiTitleGenerationEnabled: true,
     onAiTitleGenerationEnabledChange: vi.fn(),
     managedMemoryEnabled: false,
@@ -48,6 +46,48 @@ function renderBehaviorTab(overrides: Partial<ComponentProps<typeof BehaviorTab>
   render(<BehaviorTab {...props} />);
   return props;
 }
+
+describe('BehaviorTab auto-collapse process toggle', () => {
+  it('renders checked by default and fires the change callback with false on click', () => {
+    const onAutoCollapseProcessEnabledChange = vi.fn();
+    renderBehaviorTab({
+      autoCollapseProcessEnabled: true,
+      onAutoCollapseProcessEnabledChange,
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'settings.general.autoCollapseProcessLabel',
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    expect(screen.getByText('settings.general.autoCollapseProcessDesc')).toBeTruthy();
+
+    fireEvent.click(checkbox);
+    expect(onAutoCollapseProcessEnabledChange).toHaveBeenCalledWith(false);
+  });
+
+  it('renders unchecked when disabled and fires the change callback with true on click', () => {
+    const onAutoCollapseProcessEnabledChange = vi.fn();
+    renderBehaviorTab({
+      autoCollapseProcessEnabled: false,
+      onAutoCollapseProcessEnabledChange,
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'settings.general.autoCollapseProcessLabel',
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(checkbox);
+    expect(onAutoCollapseProcessEnabledChange).toHaveBeenCalledWith(true);
+  });
+
+  it('embeds the adopted input history completion surface from the legacy other page', () => {
+    renderBehaviorTab();
+
+    expect(screen.getByTestId('history-completion-embed')).toBeTruthy();
+    expect(screen.getByText('settings.other.historyCompletion.label')).toBeTruthy();
+  });
+});
 
 describe('BehaviorTab ask user question notification toggle', () => {
   it('renders unchecked by default and fires the change callback with true on click', () => {
