@@ -10,8 +10,17 @@ Improvements:
 - Migrated file opening and line/range navigation from deprecated `FileEditorManager.openFile` and `openTextEditor` to `OpenFileDescriptor.navigate(true)` with explicit range selection and clamping
 - Migrated `QwenMateBundle` from deprecated `DynamicBundle(String)` inheritance to composition delegation (`DynamicBundle(Class, String)`), console selection lookup from deprecated `LangDataKeys.CONSOLE_VIEW` to runtime reflective resolution (`ExecutionDataKeys` with `LangDataKeys` fallback), Java class navigation from override-only `Navigatable.navigate(boolean)` to `OpenSourceUtil.navigate`, and MCP marketplace URL construction from deprecated `URL(String)` to `URI.create(...).toURL()`
 - Expanded the automated compatibility verification matrix (`233.15619.7` through `263.9005.84` / 2026.3.2 GA) and compiled bytecode constant-pool gate to fail builds on any deprecated or override-only API regression
+- Webview smoothness and visual interaction upgrade: intermediate thinking/tool blocks now auto-collapse into a compact process summary bar as soon as the final answer starts streaming (`220ms` CSS Grid animation with scroll-anchor compensation), historical turns collapse by default, and a bottom-left quick toggle plus the `autoCollapseProcessEnabled` setting (default on, persisted in `~/.qwenmate/config.json`) control the behavior
+- Built-in SIL OFL variable fonts Geist Sans and Geist Mono (`Geist-Variable.woff2` / `GeistMono-Variable.woff2`) streamed offline from the plugin JAR, with a new default `modernPreset` font mode and `.woff2` support for custom fonts
+- Precision Studio light/dark dual palette (three elevation levels, hairline borders, Electric Indigo capsule selection, low-aggression user cards, tabular numerals), an integrated floating composer with the status panel embedded in the input frame, and `28px` frameless Ghost Timeline tool rows
+- Settings restructured into 6 high-cohesion sections (General & Appearance, Models & Runtime, AI Features, MCP, Library (Agents | Skills | Prompts), Usage) with Lucide `1.75px` icons; the Agents and Prompts orphaned pages are now promoted with 100% legacy deep-link compatibility
+- Double-layer Keep-Alive page caching eliminates ghosting and flicker when switching pages
+- Intranet cold-start resilience: fixed the `Restart Interface` no-op when the chat tool window is not mounted, fixed the `BridgeDirectoryResolver` retry future deadlock, added antivirus-lock backoff and `~/.qwenmate/runtime` fallback, merged duplicate `node --version` probes, and relaxed cold-start timeouts (`20s` / `30s`)
 
 Fixed:
+
+- Historical session commands no longer spin forever: the settled-state guard keeps tool blocks in their terminal state, including interrupted status rendering when a command does not end successfully
+- Fixed the historical tool-result `callId` pairing and deduplicated streamed thinking snapshots so restored sessions render the correct tool status
 
 - Opening a file reference with an inverted or zero-ended line range (such as `Main.java:60-40`) now normalizes to opening the file with the caret placed at the start line without selection instead of reporting file not found
 - Passing a `null` or blank URL to `McpMarketplaceHttpClient.toUrl` now consistently throws a checked `IOException` so stale marketplace cache fallback continues to work without an uncaught `NullPointerException`

@@ -10,8 +10,17 @@
 - 打开文件与行号区间定位由已废弃的 `FileEditorManager.openFile` / `openTextEditor` 全面迁移至 `OpenFileDescriptor.navigate(true)`，统一行号越界夹取与选区定位语义
 - 完成四项跨代 API 升级：`QwenMateBundle` 改为组合委托 `DynamicBundle(Class, String)`；控制台选区改为运行时按序反射解析 `ExecutionDataKeys` / `LangDataKeys`；Java 类源码跳转改走 `OpenSourceUtil.navigate`（消除 `Navigatable.navigate` override-only 告警）；MCP 市场客户端改用 `URI.create(...).toURL()`（消除 JDK 20+ `URL(String)` 构造器弃用告警）
 - 升级自动化兼容性验证矩阵（覆盖 `233.15619.7` 至 `263.9005.84` / 2026.3.2 正式版）与编译产物字节码常量池门禁，将弃用与 override-only 告警纳入构建硬阻断
+- Webview 丝滑度与视觉交互全面升级：对话中间思考/工具过程在尾部最终答复开始流式输出时自动折叠为紧凑过程摘要条（`220ms` CSS Grid 平滑动画并做滚动锚点补偿），历史轮次默认折叠；左下角新增快捷开关并支持 `autoCollapseProcessEnabled` 配置（默认开启，持久化于 `~/.qwenmate/config.json`）
+- 内置 SIL OFL 可变字体 Geist Sans 与 Geist Mono（`Geist-Variable.woff2` / `GeistMono-Variable.woff2`），由插件 JAR 离线流式加载；新增默认字体模式 `modernPreset`，并放开自定义 `.woff2` 字体支持
+- Precision Studio 明暗双色板（三级海拔、微光发丝边框、Electric Indigo 柔光胶囊选中态、低侵略性用户卡片与等宽数字）、状态面板融入输入框的一体化悬浮输入舱与 `28px` 无框工具时间线（Ghost Timeline Rows）
+- 设置页重构为 6 栏高内聚信息架构（常规与外观、模型与环境、AI 辅助特性、MCP 服务、定制资产库 (Agents | Skills | Prompts)、用量与统计），配 Lucide `1.75px` 线性图标；Agents 与 Prompts 孤儿页正式转正并保持 100% 旧深链兼容
+- 双层 Keep-Alive 页面缓存，切页防叠影、防闪烁
+- 内网冷启动韧性增强：修复未挂载聊天窗口时 `Restart Interface` 空操作、修复 `BridgeDirectoryResolver` 重试 Future 死锁，新增杀软锁退避与 `~/.qwenmate/runtime` 回退，合并重复 `node --version` 探测并放宽冷启动超时（`20s` / `30s`）
 
 修复：
+
+- 修复历史会话命令永久转圈问题：终态守卫确保工具块停留在终态，命令非成功结束时正确呈现中断状态
+- 修复历史工具结果 `callId` 配对与流式思考快照去重，恢复会话时工具状态显示正确
 
 - 修复打开文件指令携带倒置行区间（如 `Main.java:60-40`）时被误判为文件名导致报错找不到文件的问题：现自动归一化为打开文件并将光标定位至起始行且不产生选区
 - 修复 `McpMarketplaceHttpClient.toUrl` 传入 `null` 或纯空白地址时抛出未受检 `NullPointerException` 的边界问题：现统一抛出受检 `IOException`，确保本地过期市场缓存降级链路稳健生效
