@@ -19,7 +19,7 @@
     padding: 8px 20px;
     text-align: center;
     color: var(--text-secondary, #888);
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     cursor: pointer;
     opacity: 0.8;
     transition: opacity 0.15s;
@@ -112,7 +112,7 @@
 }
 
 .message-timestamp-header {
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     color: var(--text-tertiary);
     line-height: 1;
 }
@@ -177,7 +177,7 @@
         box-shadow: var(--shadow-sm);
         padding: 4px 8px;
         border-radius: 4px;
-        font-size: 12px;
+        font-size: calc(12px * var(--font-scale, 1));
         opacity: 0;
         visibility: hidden;
         transition: opacity 0.2s ease, visibility 0.2s ease, transform 0.2s ease;
@@ -340,13 +340,13 @@
 }
 
 .provider-card-title {
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--font-scale, 1));
     font-weight: 600;
     color: var(--color-provider-card-accent);
 }
 
 .provider-card-description {
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     line-height: 1.5;
     color: var(--text-secondary);
     margin: 0;
@@ -362,7 +362,7 @@
     border: 1px solid var(--color-provider-card-action-border);
     background: var(--color-provider-card-action-bg);
     color: var(--color-provider-card-accent);
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     font-weight: 500;
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease;
@@ -409,13 +409,13 @@
 }
 
 .error-diagnostic-title {
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--font-scale, 1));
     font-weight: 600;
     color: var(--color-provider-card-accent);
 }
 
 .error-diagnostic-intro {
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     line-height: 1.55;
     color: var(--text-secondary);
     margin: 0;
@@ -439,13 +439,13 @@
 }
 
 .error-diagnostic-solution-title {
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     font-weight: 600;
     color: var(--text-primary);
 }
 
 .error-diagnostic-recommended-badge {
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     font-weight: 500;
     padding: 2px 8px;
     border-radius: 10px;
@@ -467,7 +467,7 @@
 }
 
 .error-diagnostic-step-text {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--font-scale, 1));
     line-height: 1.55;
     color: var(--text-secondary);
     margin: 0;
@@ -488,7 +488,7 @@
     flex: 1;
     padding: 8px 12px;
     font-family: var(--qwen-mate-code-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace));
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     color: var(--text-primary);
     word-break: break-all;
     white-space: pre-wrap;
@@ -506,7 +506,7 @@
     border: none;
     border-left: 1px solid var(--color-provider-card-border);
     color: var(--color-provider-card-accent);
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--font-scale, 1));
     font-weight: 500;
     cursor: pointer;
     transition: background 0.15s ease;
@@ -539,7 +539,7 @@
     border: 1px solid var(--color-provider-card-action-border);
     background: var(--color-provider-card-action-bg);
     color: var(--color-provider-card-accent);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     font-weight: 500;
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease;
@@ -555,7 +555,7 @@
 }
 
 .error-diagnostic-reason {
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     line-height: 1.5;
     color: var(--text-secondary);
     margin: 0;
@@ -579,7 +579,7 @@
 }
 
 .message-role-label {
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     text-transform: uppercase;
     font-weight: 600;
     letter-spacing: 0.5px;
@@ -763,7 +763,7 @@
     box-shadow: var(--shadow-sm);
     padding: 4px 8px;
     border-radius: 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     opacity: 0;
     visibility: hidden;
     transition: opacity 0.2s ease, visibility 0.2s ease;
@@ -996,7 +996,7 @@
 /* Thinking Block - Minimalist */
 .thinking-block {
     margin-bottom: 16px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--font-scale, 1));
 }
 
 .thinking-header {
@@ -1009,7 +1009,7 @@
     transition: opacity 0.2s;
     background: transparent;
     font-weight: 500;
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
 }
 
 .thinking-header:hover {
@@ -1017,7 +1017,7 @@
 }
 
 .thinking-icon {
-    font-size: 10px;
+    font-size: calc(10px * var(--font-scale, 1));
     opacity: 0.8;
 }
 
@@ -1027,7 +1027,7 @@
     border-left: 2px solid var(--color-thinking-border);
     color: var(--text-tertiary);
     font-family: inherit;
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     line-height: 1.5;
     word-wrap: break-word;
     overflow-wrap: break-word;
@@ -1101,11 +1101,11 @@
     gap: 8px;
     padding: 12px 16px;
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
 }
 
 .thinking-status-icon {
-    font-size: 16px;
+    font-size: calc(16px * var(--font-scale, 1));
     animation: thinking-pulse 1.5s ease-in-out infinite;
 }
 
@@ -1119,7 +1119,7 @@
     gap: 8px;
     padding: 4px 0;
     color: var(--text-tertiary);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--font-scale, 1));
     line-height: 1.4;
 }
 
@@ -1150,13 +1150,13 @@
     align-items: center;
     gap: 8px;
     padding: 6px 12px;
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     min-width: 0; /* 允许内容缩小 */
 }
 
 .tool-icon {
     color: var(--color-tool-icon);
-    font-size: 14px;
+    font-size: calc(14px * var(--font-scale, 1));
     width: 16px;
     display: flex;
     justify-content: center;
@@ -1174,7 +1174,7 @@
     text-overflow: ellipsis;
     flex: 1;
     font-family: var(--qwen-mate-code-font-family, var(--idea-editor-font-family, 'JetBrains Mono', 'Consolas', monospace));
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
 }
 
 .tool-file-link {
@@ -1192,7 +1192,7 @@
     background: var(--color-tool-bg-secondary);
     border-top: 1px solid var(--border-primary);
     font-family: var(--idea-editor-font-family, 'JetBrains Mono', 'Consolas', monospace);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     color: var(--color-tool-param-text);
     max-width: 100%;
     overflow-x: auto; /* 参数过长时内部滚动 */
@@ -1325,7 +1325,7 @@
     box-shadow: var(--shadow-sm);
     padding: 6px 10px;
     border-radius: 6px;
-    font-size: 10px;
+    font-size: calc(10px * var(--font-scale, 1));
     line-height: 1.4;
     max-width: 400px;
     width: max-content;
@@ -1370,7 +1370,7 @@
     box-shadow: var(--shadow-sm);
     padding: 6px 10px;
     border-radius: 6px;
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     line-height: 1.4;
     max-width: 400px;
     width: max-content;
@@ -1406,12 +1406,12 @@
         padding: 5px 14px;
         border: 1px solid var(--border-secondary);
         border-radius: 6px;
-        font-size: 12px;
+        font-size: calc(12px * var(--font-scale, 1));
         color: var(--text-tertiary);
     }
 
     .message-duration-flag {
-        font-size: 12px;
+        font-size: calc(12px * var(--font-scale, 1));
         opacity: 0.7;
     }
 
@@ -1438,11 +1438,11 @@
     align-items: center;
     gap: 8px;
     padding: 8px 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
 }
 
 .task-notification-icon {
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
 }
 
 .task-notification-summary {
@@ -1454,7 +1454,7 @@
 .task-notification-detail {
     display: block;
     color: var(--text-tertiary, rgba(128, 128, 128, 0.9));
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     line-height: 1.4;
     white-space: pre-wrap;
     word-break: break-word;
@@ -1494,7 +1494,7 @@
 }
 
 .compact-notification-header {
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     color: var(--text-primary);
     line-height: 1.5;
 }
@@ -1510,7 +1510,7 @@
     display: flex;
     align-items: baseline;
     gap: 4px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--font-scale, 1));
     line-height: 1.5;
 }
 
@@ -1541,7 +1541,7 @@
     padding: 0;
     font-family: inherit;
     text-align: left;
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     font-weight: 500;
     color: var(--text-tertiary);
     cursor: pointer;
@@ -1554,12 +1554,12 @@
 }
 
 .compact-summary-icon {
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     opacity: 0.8;
 }
 
 .compact-summary-toggle {
-    font-size: 10px;
+    font-size: calc(10px * var(--font-scale, 1));
     opacity: 0.8;
 }
 
@@ -1568,7 +1568,7 @@
     flex-direction: column;
     gap: 2px;
     padding-left: 16px;
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     color: var(--text-tertiary);
 }
 
@@ -1583,7 +1583,7 @@
 .compact-summary-content {
     padding-left: 12px;
     border-left: 2px solid var(--border-primary);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--font-scale, 1));
     color: var(--text-secondary);
     line-height: 1.5;
     max-width: 100%;
@@ -1591,6 +1591,113 @@
 }
 
 .compact-summary-content .markdown-block {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--font-scale, 1));
     color: var(--text-secondary);
+}
+
+/* ============================================
+   Auto-collapse process summary bar
+   ============================================ */
+.process-region {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.process-filter-bar,
+.process-summary-bar {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.process-summary-toggle {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    max-width: 100%;
+    padding: 4px 10px;
+    border: 1px solid var(--border-subtle, var(--border-primary));
+    border-radius: 999px;
+    background: var(--bg-surface-1, var(--bg-secondary));
+    color: var(--text-tertiary);
+    font-family: inherit;
+    font-size: calc(12px * var(--font-scale, 1));
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.process-summary-toggle:hover {
+    background: var(--bg-surface-2, var(--bg-tertiary));
+    border-color: var(--border-strong, var(--border-secondary));
+    color: var(--text-secondary);
+}
+
+.process-summary-toggle:focus-visible {
+    outline: 2px solid var(--accent-primary, #6366F1);
+    outline-offset: 1px;
+}
+
+.process-summary-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-tertiary);
+    flex-shrink: 0;
+}
+
+.process-summary-title {
+    font-weight: 600;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.process-summary-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    white-space: nowrap;
+    color: var(--text-tertiary);
+}
+
+.process-summary-chip-count {
+    color: var(--text-primary);
+    font-weight: 600;
+    font-family: var(--qwen-mate-code-font-family, var(--idea-editor-font-family, monospace));
+}
+
+.process-summary-retry-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-warning, #ff9800) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--color-warning, #ff9800) 42%, transparent);
+    color: var(--color-warning, #ff9800);
+    font-size: calc(10.5px * var(--font-scale, 1));
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.process-region-body {
+    min-width: 0;
+}
+
+.process-region-content {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+    min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .process-summary-toggle {
+        transition: none;
+    }
 }

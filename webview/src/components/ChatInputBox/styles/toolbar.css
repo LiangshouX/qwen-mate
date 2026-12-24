@@ -50,14 +50,14 @@
   background: var(--accent-color-alpha);
   border: 1px solid var(--accent-color);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--accent-color);
   max-width: 150px;
   cursor: default;
 }
 
 .agent-tag .codicon-hubot {
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   flex-shrink: 0;
 }
 
@@ -86,6 +86,6 @@
 }
 
 .agent-tag-close .codicon {
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
 }
 

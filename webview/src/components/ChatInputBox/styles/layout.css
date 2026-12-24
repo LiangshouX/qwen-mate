@@ -127,3 +127,50 @@
   opacity: 0.55;
 }
 
+/* ============================================================
+   Unified Composer Pod (StatusPanel drawer + input shell)
+   ============================================================ */
+.chat-input-box.composer-pod {
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.07));
+  background: var(--bg-surface-1, var(--input-bg));
+  overflow: visible;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.chat-input-box.composer-pod:hover {
+  border-color: var(--border-strong, var(--input-focus-border));
+  box-shadow: 0 0 0 2px var(--accent-soft-bg, rgba(99, 102, 241, 0.14));
+}
+
+.chat-input-box.composer-pod:focus-within,
+.chat-input-box.composer-pod.is-resizing {
+  border-color: var(--accent-primary, #6366F1);
+  box-shadow:
+    0 0 0 3px var(--accent-soft-bg, rgba(99, 102, 241, 0.14)),
+    0 0 18px var(--accent-focus-ring, rgba(99, 102, 241, 0.35));
+}
+
+.composer-pod-status-slot {
+  position: relative;
+  display: block;
+  border-radius: 12px 12px 0 0;
+}
+
+.composer-pod-status-slot:empty {
+  display: none;
+}
+
+/* When the drawer is present, the element right below it should not repeat
+   the outer pod's top rounding. */
+.composer-pod-status-slot:not(:empty) ~ .context-bar,
+.composer-pod-status-slot:not(:empty) ~ .chat-input-box-header {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.composer-pod-status-slot:not(:empty) + .resize-handle + .resize-handle + .resize-handle ~ * {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+

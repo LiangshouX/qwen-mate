@@ -154,7 +154,7 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
 
     return (
       <div
-        className={`chat-input-box ${isResizingInputBox ? 'is-resizing' : ''}`}
+        className={`chat-input-box composer-pod ${isResizingInputBox ? 'is-resizing' : ''}`}
         onClick={focusInput}
         role="button"
         tabIndex={0}
@@ -173,6 +173,9 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
         onBlur={handleMouseLeave}
         onMouseLeave={handleMouseLeave}
       >
+        {/* Unified composer pod: StatusPanel portals its top drawer here */}
+        <div className="composer-pod-status-slot" data-composer-pod-status-slot="" />
+
         <ResizeHandles getHandleProps={getHandleProps} nudge={nudge} />
 
         <ChatInputBoxHeader

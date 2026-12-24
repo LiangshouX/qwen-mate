@@ -43,4 +43,30 @@ describe('BashToolBlock', () => {
     expect(container.querySelector('.bash-command-block')?.textContent).toBe('node --version');
     expect(container.querySelector('.bash-output-text')?.textContent).toBe('v22.0.0');
   });
+
+  it('renders the static interrupted state instead of pending when settled without a result', () => {
+    const { container, rerender } = render(
+      <BashToolBlock
+        input={{ command: 'npm test' }}
+        result={undefined}
+        isStreaming={false}
+      />,
+    );
+
+    const indicator = container.querySelector('.tool-status-indicator');
+    expect(indicator?.className).toContain('interrupted');
+    expect(indicator?.className).not.toContain('pending');
+    expect(indicator?.getAttribute('title')).toBe('tools.status.interrupted');
+
+    rerender(
+      <BashToolBlock
+        input={{ command: 'npm test' }}
+        result={undefined}
+        isStreaming
+      />,
+    );
+    const running = container.querySelector('.tool-status-indicator');
+    expect(running?.className).toContain('pending');
+    expect(running?.className).not.toContain('interrupted');
+  });
 });

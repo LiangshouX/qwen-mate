@@ -6,6 +6,17 @@
     flex-shrink: 0;
 }
 
+/* Unified composer pod host: keep the pod flush inside the input area */
+.input-area .composer-pod {
+    margin: 0 auto;
+    font-size: calc(13px * var(--font-scale, 1));
+}
+
+.input-area .composer-pod .input-editable,
+.input-area .composer-pod .input-editable-wrapper {
+    font-size: calc(14px * var(--font-scale, 1));
+}
+
 .input-container {
     display: flex;
     flex-direction: column;
@@ -29,7 +40,7 @@
     background: transparent;
     border: none;
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     line-height: 20px;
     resize: none;
     font-family: inherit;

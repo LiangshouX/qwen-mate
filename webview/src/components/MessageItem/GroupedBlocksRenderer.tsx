@@ -17,6 +17,7 @@ import {
 } from '../toolBlocks';
 import { ContentBlockRenderer } from './ContentBlockRenderer';
 import type { GroupedBlock } from './groupBlocks';
+import { ToolStreamingContext } from '../toolBlocks/useBashToolState';
 
 /** Map provider id to a human-readable label used in UI text. */
 function getProviderDisplayName(providerId?: string): string {
@@ -303,7 +304,7 @@ export const GroupedBlocksRenderer = memo(function GroupedBlocksRenderer({
   }
 
   return (
-    <>
+    <ToolStreamingContext.Provider value={isMessageStreaming}>
       {groupedBlocks.map((grouped) => (
         <GroupedBlockView
           key={getGroupedBlockKey(grouped, messageIndex, messageKey)}
@@ -320,6 +321,6 @@ export const GroupedBlocksRenderer = memo(function GroupedBlocksRenderer({
           t={t}
         />
       ))}
-    </>
+    </ToolStreamingContext.Provider>
   );
 });

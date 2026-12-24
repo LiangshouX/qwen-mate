@@ -10,6 +10,12 @@ import {
   useTaskEvent,
 } from '../../contexts/SubagentContext';
 import { resolveTaskDetails, resolveTaskInputMeta, resolveTaskStatus } from './taskExecutionMeta';
+import {
+  resolveToolExecutionStatus,
+  toolStatusClass,
+  useToolStreaming,
+  type ToolExecutionStatus,
+} from './useBashToolState';
 
 export interface TaskExecutionState {
   isSpawnAgent: boolean;
@@ -23,6 +29,9 @@ export interface TaskExecutionState {
   rest: ToolInput;
   isCompleted: boolean;
   isError: boolean;
+  isInterrupted: boolean;
+  status: ToolExecutionStatus;
+  statusClass: string;
   history?: SubagentHistoryResponse;
   detailAgentId?: string;
   detailDurationMs?: number;
@@ -38,9 +47,12 @@ interface UseTaskExecutionStateArgs {
   result?: ToolResultBlock | null;
   toolId?: string;
   expanded: boolean;
+  isStreaming?: boolean;
 }
 
-export function useTaskExecutionState({ name, input, result, toolId, expanded }: UseTaskExecutionStateArgs): TaskExecutionState {
+export function useTaskExecutionState({ name, input, result, toolId, expanded, isStreaming }: UseTaskExecutionStateArgs): TaskExecutionState {
+  const contextStreaming = useToolStreaming();
+  const effectiveStreaming = isStreaming ?? contextStreaming;
   const histories = useSubagentHistories();
   const currentSessionId = useSessionId();
   const currentProvider = useSessionProvider();
@@ -65,6 +77,24 @@ export function useTaskExecutionState({ name, input, result, toolId, expanded }:
     agentPath: meta.agentPath,
   });
   const { history, resolvedAgentId, resolvedAgentPath, isCompleted, isError } = status;
+  // Async agents may still be running after the main turn settles, so they
+  // keep the spinning pending state until a terminal event/history arrives.
+  // Sync tools without a result in a settled message converge to interrupted.
+  let executionStatus: ToolExecutionStatus;
+  if (isError) {
+    executionStatus = 'error';
+  } else if (isCompleted) {
+    executionStatus = 'completed';
+  } else if (status.isAsync) {
+    executionStatus = 'running';
+  } else {
+    executionStatus = resolveToolExecutionStatus({
+      result,
+      isStreaming: effectiveStreaming,
+    });
+  }
+  const isInterrupted = executionStatus === 'interrupted';
+  const statusClass = toolStatusClass(executionStatus);
   const details = resolveTaskDetails({
     isAsync: status.isAsync,
     taskEvent,
@@ -124,6 +154,9 @@ export function useTaskExecutionState({ name, input, result, toolId, expanded }:
     rest,
     isCompleted,
     isError,
+    isInterrupted,
+    status: executionStatus,
+    statusClass,
     history,
     detailAgentId: details.detailAgentId,
     detailDurationMs: details.detailDurationMs,

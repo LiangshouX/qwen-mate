@@ -1,13 +1,13 @@
 /* 工具块标题样式 - 支持亮色/暗色主题 */
 .tool-title-icon {
     color: var(--text-primary);
-    font-size: 16px;
+    font-size: calc(16px * var(--font-scale, 1));
     margin-right: 4px;
 }
 
 .tool-title-text {
     font-weight: 500;
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     color: var(--text-secondary);
     white-space: nowrap;
 }
@@ -44,13 +44,13 @@
 
 .bash-tool-icon {
     color: var(--text-primary);
-    font-size: 16px;
+    font-size: calc(16px * var(--font-scale, 1));
     margin-right: 6px;
 }
 
 .bash-tool-title {
     font-weight: 500;
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     color: var(--text-secondary);
     white-space: nowrap;
 }
@@ -110,6 +110,34 @@
 
 .tool-status-indicator.error {
     background-color: var(--color-error);
+}
+
+/* Settled-turn guard: unresolved tools in a settled/history turn converge to
+   a static muted ring/dash; no spinner animation is ever allowed here. */
+.tool-status-indicator.interrupted {
+    width: 8px;
+    height: 8px;
+    background-color: transparent;
+    border: 1.5px solid var(--text-muted);
+    border-radius: 50%;
+    opacity: 0.6;
+    animation: none !important;
+}
+
+/* Headers that are not directly editable (Edit / Read / Task) still emit the
+   pending class for an unresolved settled tool; neutralize their spinner via
+   the interrupted scope on the wrapper. */
+.tool-timeline-row.is-interrupted .tool-status-indicator.pending,
+.tool-interrupted-scope.is-interrupted .tool-status-indicator.pending,
+.is-interrupted > .task-container .tool-status-indicator.pending {
+    width: 8px;
+    height: 8px;
+    background-color: transparent !important;
+    border: 1.5px solid var(--text-muted) !important;
+    border-top-color: var(--text-muted) !important;
+    border-radius: 50%;
+    opacity: 0.6;
+    animation: none !important;
 }
 
 @keyframes tool-status-spin {
@@ -193,7 +221,7 @@
     border-radius: 6px;
     padding: 10px 12px;
     font-family: var(--qwen-mate-code-font-family, var(--idea-editor-font-family, 'JetBrains Mono', 'Consolas', monospace));
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     color: var(--text-primary);
     white-space: pre-wrap;
     word-break: break-all;
@@ -202,7 +230,7 @@
 .bash-output-block {
     margin-top: 8px;
     font-family: var(--qwen-mate-code-font-family, var(--idea-editor-font-family, 'JetBrains Mono', 'Consolas', monospace));
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     white-space: pre-wrap;
     display: flex;
     gap: 6px;
@@ -291,7 +319,7 @@
 
 .bash-group-count {
     color: var(--text-tertiary);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
 }
 
 .bash-group-summary {
@@ -300,7 +328,7 @@
 }
 
 .bash-group-progress {
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     color: var(--text-tertiary);
     display: flex;
     align-items: center;
@@ -424,7 +452,7 @@
 .bash-timeline-description {
     flex: 1;
     min-width: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
@@ -443,13 +471,13 @@
 }
 
 .bash-timeline-detail .bash-command-block {
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     padding: 8px 10px;
 }
 
 .bash-timeline-detail .bash-output-block {
     margin-top: 6px;
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     max-height: 150px;
     overflow-y: auto;
 }
@@ -491,13 +519,13 @@
 .report-findings-count {
     margin-left: 8px;
     color: var(--text-tertiary);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     white-space: nowrap;
 }
 
 .report-findings-chevron {
     color: var(--text-tertiary);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
 }
 
 .report-findings-content {
@@ -512,7 +540,7 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--border-primary);
     color: var(--text-tertiary);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
 }
 
 .report-findings-summary-item,
@@ -592,7 +620,7 @@
 
 .report-finding-verdict-icon {
     flex: 0 0 auto;
-    font-size: 14px;
+    font-size: calc(14px * var(--font-scale, 1));
 }
 
 .report-finding-row.confirmed .report-finding-verdict-icon,
@@ -613,7 +641,7 @@
     min-width: 0;
     flex: 1 1 180px;
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: calc(13px * var(--font-scale, 1));
     font-weight: 500;
     overflow-wrap: anywhere;
 }
@@ -628,7 +656,7 @@
     border: 1px solid var(--border-primary);
     border-radius: 4px;
     color: var(--text-tertiary);
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     line-height: 1.3;
     white-space: nowrap;
 }
@@ -663,7 +691,7 @@
     color: var(--color-link);
     cursor: pointer;
     font: inherit;
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     text-align: left;
 }
 
@@ -716,12 +744,225 @@
 .report-finding-detail-label {
     margin-bottom: 3px;
     color: var(--text-tertiary);
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     font-weight: 600;
 }
 
 .report-finding-detail .markdown-content {
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     line-height: 1.5;
+}
+
+/* ==================== Ghost Timeline Rows (28px frameless) ==================== */
+.tool-timeline-row.task-container {
+    position: relative;
+    margin: 2px 0;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    overflow: visible;
+    transition: background-color 0.14s ease;
+}
+
+.tool-timeline-row.task-container::before {
+    content: '';
+    position: absolute;
+    left: 5px;
+    top: 4px;
+    bottom: 4px;
+    width: 1.5px;
+    border-radius: 1px;
+    background: var(--border-primary);
+    opacity: 0.85;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.tool-timeline-row > .task-header {
+    position: relative;
+    z-index: 1;
+    min-height: 28px;
+    height: 28px;
+    padding: 0 8px 0 14px;
+    background: transparent;
+    border-bottom: none !important;
+    gap: 6px;
+    transition: background-color 0.14s ease;
+}
+
+.tool-timeline-row > .task-header:hover,
+.tool-timeline-row.is-expanded > .task-header {
+    background: var(--bg-surface-1, var(--bg-secondary));
+}
+
+.tool-timeline-row > .task-header .task-title-section {
+    gap: 6px;
+}
+
+.tool-timeline-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--text-tertiary);
+}
+
+/* Headers owned by non-whitelisted child components keep their codicon node;
+   overlay the Lucide AppIcon glyph and hide the legacy codicon instead. */
+.tool-timeline-row.has-timeline-glyph > .task-header {
+    padding-left: 34px;
+}
+
+.tool-timeline-row.has-timeline-glyph > .task-header .task-title-section > .codicon.tool-title-icon {
+    display: none;
+}
+
+.tool-timeline-glyph {
+    position: absolute;
+    left: 14px;
+    top: 7px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-tertiary);
+    pointer-events: none;
+}
+
+.tool-timeline-row .tool-title-icon {
+    font-size: calc(14px * var(--font-scale, 1));
+    margin-right: 0;
+}
+
+.tool-timeline-row .tool-title-text {
+    flex-shrink: 0;
+    font-size: calc(12.5px * var(--font-scale, 1));
+    color: var(--text-secondary);
+}
+
+.tool-timeline-row .tool-title-summary,
+.tool-timeline-row .task-summary-text,
+.tool-timeline-row .bash-tool-description {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--qwen-mate-code-font-family, var(--idea-editor-font-family, monospace));
+    font-size: calc(12px * var(--font-scale, 1));
+    color: var(--text-tertiary);
+}
+
+.tool-timeline-row .bash-tool-title {
+    flex-shrink: 0;
+    font-size: calc(12.5px * var(--font-scale, 1));
+}
+
+.tool-timeline-row .tool-status-indicator {
+    width: 7px;
+    height: 7px;
+    margin-right: 0;
+}
+
+.tool-timeline-row .tool-status-indicator.pending {
+    width: 10px;
+    height: 10px;
+    border-width: 1.5px;
+}
+
+.tool-timeline-row .bash-details-region,
+.tool-timeline-row .read-details-region,
+.tool-timeline-row .edit-details-region,
+.tool-timeline-row .task-details-region,
+.tool-timeline-row .task-details-accordion {
+    position: relative;
+    z-index: 1;
+}
+
+/* CollapsibleRegion wraps the details in an extra inner div; keep the
+   task.less divider alignment for the accordion variant. */
+.task-details-accordion > [data-collapsible-content] > .task-details {
+    overflow: hidden;
+    min-height: 0;
+}
+
+.task-details-accordion.expanded > [data-collapsible-content] > .task-details {
+    border-top: 1px solid var(--border-primary);
+}
+
+/* Grouped command timeline: compact 28px rows, frameless container */
+.task-container.tool-timeline-row .bash-tool-content {
+    background: transparent;
+}
+
+.bash-group-container.task-container,
+.bash-group-container {
+    border: none;
+    background: transparent;
+    margin: 4px 0;
+}
+
+.bash-group-container > .bash-group-header {
+    min-height: 28px;
+    padding: 0 8px;
+    background: transparent;
+    border-bottom: none !important;
+}
+
+.bash-group-container > .bash-group-header:hover {
+    background: var(--bg-surface-1, var(--bg-secondary));
+    border-radius: 6px;
+}
+
+.bash-timeline-item {
+    min-height: 28px;
+}
+
+.bash-timeline-node {
+    margin-top: 11px;
+}
+
+.bash-timeline-line {
+    width: 1.5px;
+    background-color: var(--border-primary);
+}
+
+.bash-timeline-content {
+    padding: 2px 8px;
+    margin-left: 4px;
+}
+
+.bash-timeline-content:hover,
+.bash-timeline-content.expanded {
+    background-color: var(--bg-surface-1, var(--bg-secondary));
+}
+
+.bash-timeline-detail-region {
+    min-width: 0;
+}
+
+.transcript .tool-details-accordion,
+.tool-details-accordion > .task-details {
+    min-width: 0;
+}
+
+@keyframes process-summary-enter {
+    from { opacity: 0; transform: translateY(-2px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.process-summary-bar {
+    animation: process-summary-enter 0.18s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .process-summary-bar {
+        animation: none;
+    }
+    .tool-timeline-row > .task-header,
+    .tool-timeline-row,
+    .process-summary-toggle {
+        transition: none;
+    }
 }

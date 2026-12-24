@@ -4,7 +4,48 @@
   margin: 0 20px 8px 20px;
 }
 
+/* Unified composer pod top drawer: embedded above the input box */
+.status-panel--pod {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--border-subtle, var(--border-primary));
+  background: transparent;
+  border-radius: 12px 12px 0 0;
+  overflow: visible;
+  animation: composer-drawer-in 0.18s ease-out;
+}
+
+@keyframes composer-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-panel--pod {
+    animation: none;
+  }
+}
+
 /* Tab Header - Always visible */
+.status-panel--pod .status-panel-tabs {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 6px 10px;
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.status-panel--pod .status-panel-tab {
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
 .status-panel-tabs {
   display: flex;
   align-items: center;
@@ -15,7 +56,7 @@
   gap: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  font-size: 80%;
+  font-size: calc(12px * var(--font-scale, 1));
 
   /* Custom scrollbar */
   &::-webkit-scrollbar {
@@ -87,9 +128,10 @@
   }
 
   .tab-progress {
-    font-size: 10px;
+    font-size: calc(10px * var(--font-scale, 1));
     color: var(--color-chat-bars-muted-text, var(--text-secondary));
     font-family: var(--idea-editor-font-family, monospace);
+    font-variant-numeric: tabular-nums;
   }
 
   &.active .tab-progress {
@@ -100,9 +142,10 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 10px;
+    font-size: calc(10px * var(--font-scale, 1));
     font-family: var(--idea-editor-font-family, monospace);
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
 
     .stat-additions {
       color: #89d185;

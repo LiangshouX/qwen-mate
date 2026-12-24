@@ -9,6 +9,11 @@ import {
 import { normalizeToolInput } from '../../utils/toolInputNormalization';
 import { computeDiff } from './EditDiffView';
 import type { EditToolItem } from './EditToolBlock';
+import {
+  resolveToolExecutionStatus,
+  toolStatusClass,
+  useToolStreaming,
+} from './useBashToolState';
 
 /** First string value among the candidates, or undefined. */
 function firstString(...values: unknown[]): string | undefined {
@@ -40,7 +45,9 @@ function resolveEditTarget(
  * the component instance (and this state) across the 1 -> N transition
  * instead of unmounting EditToolBlock.
  */
-export function useEditToolState(items: EditToolItem[]) {
+export function useEditToolState(items: EditToolItem[], isStreaming?: boolean) {
+  const contextStreaming = useToolStreaming();
+  const effectiveStreaming = isStreaming ?? contextStreaming;
   const [expanded, setExpanded] = useState(() => {
     try {
       return localStorage.getItem('diffExpandedByDefault') === 'true';
@@ -63,11 +70,15 @@ export function useEditToolState(items: EditToolItem[]) {
 
   const normalizedInput = input ? normalizeToolInput(name, input) : input;
 
-  // Determine tool call status based on result
-  // If denied, treat as completed (show error state)
-  const isCompleted = (result !== undefined && result !== null) || isDenied;
-  // If denied, show as error state
-  const isError = isDenied || (isCompleted && result?.is_error === true);
+  const status = resolveToolExecutionStatus({
+    result,
+    isStreaming: effectiveStreaming,
+    isDenied,
+  });
+  const isError = status === 'error';
+  const isCompleted = status === 'completed' || (isError && (result != null || isDenied));
+  const isInterrupted = status === 'interrupted';
+  const statusClass = toolStatusClass(status);
 
   const target = resolveEditTarget(normalizedInput, name);
   const filePath = target?.openPath;
@@ -118,6 +129,10 @@ export function useEditToolState(items: EditToolItem[]) {
     diff,
     isCompleted,
     isError,
+    isInterrupted,
+    status,
+    statusClass,
+    effectiveStreaming,
     lineInfo,
     extraEditCount,
   };

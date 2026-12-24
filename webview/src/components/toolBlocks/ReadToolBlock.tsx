@@ -7,6 +7,9 @@ import { resolveToolTarget } from '../../utils/toolPresentation';
 import ReadFileHeader from './ReadFileHeader';
 import ReadToolDetails from './ReadToolDetails';
 import { deriveReadToolState } from './readToolDerivedState';
+import { resolveToolExecutionStatus, useToolStreaming } from './useBashToolState';
+import { CollapsibleRegion } from '../common/CollapsibleRegion';
+import { AppIcon } from '../common/AppIcon';
 
 interface ReadToolBlockProps {
   input?: ToolInput;
@@ -19,6 +22,7 @@ const ReadToolBlock = memo(function ReadToolBlock({ input, result, toolId }: Rea
   const [expanded, setExpanded] = useState(false);
   const { t } = useTranslation();
   const isDenied = useIsToolDenied(toolId);
+  const isStreaming = useToolStreaming();
 
   // Hooks must run unconditionally; target/filePath/isDirectory are guarded so
   // the early return can live below the hook call.
@@ -37,9 +41,17 @@ const ReadToolBlock = memo(function ReadToolBlock({ input, result, toolId }: Rea
 
   const { isCompleted, isError, lineInfo, actionText, params, resultImages } =
     deriveReadToolState(input, target, isDirectory, result, isDenied, t);
+  const status = resolveToolExecutionStatus({ result, isStreaming, isDenied });
+  const isInterrupted = status === 'interrupted';
 
   return (
-    <div className="task-container">
+    <div
+      className={`task-container tool-timeline-row has-timeline-glyph${isInterrupted ? ' is-interrupted' : ''}`}
+      title={isInterrupted ? t('tools.status.interrupted') : undefined}
+    >
+      <span className="tool-timeline-glyph" aria-hidden="true">
+        <AppIcon name={isDirectory ? 'Folder' : 'FileText'} size={14} />
+      </span>
       <ReadFileHeader
         target={target}
         filePath={filePath}
@@ -54,8 +66,10 @@ const ReadToolBlock = memo(function ReadToolBlock({ input, result, toolId }: Rea
         fileLinkTooltip={fileLinkTooltip}
       />
 
-      {expanded && (params.length > 0 || resultImages.length > 0) && (
-        <ReadToolDetails params={params} resultImages={resultImages} />
+      {(params.length > 0 || resultImages.length > 0) && (
+        <CollapsibleRegion expanded={expanded} durationMs={220} className="read-details-region">
+          <ReadToolDetails params={params} resultImages={resultImages} />
+        </CollapsibleRegion>
       )}
     </div>
   );

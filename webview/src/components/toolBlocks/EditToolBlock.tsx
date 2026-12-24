@@ -1,5 +1,8 @@
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ToolInput, ToolResultBlock } from '../../types';
+import { CollapsibleRegion } from '../common/CollapsibleRegion';
+import { AppIcon } from '../common/AppIcon';
 import EditToolGroupBlock from './EditToolGroupBlock';
 import EditDiffTopBar from './EditDiffTopBar';
 import EditFileHeader from './EditFileHeader';
@@ -25,13 +28,16 @@ interface EditToolBlockProps {
   /** Denied/interrupted tool ids, forwarded to the grouped view so batch rows
       finalize out of "pending" instead of spinning forever. */
   deniedToolIds?: Set<string>;
+  /** Explicit override for the message-level streaming flag (context otherwise). */
+  isStreaming?: boolean;
 }
 
-const ROOT_STYLE: React.CSSProperties = { margin: '12px 0' };
+const ROOT_STYLE: React.CSSProperties = { margin: '4px 0' };
 
 const TASK_CONTAINER_STYLE: React.CSSProperties = { margin: 0 };
 
-const EditToolBlock = memo(function EditToolBlock({ items, deniedToolIds }: EditToolBlockProps) {
+const EditToolBlock = memo(function EditToolBlock({ items, deniedToolIds, isStreaming }: EditToolBlockProps) {
+  const { t } = useTranslation();
   // All hooks live in useEditToolState (called unconditionally for any item
   // count), so the component instance - and its state - is preserved when the
   // item count crosses from 1 to many; React reuses this instance and only
@@ -50,15 +56,27 @@ const EditToolBlock = memo(function EditToolBlock({ items, deniedToolIds }: Edit
     diff,
     isError,
     isCompleted,
+    isInterrupted,
+    effectiveStreaming,
     lineInfo,
     extraEditCount,
-  } = useEditToolState(items);
+  } = useEditToolState(items, isStreaming);
 
   // Multiple edits: delegate to the grouped list view. This return sits after
   // the hook call above, so the component instance (and its state) survives
   // the 1 -> N transition.
   if (items.length > 1) {
-    return <EditToolGroupBlock items={items} deniedToolIds={deniedToolIds} />;
+    const hasUnsettledSettledItem = !effectiveStreaming && items.some(
+      (item) => !item.result && !(item.toolId && window.__deniedToolIds?.has(item.toolId)),
+    );
+    return (
+      <div
+        className={`tool-interrupted-scope${hasUnsettledSettledItem ? ' is-interrupted' : ''}`}
+        title={hasUnsettledSettledItem ? t('tools.status.interrupted') : undefined}
+      >
+        <EditToolGroupBlock items={items} deniedToolIds={deniedToolIds} />
+      </div>
+    );
   }
 
   if (!normalizedInput) {
@@ -66,11 +84,15 @@ const EditToolBlock = memo(function EditToolBlock({ items, deniedToolIds }: Edit
   }
 
   if (!oldString && !newString) {
-    return <GenericToolBlock name={name} input={normalizedInput} result={result} toolId={toolId} />;
+    return <GenericToolBlock name={name} input={normalizedInput} result={result} toolId={toolId} isStreaming={isStreaming} />;
   }
 
   return (
-    <div style={ROOT_STYLE}>
+    <div
+      style={ROOT_STYLE}
+      className={isInterrupted ? 'is-interrupted' : undefined}
+      title={isInterrupted ? t('tools.status.interrupted') : undefined}
+    >
       {/* Top Row: Buttons (Right aligned) */}
       <EditDiffTopBar
         filePath={filePath}
@@ -79,7 +101,13 @@ const EditToolBlock = memo(function EditToolBlock({ items, deniedToolIds }: Edit
         fileName={target?.cleanFileName ?? filePath}
       />
 
-      <div className="task-container" style={TASK_CONTAINER_STYLE}>
+      <div
+        className={`task-container tool-timeline-row has-timeline-glyph${isInterrupted ? ' is-interrupted' : ''}`}
+        style={TASK_CONTAINER_STYLE}
+      >
+        <span className="tool-timeline-glyph" aria-hidden="true">
+          <AppIcon name="FilePenLine" size={14} />
+        </span>
         <EditFileHeader
           filePath={filePath}
           displayPath={target?.displayPath || filePath}
@@ -93,7 +121,9 @@ const EditToolBlock = memo(function EditToolBlock({ items, deniedToolIds }: Edit
           onToggle={() => setExpanded((prev) => !prev)}
         />
 
-        {expanded && <EditDiffView diff={diff} />}
+        <CollapsibleRegion expanded={expanded} durationMs={220} className="edit-details-region">
+          <EditDiffView diff={diff} />
+        </CollapsibleRegion>
       </div>
     </div>
   );

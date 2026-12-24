@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { FileChangeSummary } from '../../types';
 import { undoFileChanges, sendToJava } from '../../utils/bridge';
@@ -15,6 +16,13 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
   const { t } = useTranslation();
   const [openPopover, setOpenPopover] = useState<TabType | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  // When ChatInputBox is on screen it exposes a top drawer slot; portal the
+  // tab bar there so StatusPanel + input share one unified composer pod.
+  const [podSlot, setPodSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const slot = document.querySelector<HTMLElement>('[data-composer-pod-status-slot]');
+    setPodSlot(slot);
+  }, []);
 
   // Undo related state
   const [undoingFile, setUndoingFile] = useState<string | null>(null);
@@ -27,6 +35,7 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
   const hasTodos = todos.length > 0;
   const hasFileChanges = fileChanges.length > 0;
   const hasSubagents = subagents.length > 0;
+  const hasVisibleItems = hasTodos || hasFileChanges || hasSubagents;
 
   // Calculate todo stats
   const { completedCount, totalCount, hasInProgressTodo } = useMemo(() => {
@@ -53,9 +62,9 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     );
   }, [fileChanges]);
 
-  // Close popover when collapsed — render-time adjustment (self-bounding
-  // condition, so no prev-prop tracking is needed).
-  if (!expanded && openPopover !== null) {
+  // Close popover when collapsed or when there is nothing to display —
+  // render-time adjustment (self-bounding, so no prev-prop tracking needed).
+  if ((!expanded || !hasVisibleItems) && openPopover !== null) {
     setOpenPopover(null);
   }
 
@@ -197,7 +206,7 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     };
   }, [onDiscardAll, t]);
 
-  if (!expanded) {
+  if (!expanded || !hasVisibleItems) {
     return null;
   }
 
@@ -223,8 +232,11 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     }
   };
 
-  return (
-    <div className="status-panel" ref={popoverRef}>
+  const panel = (
+    <div
+      className={`status-panel${podSlot ? ' status-panel--pod' : ''}`}
+      ref={popoverRef}
+    >
       {/* Tab Header */}
       <div className="status-panel-tabs">
         {/* Todo Tab */}
@@ -323,6 +335,8 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
       />
     </div>
   );
+
+  return podSlot ? createPortal(panel, podSlot) : panel;
 };
 
 export default StatusPanel;

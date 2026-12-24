@@ -160,4 +160,20 @@ describe('GenericToolBlock', () => {
     expect(img).toBeTruthy();
     expect(img.src).toBe('data:image/png;base64,iVBORw0KGgo=');
   });
+
+  it('renders the static interrupted state instead of pending when settled without a result', () => {
+    const { container, rerender } = render(
+      <GenericToolBlock name="glob" input={{ pattern: '**/*.ts' }} isStreaming={false} />,
+    );
+
+    const indicator = container.querySelector('.tool-status-indicator');
+    expect(indicator?.className).toContain('interrupted');
+    expect(indicator?.className).not.toContain('pending');
+    expect(indicator?.getAttribute('title')).toBe('tools.status.interrupted');
+
+    rerender(<GenericToolBlock name="glob" input={{ pattern: '**/*.ts' }} isStreaming />);
+    const running = container.querySelector('.tool-status-indicator');
+    expect(running?.className).toContain('pending');
+    expect(running?.className).not.toContain('interrupted');
+  });
 });

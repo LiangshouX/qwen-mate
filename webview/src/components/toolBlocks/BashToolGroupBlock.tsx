@@ -2,6 +2,12 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ToolInput, ToolResultBlock } from '../../types';
 import { stripAnsi } from '../../utils/stripAnsi';
+import { CollapsibleRegion } from '../common/CollapsibleRegion';
+import {
+  resolveToolExecutionStatus,
+  toolStatusClass,
+  useToolStreaming,
+} from './useBashToolState';
 
 interface BashItem {
   command: string;
@@ -9,6 +15,8 @@ interface BashItem {
   output: string;
   isCompleted: boolean;
   isError: boolean;
+  isInterrupted: boolean;
+  statusClass: string;
   toolId?: string;
 }
 
@@ -25,8 +33,8 @@ interface BashToolGroupBlockProps {
 
 /** Max visible items before scroll (3.5 items) */
 const MAX_VISIBLE_ITEMS = 3.5;
-/** Height per item in pixels */
-const ITEM_HEIGHT = 32;
+/** Height per item in pixels (28px compact ghost timeline rows) */
+const ITEM_HEIGHT = 28;
 /** Max height when an item is expanded */
 const EXPANDED_MAX_HEIGHT = 400;
 
@@ -43,7 +51,8 @@ function parseBashItem(
     result?: ToolResultBlock | null;
     toolId?: string;
   },
-  deniedToolIds?: Set<string>
+  deniedToolIds?: Set<string>,
+  isStreaming = false,
 ): BashItem | null {
   const { input, result, toolId } = item;
   if (!input) return null;
@@ -64,8 +73,10 @@ function parseBashItem(
   }
 
   const isDenied = toolId ? (deniedToolIds?.has(toolId) ?? false) : false;
-  const isCompleted = (result !== undefined && result !== null) || isDenied;
-  const isError = isDenied || (isCompleted && result?.is_error === true);
+  const status = resolveToolExecutionStatus({ result, isStreaming, isDenied });
+  const isError = status === 'error';
+  const isCompleted = status === 'completed' || (isError && (result != null || isDenied));
+  const isInterrupted = status === 'interrupted';
 
   return {
     command,
@@ -73,6 +84,8 @@ function parseBashItem(
     output,
     isCompleted,
     isError,
+    isInterrupted,
+    statusClass: toolStatusClass(status),
     toolId,
   };
 }
@@ -91,15 +104,16 @@ const BashToolGroupBlock = ({ items, deniedToolIds }: BashToolGroupBlockProps) =
   // Track which item detail is expanded
   const [expandedItemIndex, setExpandedItemIndex] = useState<number | null>(null);
   const { t } = useTranslation();
+  const isStreaming = useToolStreaming();
   const listRef = useRef<HTMLDivElement>(null);
   const prevItemCountRef = useRef(0);
 
   // Parse all items
   const bashItems = useMemo(() => {
     return items
-      .map((item) => parseBashItem(item, deniedToolIds))
+      .map((item) => parseBashItem(item, deniedToolIds, isStreaming))
       .filter((item): item is BashItem => item !== null);
-  }, [items, deniedToolIds]);
+  }, [items, deniedToolIds, isStreaming]);
 
   // Auto-scroll to bottom when new items are added
   useEffect(() => {
@@ -220,14 +234,17 @@ const BashToolGroupBlock = ({ items, deniedToolIds }: BashToolGroupBlockProps) =
                       {item.description || truncateCommand(item.command)}
                     </span>
                     <div
-                      className={`tool-status-indicator ${
-                        item.isError ? 'error' : item.isCompleted ? 'completed' : 'pending'
-                      }`}
+                      className={`tool-status-indicator ${item.statusClass}`}
+                      title={item.isInterrupted ? t('tools.status.interrupted') : undefined}
                     />
                   </div>
 
                   {/* Expanded detail */}
-                  {isItemExpanded && (
+                  <CollapsibleRegion
+                    expanded={isItemExpanded}
+                    durationMs={220}
+                    className="bash-timeline-detail-region"
+                  >
                     <div className="bash-timeline-detail">
                       <div className="bash-command-block">{item.command}</div>
                       {item.output && (
@@ -242,7 +259,7 @@ const BashToolGroupBlock = ({ items, deniedToolIds }: BashToolGroupBlockProps) =
                         </div>
                       )}
                     </div>
-                  )}
+                  </CollapsibleRegion>
                 </div>
               </div>
             );

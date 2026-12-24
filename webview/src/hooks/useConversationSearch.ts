@@ -22,6 +22,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ConversationSearchMatch } from '../components/ConversationSearch/types';
+import { PROCESS_REGION_EXPAND_EVENT } from '../components/MessageItem/partitionTurnBlocks';
 
 export interface SearchOptions {
   /** Case-sensitive when true; default false. */
@@ -198,6 +199,37 @@ export function buildMatchRegex(query: string, options: SearchOptions): RegExp |
 }
 
 /**
+ * Reveal any collapsed intermediate-process regions whose text matches the
+ * query. Collapsed regions stay in the DOM (0fr height), so without this a
+ * Ctrl/Cmd+F hit would land on hidden content. Returns the number of regions
+ * requested to expand.
+ *
+ * Exported for testing.
+ */
+export function expandMatchingCollapsedProcessRegions(
+  container: HTMLElement,
+  query: string,
+  options: SearchOptions = DEFAULT_SEARCH_OPTIONS,
+): number {
+  const regex = buildMatchRegex(query, options);
+  if (!regex) return 0;
+  const view = container.ownerDocument.defaultView ?? window;
+  let expanded = 0;
+  container.querySelectorAll<HTMLElement>('[data-process-region-id][data-process-collapsed="true"]').forEach((region) => {
+    const text = region.textContent ?? '';
+    regex.lastIndex = 0;
+    if (!regex.test(text)) return;
+    const regionId = region.getAttribute('data-process-region-id');
+    if (!regionId) return;
+    expanded += 1;
+    view.dispatchEvent(new CustomEvent(PROCESS_REGION_EXPAND_EVENT, {
+      detail: { regionId, query },
+    }));
+  });
+  return expanded;
+}
+
+/**
  * Build a list of (textNode, start, end) occurrences for `query` inside
  * `container`, honoring the three search options.
  *
@@ -354,6 +386,9 @@ export function useConversationSearch(
       return;
     }
     setIsRegexInvalid(false);
+
+    // Expand collapsed process regions that contain a match before scanning.
+    expandMatchingCollapsedProcessRegions(container, trimmed, opts);
 
     const doc = container.ownerDocument;
     const occurrences = collectTextMatches(container, trimmed, opts);

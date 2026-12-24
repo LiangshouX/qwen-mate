@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import Switch from 'antd/es/switch';
 import { agentProvider, EMPTY_STATE_ID, type AgentItem } from '../providers/agentProvider';
 import type { SelectedAgent } from '../types';
 import {
@@ -9,6 +10,8 @@ import {
   type NodeProcessSnapshot,
 } from '../../../utils/nodeProcessCapabilities';
 import { useDropdownPosition } from '../../../hooks/useDropdownPosition';
+import { UIStateContext } from '../../../contexts/UIStateContext';
+import { AppIcon } from '../../common/AppIcon';
 import { AgentMenuItem } from './AgentMenuItem';
 import { NodeProcessesMenuItem } from './NodeProcessesMenuItem';
 import { ConfigSwitchOption } from './ConfigSwitchOption';
@@ -54,6 +57,17 @@ const FAINT_DIVIDER_STYLE: React.CSSProperties = {
 
 const TOAST_STYLE: React.CSSProperties = { zIndex: 20000 };
 
+const AUTO_COLLAPSE_ROW_STYLE: React.CSSProperties = {
+  justifyContent: 'space-between',
+  cursor: 'pointer',
+};
+
+const AUTO_COLLAPSE_LABEL_STYLE: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+};
+
 /**
  * ConfigSelect - Configuration menu (Agent, Streaming, Thinking)
  * Provider selection has been moved to a standalone ProviderSelect icon button.
@@ -70,6 +84,16 @@ export const ConfigSelect = ({
   onOpenAgentSettings,
 }: ConfigSelectProps) => {
   const { t } = useTranslation();
+  const uiState = useContext(UIStateContext);
+  const [localAutoCollapseEnabled, setLocalAutoCollapseEnabled] = useState(true);
+  const autoCollapseProcessEnabled = uiState?.autoCollapseProcessEnabled ?? localAutoCollapseEnabled;
+  const handleAutoCollapseChange = useCallback((enabled: boolean) => {
+    if (uiState) {
+      uiState.setAutoCollapseProcessEnabled(enabled);
+    } else {
+      setLocalAutoCollapseEnabled(enabled);
+    }
+  }, [uiState]);
   const [isOpen, setIsOpen] = useState(false);
   const [activeSubmenu, setActiveSubmenu] = useState<'none' | 'agent' | 'nodeProcesses'>('none');
   const [agentItems, setAgentItems] = useState<AgentItem[]>([]);
@@ -297,6 +321,40 @@ export const ConfigSelect = ({
             onChange={onToggleThinking}
             onMouseEnter={() => setActiveSubmenu('none')}
           />
+
+          {/* Auto-collapse intermediate process Switch Item */}
+          <div
+            className="selector-option"
+            role="button"
+            tabIndex={0}
+            data-config-option="auto-collapse-process"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleAutoCollapseChange(!autoCollapseProcessEnabled);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                handleAutoCollapseChange(!autoCollapseProcessEnabled);
+              }
+            }}
+            onMouseEnter={() => setActiveSubmenu('none')}
+            style={AUTO_COLLAPSE_ROW_STYLE}
+          >
+            <div style={AUTO_COLLAPSE_LABEL_STYLE}>
+              <AppIcon name="FoldVertical" size={14} />
+              <span>{t('config.autoCollapseProcess')}</span>
+            </div>
+            <Switch
+              size="small"
+              checked={autoCollapseProcessEnabled}
+              onClick={(checked, e) => {
+                e.stopPropagation();
+                handleAutoCollapseChange(checked);
+              }}
+            />
+          </div>
         </div>
       )}
 

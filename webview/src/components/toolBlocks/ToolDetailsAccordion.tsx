@@ -1,5 +1,6 @@
 import { formatParamValue } from '../../utils/helpers';
 import type { ToolResultImage } from '../../utils/toolResultImages';
+import { CollapsibleRegion } from '../common/CollapsibleRegion';
 import { RESULT_IMAGE_STYLE } from './genericToolStyles';
 
 /** Cap rendered param values so a huge Write `content` param (tens of KB) never lands in the DOM. */
@@ -18,7 +19,11 @@ interface ToolDetailsAccordionProps {
 }
 
 const ToolDetailsAccordion = ({ expanded, otherParams, resultImages }: ToolDetailsAccordionProps) => (
-  <div className={`task-details-accordion ${expanded ? 'expanded' : ''}`}>
+  <CollapsibleRegion
+    expanded={expanded}
+    durationMs={220}
+    className={`task-details-accordion ${expanded ? 'expanded' : ''}`}
+  >
     <div className="task-details">
       <div className="task-content-wrapper">
         {otherParams.map(([key, value]) => (
@@ -35,7 +40,7 @@ const ToolDetailsAccordion = ({ expanded, otherParams, resultImages }: ToolDetai
         ))}
       </div>
     </div>
-  </div>
+  </CollapsibleRegion>
 );
 
 export default ToolDetailsAccordion;

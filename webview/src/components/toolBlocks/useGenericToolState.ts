@@ -17,6 +17,11 @@ import {
   getToolDisplayName,
   resolveToolSummary,
 } from './genericToolMeta';
+import {
+  resolveToolExecutionStatus,
+  toolStatusClass,
+  useToolStreaming,
+} from './useBashToolState';
 
 interface UseGenericToolStateArgs {
   t: TFunction;
@@ -24,6 +29,8 @@ interface UseGenericToolStateArgs {
   input?: ToolInput;
   result?: ToolResultBlock | null;
   toolId?: string;
+  /** Explicit override for the message-level streaming flag (context otherwise). */
+  isStreaming?: boolean;
 }
 
 // Some CLIs use 'cmd', others use 'command'
@@ -57,22 +64,32 @@ const resolveFileLinkState = (
 interface StatusFlags {
   isCompleted: boolean;
   isError: boolean;
+  isInterrupted: boolean;
+  statusClass: string;
 }
 
 const resolveStatusFlags = (
   result: ToolResultBlock | null | undefined,
   isDenied: boolean,
   lowerName: string,
+  isStreaming: boolean,
 ): StatusFlags => {
-  // Determine tool call status based on result
-  // If denied, treat as completed (show error state)
-  const isCompleted = (result !== undefined && result !== null) || isDenied;
   // AskUserQuestion tool should never show as error - it's a user interaction tool
   // The is_error field may be set by SDK but it doesn't indicate a real error
   const isAskUserQuestion = lowerName === 'askuserquestion';
-  // If denied, show as error state
-  const isError = isDenied || (isCompleted && result?.is_error === true && !isAskUserQuestion);
-  return { isCompleted, isError };
+  let status = resolveToolExecutionStatus({ result, isStreaming, isDenied });
+  if (isAskUserQuestion && status === 'error' && !isDenied) {
+    status = result ? 'completed' : status;
+  }
+  const isCompleted = status === 'completed' || (status === 'error' && (result != null || isDenied));
+  const isError = status === 'error';
+  const isInterrupted = status === 'interrupted';
+  return {
+    isCompleted,
+    isError,
+    isInterrupted,
+    statusClass: toolStatusClass(status),
+  };
 };
 
 const resolveFileIconSvg = (target: ToolTargetInfo | undefined): string => {
@@ -89,8 +106,10 @@ const resolveFileIconSvg = (target: ToolTargetInfo | undefined): string => {
  * useResolvedFileLinkTooltip is computed with null guards so hooks run
  * unconditionally; the component keeps its early returns below the hook call.
  */
-export function useGenericToolState({ t, name, input, result, toolId }: UseGenericToolStateArgs) {
+export function useGenericToolState({ t, name, input, result, toolId, isStreaming }: UseGenericToolStateArgs) {
   const isDenied = useIsToolDenied(toolId);
+  const contextStreaming = useToolStreaming();
+  const effectiveStreaming = isStreaming ?? contextStreaming;
 
   const lowerName = (name ?? '').toLowerCase();
   const target = input ? resolveToolTarget(input, name) : undefined;
@@ -101,7 +120,12 @@ export function useGenericToolState({ t, name, input, result, toolId }: UseGener
     tooltipPath || undefined,
   );
 
-  const { isCompleted, isError } = resolveStatusFlags(result, isDenied, lowerName);
+  const { isCompleted, isError, isInterrupted, statusClass } = resolveStatusFlags(
+    result,
+    isDenied,
+    lowerName,
+    effectiveStreaming,
+  );
 
   const displayName = getToolDisplayName(t, name, input);
   const codicon = getToolCodicon(name, input);
@@ -123,6 +147,8 @@ export function useGenericToolState({ t, name, input, result, toolId }: UseGener
     target,
     isCompleted,
     isError,
+    isInterrupted,
+    statusClass,
     displayName,
     codicon,
     summary,
