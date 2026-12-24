@@ -10,7 +10,7 @@ import type { PermissionMode, ReasoningEffort } from '../../components/ChatInput
 import { isCliOnlyProvider, normalizeCliPermissionMode } from './cliProviders';
 
 const STORAGE_KEY = 'model-selection-state';
-const REASONING_VALUES = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+const REASONING_VALUES = ['default', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 const isReasoningEffort = (value: unknown): value is ReasoningEffort =>
   typeof value === 'string' && (REASONING_VALUES as readonly string[]).includes(value);

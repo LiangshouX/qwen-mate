@@ -385,9 +385,9 @@ export const AVAILABLE_PROVIDERS: ProviderInfo[] = [
 /**
  * Reasoning Effort (thinking depth)
  * Controls the depth of reasoning for AI models
- * API values: low, medium, high, xhigh, max
+ * API values: default, low, medium, high, xhigh, max
  */
-export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 /** Which key combination sends the message: plain Enter, or Cmd/Ctrl+Enter. */
 export type SendShortcut = 'enter' | 'cmdEnter';
@@ -406,6 +406,12 @@ export interface ReasoningInfo {
  * Available reasoning levels
  */
 export const REASONING_LEVELS: ReasoningInfo[] = [
+  {
+    id: 'default',
+    label: 'Default',
+    icon: 'codicon-sparkle',
+    description: 'Follow CLI configuration (do not override)',
+  },
   {
     id: 'low',
     label: 'Low',

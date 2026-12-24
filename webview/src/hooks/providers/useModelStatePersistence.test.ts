@@ -372,3 +372,45 @@ describe('useModelStatePersistence — empty qwen model id (follow CLI config)',
     expect(bridgeEventsFor('set_model')).toEqual([['set_model', '']]);
   });
 });
+
+describe('useModelStatePersistence — default reasoning effort', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sendBridgeEventMock.mockClear();
+    setupWindow();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    teardownWindow();
+  });
+
+  it('persists reasoningEffort: default in the snapshot', () => {
+    renderHook(() => useModelStatePersistence(makeOptions({
+      reasoningEffort: 'default',
+    })));
+
+    const saved = JSON.parse(localStorage.getItem('model-selection-state') ?? '{}');
+    expect(saved.reasoningEffort).toBe('default');
+  });
+
+  it('restores a saved default reasoning effort without emitting extra boot events', () => {
+    const setReasoningEffort = vi.fn();
+    localStorage.setItem('model-selection-state', JSON.stringify({
+      provider: 'qwen',
+      reasoningEffort: 'default',
+    }));
+
+    renderHook(() => useModelStatePersistence(makeOptions({ setReasoningEffort })));
+    expect(setReasoningEffort).toHaveBeenCalledWith('default');
+
+    vi.advanceTimersByTime(200);
+    expect(bridgeEventsFor('set_provider')).toHaveLength(1);
+    expect(bridgeEventsFor('set_model')).toHaveLength(1);
+    expect(sendBridgeEventMock.mock.calls.map(([event]) => event).sort()).toEqual([
+      'set_model',
+      'set_provider',
+    ]);
+  });
+});

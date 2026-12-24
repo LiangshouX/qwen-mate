@@ -878,6 +878,84 @@
       "sdk-cli": "Этот сеанс создан плагином через SDK и по умолчанию не отображается в списке /resume CLI.",
       "claude-vscode": "Этот сеанс создан расширением VS Code и по умолчанию не отображается в списке /resume CLI.",
       "remote": "Этот сеанс был создан удаленным экземпляром Qwen Code"
+    },
+    "usageStats": {
+      "charts": {
+        "empty": "No data in this range",
+        "latest": "tokens consumed ",
+        "peak": "Peak {{value}}",
+        "sessionsDesc": "Daily active sessions",
+        "sessionsLabel": "Active sessions",
+        "sessionsTitle": "Sessions · {{range}}",
+        "tokensDesc": "Daily token total",
+        "tokensTitle": "TOKENS · {{range}}"
+      },
+      "desc": "Aggregates the local usage data written by the Qwen Code CLI: token consumption, sessions, requests, tools and code changes",
+      "dimension": {
+        "all": "All",
+        "project": "By project",
+        "session": "By session"
+      },
+      "error": {
+        "retry": "Retry",
+        "title": "Failed to load usage data"
+      },
+      "heatmap": {
+        "desc": "Last 12 months · daily token totals",
+        "less": "Less",
+        "more": "More",
+        "title": "TOKEN HEATMAP",
+        "weekdayFri": "F",
+        "weekdayMon": "M",
+        "weekdayWed": "W"
+      },
+      "models": {
+        "shareDesc": "Token share · green marks cache reads",
+        "title": "Model share · {{range}}",
+        "tokensUnit": "{{value}} tokens · cache {{cache}}%"
+      },
+      "notice": {
+        "liveNote": "{{count}} live session(s) rebuilt in real time",
+        "source": "Source: {{path}}",
+        "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
+        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}"
+      },
+      "projects": {
+        "selectLabel": "Select project"
+      },
+      "range": {
+        "d30": "30 days",
+        "d7": "7 days",
+        "today": "Today"
+      },
+      "refresh": "Refresh",
+      "sessions": {
+        "selectLabel": "Select session"
+      },
+      "skills": {
+        "count": "Calls",
+        "desc": "Skill / call count",
+        "empty": "No skill calls in this range",
+        "name": "Skill",
+        "title": "Skill calls · {{range}}"
+      },
+      "split": {
+        "cache": "CACHE READS",
+        "cacheSub": "cache read ratio",
+        "input": "INPUT TOKENS",
+        "inputSub": "requests + cache reads",
+        "output": "OUTPUT TOKENS",
+        "outputSub": "response + reasoning",
+        "title": "TOKEN BREAKDOWN"
+      },
+      "status": {
+        "noData": "No data",
+        "ok": "Healthy"
+      },
+      "title": "Usage Stats",
+      "tokensLabel": "tokens consumed",
+      "updatedAt": "Updated at {{time}}",
+      "versionUnknown": "not detected"
     }
   },
   "permission": {
@@ -1521,6 +1599,10 @@
   },
   "reasoning": {
     "title": "Выберите глубину рассуждений",
+    "default": {
+      "label": "По умолчанию",
+      "description": "Следовать конфигурации CLI (не переопределять)"
+    },
     "low": {
       "label": "Низкая",
       "description": "Быстрые ответы с базовыми рассуждениями"
@@ -1644,7 +1726,8 @@
   "modelConfig": {
     "title": "Model settings",
     "effort": "Effort",
-    "preset": "Preset"
+    "preset": "Preset",
+    "thinkingOff": "Размышления отключены"
   },
   "providers": {
     "qwen": {
@@ -1690,5 +1773,72 @@
       "path": "Path",
       "skill": "Skill"
     }
+  },
+  "history": {
+    "cancelEditButton": "Cancel",
+    "clearSelection": "Clear",
+    "confirmDelete": "Confirm Delete",
+    "confirmDeleteSelected": "Confirm Delete",
+    "conversionErrors": {
+      "ALREADY_CLI_SESSION": "Сеанс уже является сеансом CLI",
+      "CONVERSION_FAILED": "Не удалось преобразовать сеанс",
+      "FILE_LOCKED": "Файл сеанса заблокирован",
+      "FILE_NOT_EXIST": "Файл сеанса не существует",
+      "INVALID_SESSION_ID": "Недействительный идентификатор сеанса",
+      "NOT_SDK_SESSION": "Сеанс не является сеансом SDK",
+      "SESSION_ACTIVE": "Сеанс все еще активен",
+      "SESSION_NOT_FOUND": "Сеанс не найден"
+    },
+    "copyFailed": "Copy failed",
+    "copySessionId": "Copy session ID for CLI resume",
+    "deepSearchTooltip": "Deep Search (clear cache and reload)",
+    "deleteMessage": "Are you sure you want to delete this session? This action cannot be undone.",
+    "deleteSelected": "Delete selected",
+    "deleteSelectedMessage": "Are you sure you want to delete {{count}} selected sessions? This action cannot be undone.",
+    "deleteSession": "Delete this session",
+    "editTitle": "Edit title",
+    "entrypointLabel": {
+      "claude-vscode": "VS Code",
+      "remote": "Remote",
+      "sdk-cli": "SDK Session"
+    },
+    "entrypointTooltip": {
+      "claude-vscode": "This session was created by the VS Code extension and is not shown in the CLI's /resume list by default.",
+      "remote": "This session was created by a remote Qwen Code instance",
+      "sdk-cli": "This session was created by the plugin via SDK and is not shown in the CLI's /resume list by default."
+    },
+    "exitSelectMode": "Exit selection",
+    "exportFailed": "Export failed",
+    "exportSession": "Export session",
+    "favoriteSession": "Favorite session",
+    "favorited": "Favorited",
+    "loadFailed": "Load failed",
+    "loading": "Loading history...",
+    "messageCount": "{{count}} messages",
+    "noSearchResults": "No matching sessions found",
+    "noSessions": "No history sessions",
+    "noSessionsDesc": "No session records found in current project",
+    "saveTitleButton": "Save",
+    "searchPlaceholder": "Search session titles...",
+    "selectAll": "Select all",
+    "selectMode": "Select",
+    "selectSession": "Select session",
+    "selectSessionWithTitle": "Select {{title}}",
+    "selectedSessions": "{{count}} selected",
+    "sessionDeleted": "Session deleted",
+    "sessionIdCopied": "Session ID copied",
+    "timeAgo": {
+      "daysAgo": "days ago",
+      "hoursAgo": "hours ago",
+      "minutesAgo": "minutes ago",
+      "monthsAgo": "months ago",
+      "secondsAgo": "seconds ago",
+      "yearsAgo": "years ago"
+    },
+    "titleUpdated": "Title updated",
+    "totalSessions": "{{count}} sessions · {{total}} messages",
+    "tryOtherKeywords": "Try other search keywords",
+    "unfavoriteSession": "Unfavorite session",
+    "unfavorited": "Unfavorited"
   }
 }

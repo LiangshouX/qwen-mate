@@ -1037,6 +1037,16 @@
       "hoursAgo_many": "{{count}} часов назад",
       "minutesAgo_few": "{{count}} минуты назад",
       "minutesAgo_many": "{{count}} минут назад"
+    },
+    "conversionErrors": {
+      "ALREADY_CLI_SESSION": "该会话已经是 CLI 会话",
+      "CONVERSION_FAILED": "会话转换失败",
+      "FILE_LOCKED": "会话文件已被锁定",
+      "FILE_NOT_EXIST": "会话文件不存在",
+      "INVALID_SESSION_ID": "无效的会话 ID",
+      "NOT_SDK_SESSION": "该会话不是 SDK 会话",
+      "SESSION_ACTIVE": "会话仍在运行中",
+      "SESSION_NOT_FOUND": "未找到会话"
     }
   },
   "permission": {
@@ -1607,7 +1617,8 @@
   "modelConfig": {
     "title": "模型设置",
     "effort": "思考强度",
-    "preset": "预设"
+    "preset": "预设",
+    "thinkingOff": "思考已关闭"
   },
   "modelSelect": {
     "title": "默认模型",
@@ -1730,6 +1741,10 @@
   },
   "reasoning": {
     "title": "选择思考深度",
+    "default": {
+      "label": "默认",
+      "description": "跟随 CLI 配置（不覆盖推理参数）"
+    },
     "low": {
       "label": "low",
       "description": "快速响应，基础推理"

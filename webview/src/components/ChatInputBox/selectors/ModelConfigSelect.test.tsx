@@ -19,6 +19,27 @@ const qwenModels = [
   { id: 'qwen3-coder-flash', label: 'Qwen3-Coder-Flash', description: 'Fast coding model' },
 ];
 
+function makeRect(
+  left: number,
+  right: number,
+  width: number,
+  top = 0,
+  bottom = 100,
+  height = 100,
+): DOMRect {
+  return {
+    x: left,
+    y: top,
+    left,
+    right,
+    top,
+    bottom,
+    width,
+    height,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
 describe('ModelConfigSelect', () => {
   it('collapses model and effort into one summary trigger', () => {
     render(
@@ -165,6 +186,25 @@ describe('ModelConfigSelect', () => {
     );
   });
 
+  it('shows Thinking Off in the summary and title when always thinking is disabled', () => {
+    render(
+      <ModelConfigSelect
+        selectedModel="qwen3-coder-plus"
+        onModelSelect={vi.fn()}
+        models={qwenModels}
+        currentProvider="qwen"
+        reasoningEffort="high"
+        onReasoningChange={vi.fn()}
+        alwaysThinkingEnabled={false}
+      />,
+    );
+
+    const trigger = screen.getByTestId('model-config-trigger');
+    expect(trigger.textContent).toContain('Thinking Off');
+    expect(trigger.getAttribute('title')).toBe('Qwen3-Coder-Plus Thinking Off');
+    expect(trigger.textContent).not.toContain('High');
+  });
+
   describe('submenu hover delay', () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -200,6 +240,54 @@ describe('ModelConfigSelect', () => {
       expect(screen.queryByTestId('reasoning-selector-dropdown')).toBeNull();
       // The main popover stays open; only the fly-out is dismissed.
       expect(screen.getByTestId('model-config-dropdown')).toBeTruthy();
+    });
+
+    it('keeps the effort fly-out open when an overlapped submenu sits on the model list', () => {
+      const app = document.createElement('div');
+      app.id = 'app';
+      document.body.appendChild(app);
+      const rectSpy = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function getBoundingClientRect(this: HTMLElement) {
+          if (this.id === 'app') return makeRect(0, 300, 300, 0, 800, 800);
+          if (this.dataset.testid === 'model-config-option-effort') {
+            return makeRect(100, 280, 180, 80, 108, 28);
+          }
+          if (this.dataset.testid === 'reasoning-selector-dropdown') {
+            return makeRect(100, 280, 180, 80, 280, 200);
+          }
+          return makeRect(0, 0, 0);
+        });
+
+      try {
+        render(
+          <ModelConfigSelect
+            selectedModel="qwen3-coder-plus"
+            onModelSelect={vi.fn()}
+            models={qwenModels}
+            currentProvider="qwen"
+            reasoningEffort="high"
+            onReasoningChange={vi.fn()}
+          />,
+        );
+
+        fireEvent.click(screen.getByTestId('model-config-trigger'));
+        fireEvent.mouseEnter(screen.getByTestId('model-config-option-effort'));
+        act(() => {
+          vi.advanceTimersByTime(SUBMENU_TRIGGER_DELAY_MS);
+        });
+        expect(screen.getByTestId('reasoning-selector-dropdown')).toBeTruthy();
+
+        fireEvent.mouseEnter(screen.getByTestId('model-selector-dropdown'));
+        act(() => {
+          vi.advanceTimersByTime(SUBMENU_HOVER_DELAY_MS);
+        });
+        expect(screen.getByTestId('reasoning-selector-dropdown')).toBeTruthy();
+        expect(screen.getByTestId('model-config-dropdown')).toBeTruthy();
+      } finally {
+        rectSpy.mockRestore();
+        app.remove();
+      }
     });
 
     it('delays the first fly-out so a passing pointer does not trigger it', () => {

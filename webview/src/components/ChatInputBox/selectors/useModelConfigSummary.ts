@@ -55,6 +55,7 @@ interface UseModelConfigSummaryInput {
   currentProvider: string;
   showEffortRow: boolean;
   currentLevel: ReasoningInfo | undefined;
+  alwaysThinkingEnabled: boolean;
 }
 
 /**
@@ -67,6 +68,7 @@ export const useModelConfigSummary = ({
   currentProvider,
   showEffortRow,
   currentLevel,
+  alwaysThinkingEnabled,
 }: UseModelConfigSummaryInput) => {
   const modelLabel = currentModel
     ? resolveModelDisplayLabel(currentModel, {
@@ -75,7 +77,9 @@ export const useModelConfigSummary = ({
       })
     : '';
 
-  const effortLabel = currentLevel ? getReasoningLabel(t, currentLevel.id) : '';
+  const effortLabel = alwaysThinkingEnabled
+    ? (currentLevel ? getReasoningLabel(t, currentLevel.id) : '')
+    : t('modelConfig.thinkingOff', { defaultValue: 'Thinking Off' });
   const summaryParts = [
     modelLabel,
     showEffortRow ? effortLabel : '',

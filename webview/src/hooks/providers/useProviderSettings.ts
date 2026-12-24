@@ -22,8 +22,8 @@ export function useProviderSettings({ addToast, t }: UseProviderSettingsOptions)
   const [sendShortcut, setSendShortcut] = useState<'enter' | 'cmdEnter'>('enter');
   const [autoOpenFileEnabled, setAutoOpenFileEnabled] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState<SelectedAgent | null>(null);
-  const [alwaysThinkingEnabled, setAlwaysThinkingEnabled] = useState(false);
-  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('high');
+  const [alwaysThinkingEnabled, setAlwaysThinkingEnabled] = useState(true);
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('default');
 
   // Load previously-selected agent on mount, retrying until JCEF bridge is ready.
   useEffect(() => {

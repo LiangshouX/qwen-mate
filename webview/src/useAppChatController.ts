@@ -45,6 +45,7 @@ export interface ChatControllerModelSlice {
   sdkStatusLoading: UseMessageSenderOptions['sdkStatusLoading'];
   currentSdkInstalled: UseMessageSenderOptions['currentSdkInstalled'];
   reasoningEffort: UseMessageSenderOptions['reasoningEffort'];
+  alwaysThinkingEnabled: UseMessageSenderOptions['alwaysThinkingEnabled'];
   handleModeSelect: (mode: PermissionMode) => void;
   handleModelSelect: (modelId: string) => void;
   handleProviderSelect: (providerId: string) => void;
@@ -138,7 +139,7 @@ export const useAppChatController = ({
   const {
     currentProvider, selectedModel, permissionMode,
     selectedAgent, sdkStatusLoading, currentSdkInstalled,
-    reasoningEffort,
+    reasoningEffort, alwaysThinkingEnabled,
     handleModeSelect, handleModelSelect, handleProviderSelect,
     currentProviderRef,
     setPermissionMode, setCurrentProvider,
@@ -259,7 +260,7 @@ export const useAppChatController = ({
     interruptSession,
   } = useMessageSender({
     t, addToast,
-    currentProvider, selectedModel, permissionMode, reasoningEffort, selectedAgent,
+    currentProvider, selectedModel, permissionMode, reasoningEffort, alwaysThinkingEnabled, selectedAgent,
     sdkStatusLoading, currentSdkInstalled,
     sentAttachmentsRef, chatInputRef, messagesContainerRef,
     isUserAtBottomRef, userPausedRef, isStreamingRef,

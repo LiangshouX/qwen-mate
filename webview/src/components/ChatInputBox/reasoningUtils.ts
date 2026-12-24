@@ -7,8 +7,8 @@ import {
 
 /**
  * The reasoning selector is available for every supported provider and offers
- * the full Qwen Code tier ladder (low/medium/high/xhigh/max); the CLI clamps
- * a tier the active model does not support.
+ * the full Qwen Code tier ladder (default/low/medium/high/xhigh/max); the CLI
+ * clamps a tier the active model does not support.
  */
 export function isReasoningVisible(_currentProvider?: string, _selectedModel?: string): boolean {
   return true;
@@ -18,8 +18,8 @@ export function getAvailableReasoningLevels(
   _currentProvider?: string,
   _selectedModel?: string,
 ): ReasoningInfo[] {
-  // Full Qwen Code ladder (low/medium/high/xhigh/max) — the CLI clamps the
-  // tier to what the active model supports, so the selector stays model-agnostic.
+  // Full Qwen Code ladder (default/low/medium/high/xhigh/max) — the CLI clamps
+  // the tier to what the active model supports, so the selector stays model-agnostic.
   return REASONING_LEVELS;
 }
 
@@ -28,7 +28,7 @@ export function resolveCurrentReasoningLevel(
   availableLevels: ReasoningInfo[],
 ): ReasoningInfo | undefined {
   return availableLevels.find((level) => level.id === value)
-    || availableLevels.find((level) => level.id === 'high')
+    || availableLevels.find((level) => level.id === 'default')
     || availableLevels[0];
 }
 

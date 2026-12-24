@@ -28,7 +28,7 @@ export const ButtonArea = ({
   onProviderSelect,
   onReasoningChange,
   onEnhancePrompt,
-  alwaysThinkingEnabled = false,
+  alwaysThinkingEnabled = true,
   onToggleThinking,
   streamingEnabled = true,
   onStreamingEnabledChange,
@@ -168,6 +168,7 @@ export const ButtonArea = ({
           onRetry={() => refreshCliModels(currentProvider)}
           reasoningEffort={reasoningEffort}
           onReasoningChange={handleReasoningChange}
+          alwaysThinkingEnabled={alwaysThinkingEnabled}
         />
       </div>
 

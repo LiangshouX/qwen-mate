@@ -29,6 +29,7 @@ interface ModelConfigSelectProps {
   onRetry?: () => void;
   reasoningEffort?: ReasoningEffort;
   onReasoningChange?: (effort: ReasoningEffort) => void;
+  alwaysThinkingEnabled?: boolean;
 }
 
 /**
@@ -47,6 +48,7 @@ export const ModelConfigSelect = ({
   onRetry,
   reasoningEffort = 'high',
   onReasoningChange,
+  alwaysThinkingEnabled = true,
 }: ModelConfigSelectProps) => {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
@@ -96,6 +98,7 @@ export const ModelConfigSelect = ({
     currentProvider,
     showEffortRow,
     currentLevel,
+    alwaysThinkingEnabled,
   });
 
   const closeMenu = useCallback(() => {

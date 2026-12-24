@@ -69,6 +69,7 @@ export function useDropdownPosition({
   positionedStyle: CSSProperties;
   maxHeight: number | undefined;
   maxWidth: number | undefined;
+  submenuOverlap: number;
   recalculate: () => void;
 } {
   const [positionState, setPositionState] = useState<PositionState | null>(null);
@@ -152,14 +153,23 @@ export function useDropdownPosition({
     });
   }, [buttonRef, dropdownRef, preferredAlignment, minWidth, maxWidth, submenu, submenuBottomClearance, submenuMaxHeight]);
 
+  const submenuOverlap = positionState?.submenuOverlap ?? 0;
+
   if (!positionState) {
     if (submenu) {
-      return { positionedStyle: FALLBACK_SUBMENU_RIGHT, maxHeight: undefined, maxWidth: undefined, recalculate };
+      return {
+        positionedStyle: FALLBACK_SUBMENU_RIGHT,
+        maxHeight: undefined,
+        maxWidth: undefined,
+        submenuOverlap,
+        recalculate,
+      };
     }
     return {
       positionedStyle: preferredAlignment === 'left' ? FALLBACK_ABSOLUTE_LEFT : FALLBACK_ABSOLUTE_RIGHT,
       maxHeight: undefined,
       maxWidth: undefined,
+      submenuOverlap,
       recalculate,
     };
   }
@@ -182,6 +192,7 @@ export function useDropdownPosition({
       },
       maxHeight: positionState.maxHeight,
       maxWidth: positionState.maxWidth,
+      submenuOverlap,
       recalculate,
     };
   }
@@ -198,6 +209,7 @@ export function useDropdownPosition({
     },
     maxHeight: (positionState.maxHeight ?? 0) / fixedPosDivisor,
     maxWidth: undefined,
+    submenuOverlap,
     recalculate,
   };
 }

@@ -1037,6 +1037,16 @@
       "hoursAgo_many": "{{count}} часов назад",
       "minutesAgo_few": "{{count}} минуты назад",
       "minutesAgo_many": "{{count}} минут назад"
+    },
+    "conversionErrors": {
+      "ALREADY_CLI_SESSION": "Session is already a CLI session",
+      "CONVERSION_FAILED": "Session conversion failed",
+      "FILE_LOCKED": "Session file is locked",
+      "FILE_NOT_EXIST": "Session file does not exist",
+      "INVALID_SESSION_ID": "Invalid session ID",
+      "NOT_SDK_SESSION": "Session is not an SDK session",
+      "SESSION_ACTIVE": "Session is still active",
+      "SESSION_NOT_FOUND": "Session not found"
     }
   },
   "permission": {
@@ -1607,7 +1617,8 @@
   "modelConfig": {
     "title": "Model settings",
     "effort": "Effort",
-    "preset": "Preset"
+    "preset": "Preset",
+    "thinkingOff": "Thinking Off"
   },
   "modelSelect": {
     "title": "Default model",
@@ -1730,6 +1741,10 @@
   },
   "reasoning": {
     "title": "Select reasoning depth",
+    "default": {
+      "label": "Default",
+      "description": "Follow CLI configuration (do not override)"
+    },
     "low": {
       "label": "Low",
       "description": "Quick responses with basic reasoning"

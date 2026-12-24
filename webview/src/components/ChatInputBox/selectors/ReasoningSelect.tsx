@@ -27,6 +27,7 @@ interface ReasoningSelectProps {
   embedded?: boolean;
   triggerRef?: React.RefObject<HTMLElement | null>;
   onClose?: () => void;
+  onSubmenuOverlapChange?: (overlap: number) => void;
 }
 
 /**
@@ -47,12 +48,13 @@ export const ReasoningSelect = ({
   embedded = false,
   triggerRef,
   onClose,
+  onSubmenuOverlapChange,
 }: ReasoningSelectProps) => {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const { positionedStyle, maxHeight, maxWidth, recalculate } = useDropdownPosition({
+  const { positionedStyle, maxHeight, maxWidth, submenuOverlap, recalculate } = useDropdownPosition({
     buttonRef: (embedded ? triggerRef : buttonRef) as React.RefObject<HTMLElement | null>,
     dropdownRef,
     preferredAlignment: 'right',
@@ -132,6 +134,11 @@ export const ReasoningSelect = ({
       recalculate();
     }
   }, [embedded, isOpen, recalculate]);
+
+  useEffect(() => {
+    if (!embedded) return;
+    onSubmenuOverlapChange?.(submenuOverlap);
+  }, [embedded, onSubmenuOverlapChange, submenuOverlap]);
 
   if (!isVisible) return null;
   if (!currentLevel) return null;

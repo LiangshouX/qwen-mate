@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModelInfo, ReasoningEffort } from '../types';
 import { ModelConfigSubmenuRow } from './ModelConfigSubmenuRow';
@@ -70,6 +71,7 @@ export const ModelConfigDropdown = ({
   openSubmenu,
 }: ModelConfigDropdownProps) => {
   const { t } = useTranslation();
+  const [effortSubmenuOverlap, setEffortSubmenuOverlap] = useState(0);
   return (
     <div
       ref={dropdownRef}
@@ -82,7 +84,13 @@ export const ModelConfigDropdown = ({
           dismiss any open fly-out (effort). It sits at the top so
           model switching — the most frequent action — never crosses the
           submenu rows. */}
-      <div className="model-config-models" onMouseEnter={() => scheduleSubmenu('none')}>
+      <div
+        className="model-config-models"
+        onMouseEnter={() => {
+          if (activeSubmenu === 'effort' && effortSubmenuOverlap > 0) return;
+          scheduleSubmenu('none');
+        }}
+      >
         <ModelSelect
           value={selectedModel}
           onChange={onModelSelect}
@@ -116,6 +124,7 @@ export const ModelConfigDropdown = ({
           embedded
           triggerRef={effortTriggerRef}
           onClose={onClose}
+          onSubmenuOverlapChange={setEffortSubmenuOverlap}
         />
       </ModelConfigSubmenuRow>
     </div>

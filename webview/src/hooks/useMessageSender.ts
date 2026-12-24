@@ -54,6 +54,8 @@ export interface UseMessageSenderOptions {
   selectedModel: string;
   permissionMode: PermissionMode;
   reasoningEffort: ReasoningEffort;
+  /** When false the send carries disableThinking: true and omits reasoningEffort. Defaults to true. */
+  alwaysThinkingEnabled?: boolean;
   selectedAgent: SelectedAgent | null;
   sdkStatusLoading: boolean;
   currentSdkInstalled: boolean;
@@ -91,6 +93,7 @@ export function useMessageSender({
   selectedModel,
   permissionMode,
   reasoningEffort,
+  alwaysThinkingEnabled = true,
   selectedAgent,
   sdkStatusLoading,
   currentSdkInstalled,
@@ -499,7 +502,9 @@ export function useMessageSender({
       effectiveMode: requestedPermissionMode,
     });
 
-    const reasoningEffortPayload = { reasoningEffort };
+    const reasoningParams = alwaysThinkingEnabled === false
+      ? { disableThinking: true }
+      : { disableThinking: false, reasoningEffort };
 
     if (hasAttachments) {
       try {
@@ -516,7 +521,7 @@ export function useMessageSender({
           agent: agentInfo,
           fileTags: fileTagsInfo,
           permissionMode: requestedPermissionMode,
-          ...reasoningEffortPayload,
+          ...reasoningParams,
         });
         sendBridgeEvent('send_message_with_attachments', payload);
       } catch (error) {
@@ -526,7 +531,7 @@ export function useMessageSender({
           agent: agentInfo,
           fileTags: fileTagsInfo,
           permissionMode: requestedPermissionMode,
-          ...reasoningEffortPayload,
+          ...reasoningParams,
         });
         sendBridgeEvent('send_message', fallbackPayload);
       }
@@ -536,11 +541,11 @@ export function useMessageSender({
         agent: agentInfo,
         fileTags: fileTagsInfo,
         permissionMode: requestedPermissionMode,
-        ...reasoningEffortPayload,
+        ...reasoningParams,
       });
       sendBridgeEvent('send_message', payload);
     }
-  }, [currentProvider, reasoningEffort]);
+  }, [currentProvider, reasoningEffort, alwaysThinkingEnabled]);
 
   /**
    * Execute message sending (from queue or directly)

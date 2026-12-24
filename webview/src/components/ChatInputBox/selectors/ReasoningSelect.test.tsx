@@ -24,7 +24,7 @@ describe('ReasoningSelect', () => {
 
     fireEvent.click(screen.getByRole('button'));
     const dropdown = screen.getByTestId('reasoning-selector-dropdown');
-    for (const label of ['Low', 'Medium', 'High', 'XHigh', 'Max']) {
+    for (const label of ['Default', 'Low', 'Medium', 'High', 'XHigh', 'Max']) {
       expect(within(dropdown).getByText(label)).toBeTruthy();
     }
 
@@ -61,7 +61,26 @@ describe('ReasoningSelect', () => {
       />,
     );
 
-    expect(onChange).toHaveBeenCalledWith('high');
+    expect(onChange).toHaveBeenCalledWith('default');
+  });
+
+  it('selects the default tier', () => {
+    const onChange = vi.fn();
+
+    render(
+      <ReasoningSelect
+        value="high"
+        onChange={onChange}
+        currentProvider="qwen"
+        selectedModel="qwen3-coder-plus"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button'));
+    const dropdown = screen.getByTestId('reasoning-selector-dropdown');
+    fireEvent.click(within(dropdown).getByText('Default'));
+
+    expect(onChange).toHaveBeenCalledWith('default');
   });
 
   it('renders the picker regardless of model', () => {

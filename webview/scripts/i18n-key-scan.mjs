@@ -24,7 +24,7 @@ const LOCALES = path.join(SRC, 'i18n/locales');
 // ---------------------------------------------------------------------------
 const MODE_IDS = ['plan', 'default', 'auto-edit', 'auto', 'yolo'];
 const MODE_FIELDS = ['label', 'shortLabel', 'tooltip', 'description'];
-const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const REASONING_EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
 const ENTRYPOINTS = ['sdk-cli', 'claude-vscode', 'remote'];
 const REPORT_VERDICTS = ['confirmed', 'plausible'];
 const REPORT_OUTCOMES = ['fixed', 'skipped', 'noChangeNeeded'];
