@@ -15,6 +15,9 @@ Fixed:
 
 - Opening a file reference with an inverted or zero-ended line range (such as `Main.java:60-40`) now normalizes to opening the file with the caret placed at the start line without selection instead of reporting file not found
 - Passing a `null` or blank URL to `McpMarketplaceHttpClient.toUrl` now consistently throws a checked `IOException` so stale marketplace cache fallback continues to work without an uncaught `NullPointerException`
+- Added a default thinking-effort level `Default` that follows the CLI configuration instead of forcing a non-standard `reasoning` parameter onto custom OpenAI-compatible gateways by default
+- Wired the bottom-left thinking toggle end to end: when turned off, `effort` is suppressed and reasoning is disabled through a lowest-precedence system-default override without touching the user's `~/.qwen/settings.json`
+- Fixed the thinking-effort submenu being closed on hover when it overlaps the model list in a narrow tool window (`#1`)
 
 ##### 1.1.1 (2026-10-27)
 
