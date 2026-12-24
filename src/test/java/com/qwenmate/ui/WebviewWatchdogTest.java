@@ -23,6 +23,7 @@ public class WebviewWatchdogTest {
         long startupTimeout = WebviewWatchdog.heartbeatTimeoutMs(false, false);
 
         assertEquals(startupTimeout, WebviewWatchdog.heartbeatTimeoutMs(false, true));
+        assertEquals(30_000L, startupTimeout);
         assertTrue(startupTimeout < WebviewWatchdog.heartbeatTimeoutMs(true, false));
     }
 
@@ -183,34 +184,34 @@ public class WebviewWatchdogTest {
                 panel, now, reloads, recreates, Runnable::run,
                 exhaustedNotifications::incrementAndGet);
 
-        now.addAndGet(16_000L);
+        now.addAndGet(31_000L);
         watchdog.checkHealth();
         assertEquals(1, reloads.get());
         assertEquals(0, exhaustedNotifications.get());
 
-        now.addAndGet(16_000L);
+        now.addAndGet(31_000L);
         watchdog.checkHealth();
         assertEquals(1, recreates.get());
         assertEquals(0, exhaustedNotifications.get());
 
-        now.addAndGet(16_000L);
+        now.addAndGet(31_000L);
         watchdog.checkHealth();
         assertEquals(1, exhaustedNotifications.get());
 
-        now.addAndGet(16_000L);
+        now.addAndGet(31_000L);
         watchdog.checkHealth();
         assertEquals(1, exhaustedNotifications.get());
 
         watchdog.resetForManualRestart();
-        now.addAndGet(16_000L);
+        now.addAndGet(31_000L);
         watchdog.checkHealth();
         assertEquals(2, reloads.get());
 
-        now.addAndGet(16_000L);
+        now.addAndGet(31_000L);
         watchdog.checkHealth();
         assertEquals(2, recreates.get());
 
-        now.addAndGet(16_000L);
+        now.addAndGet(31_000L);
         watchdog.checkHealth();
         assertEquals(2, exhaustedNotifications.get());
     }

@@ -13,8 +13,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
@@ -98,10 +100,24 @@ public class NodeDetector {
     // Instance Fields
     // ============================================================================
 
+    private static final long VERIFY_CACHE_TTL_MS = 30_000L;
+
+    private static final class VerifyCacheEntry {
+        private final String version;
+        private final long verifiedAtMs;
+
+        private VerifyCacheEntry(String version, long verifiedAtMs) {
+            this.version = version;
+            this.verifiedAtMs = verifiedAtMs;
+        }
+    }
+
     // Cache fields - volatile to ensure visibility across threads in this singleton
     private volatile String cachedNodeExecutable = null;
     private volatile NodeDetectionResult cachedDetectionResult = null;
     private volatile CompletableFuture<NodeDetectionResult> inFlightDetection = null;
+    // Short-lived cache for successful verifyNodePath probes keyed by path.
+    private final Map<String, VerifyCacheEntry> verifyCache = new ConcurrentHashMap<>();
     // Lock for cache operations to ensure thread safety
     private final Object cacheLock = new Object();
     // Executor for in-flight detection. Defaults to ForkJoinPool.commonPool().
@@ -632,6 +648,11 @@ public class NodeDetector {
             LOG.warn("[NodeDetector] Rejected invalid Node.js binary name: " + path);
             return null;
         }
+        String cachedVersion = getCachedVerifiedVersion(path);
+        if (cachedVersion != null) {
+            LOG.debug("[NodeDetector] Using cached verification for " + path + ": " + cachedVersion);
+            return cachedVersion;
+        }
         try {
             ProcessBuilder pb;
             if (isWslPath(path)) {
@@ -655,12 +676,54 @@ public class NodeDetector {
 
             int exitCode = process.exitValue();
             if (exitCode == 0 && version != null) {
-                return version.trim();
+                String trimmed = version.trim();
+                verifyCache.put(path, new VerifyCacheEntry(trimmed, System.currentTimeMillis()));
+                return trimmed;
             }
         } catch (Exception e) {
             LOG.debug("    验证失败 [" + path + "]: " + e.getMessage());
         }
         return null;
+    }
+
+    /**
+     * Returns a recently verified Node.js version for the given path without spawning a process.
+     *
+     * @param path Node.js executable path
+     * @return cached version when the last successful verification is within the 30s TTL, otherwise null
+     */
+    public String getCachedVerifiedVersion(String path) {
+        if (path == null) {
+            return null;
+        }
+        VerifyCacheEntry entry = verifyCache.get(path);
+        if (entry == null) {
+            return null;
+        }
+        long ageMs = System.currentTimeMillis() - entry.verifiedAtMs;
+        if (ageMs >= 0 && ageMs < VERIFY_CACHE_TTL_MS) {
+            return entry.version;
+        }
+        verifyCache.remove(path, entry);
+        return null;
+    }
+
+    /**
+     * Caches an already verified detection result without spawning another probe.
+     */
+    public void cacheVerifiedDetection(NodeDetectionResult result) {
+        cacheDetection(result);
+        if (result != null && result.isFound()
+                && result.getNodePath() != null && result.getNodeVersion() != null) {
+            verifyCache.put(
+                    result.getNodePath(),
+                    new VerifyCacheEntry(result.getNodeVersion(), System.currentTimeMillis()));
+        }
+    }
+
+    @TestOnly
+    void clearCacheForTests() {
+        verifyCache.clear();
     }
 
     /**
@@ -743,6 +806,7 @@ public class NodeDetector {
             this.clearInFlightLocked();
             this.cachedNodeExecutable = null;
             this.cachedDetectionResult = null;
+            this.verifyCache.clear();
         }
     }
 

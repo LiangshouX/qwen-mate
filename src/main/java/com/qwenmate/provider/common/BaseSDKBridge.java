@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public abstract class BaseSDKBridge {
 
     protected static final String CHANNEL_SCRIPT = "channel-manager.js";
-    private static final long ENVIRONMENT_CHECK_TIMEOUT_SECONDS = 5L;
+    private static final long ENVIRONMENT_CHECK_TIMEOUT_SECONDS = 20L;
 
     protected final Logger LOG;
     protected final Gson gson = new Gson();
@@ -194,6 +194,13 @@ public abstract class BaseSDKBridge {
      */
     public NodeDetectionResult verifyAndCacheNodePath(String path) {
         return nodeDetector.verifyAndCacheNodePath(path);
+    }
+
+    /**
+     * Reuse an already verified Node.js detection result without spawning another probe.
+     */
+    public void cacheVerifiedDetection(NodeDetectionResult result) {
+        nodeDetector.cacheVerifiedDetection(result);
     }
 
     // ============================================================================
@@ -610,27 +617,32 @@ public abstract class BaseSDKBridge {
         Process process = null;
         try {
             String node = nodeDetector.findNodeExecutable();
-            List<String> versionCmd = NodeDetector.buildNodeScriptCommand(node, "--version");
-            ProcessBuilder pb = new ProcessBuilder(versionCmd);
-            envConfigurator.updateProcessEnvironment(pb, node);
-            process = pb.start();
+            String cachedVersion = nodeDetector.getCachedVerifiedVersion(node);
+            if (cachedVersion != null) {
+                LOG.debug("Node.js version (reused from probe cache): " + cachedVersion);
+            } else {
+                List<String> versionCmd = NodeDetector.buildNodeScriptCommand(node, "--version");
+                ProcessBuilder pb = new ProcessBuilder(versionCmd);
+                envConfigurator.updateProcessEnvironment(pb, node);
+                process = pb.start();
 
-            boolean finished = process.waitFor(
-                    ENVIRONMENT_CHECK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            if (!finished) {
-                LOG.warn("Node.js environment check timed out; terminating probe process");
-                process.destroyForcibly();
-                return false;
-            }
+                boolean finished = process.waitFor(
+                        ENVIRONMENT_CHECK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                if (!finished) {
+                    LOG.warn("Node.js environment check timed out; terminating probe process");
+                    process.destroyForcibly();
+                    return false;
+                }
 
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String version = reader.readLine();
-                LOG.debug("Node.js version: " + version);
-            }
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                    String version = reader.readLine();
+                    LOG.debug("Node.js version: " + version);
+                }
 
-            if (process.exitValue() != 0) {
-                return false;
+                if (process.exitValue() != 0) {
+                    return false;
+                }
             }
 
             // Check bridge directory

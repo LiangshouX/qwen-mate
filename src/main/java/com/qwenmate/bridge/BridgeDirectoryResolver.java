@@ -1,16 +1,22 @@
 package com.qwenmate.bridge;
 
+import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
+import com.qwenmate.util.PlatformUtils;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -30,6 +36,8 @@ public class BridgeDirectoryResolver {
     private static final Logger LOG = Logger.getInstance(BridgeDirectoryResolver.class);
     private static final String SDK_DIR_NAME = BridgePathLocator.SDK_DIR_NAME;
     private static final String BRIDGE_VERSION_FILE = ".bridge-version";
+    private static final long[] EXTRACTION_RETRY_DELAYS_MS = {200L, 500L, 1000L};
+    private static final int FALLBACK_HASH_PREFIX_LENGTH = 16;
 
     private volatile File cachedSdkDir = null;
     /**
@@ -51,7 +59,8 @@ public class BridgeDirectoryResolver {
 
     private final AtomicReference<ExtractionState> extractionState = new AtomicReference<>(ExtractionState.NOT_STARTED);
     private final AtomicReference<CompletableFuture<File>> extractionFutureRef = new AtomicReference<>();
-    private volatile CompletableFuture<Boolean> extractionReadyFuture = new CompletableFuture<>();
+    private final AtomicReference<CompletableFuture<Boolean>> extractionReadyFutureRef =
+            new AtomicReference<>(new CompletableFuture<>());
 
     /**
      * Find the claude-bridge directory.
@@ -195,9 +204,9 @@ public class BridgeDirectoryResolver {
         try {
             LOG.info("[BridgeResolver] === Starting embedded bridge extraction check ===");
             LOG.info("[BridgeResolver] Current thread: " + Thread.currentThread().getName());
-            LOG.info("[BridgeResolver] Is EDT: " + ApplicationManager.getApplication().isDispatchThread());
+            LOG.info("[BridgeResolver] Is EDT: " + isDispatchThread());
 
-            BridgeArchiveLocator.PluginLocation pluginLocation = BridgeArchiveLocator.resolvePluginLocation();
+            BridgeArchiveLocator.PluginLocation pluginLocation = resolvePluginLocation();
             if (pluginLocation == null) {
                 return null;
             }
@@ -206,45 +215,38 @@ public class BridgeDirectoryResolver {
             LOG.info("[BridgeResolver] Plugin directory: " + pluginDir.getAbsolutePath());
             LOG.info("[BridgeResolver] Plugin directory exists: " + pluginDir.exists());
 
-            File archiveFile = BridgeArchiveLocator.locateArchive(pluginDir);
+            File archiveFile = locateArchive(pluginDir);
             if (archiveFile == null) {
                 return null;
             }
 
-            File extractedDir = new File(pluginDir, SDK_DIR_NAME);
-            LOG.info("[BridgeResolver] Extracted dir path: " + extractedDir.getAbsolutePath());
-            LOG.info("[BridgeResolver] Extracted dir exists: " + extractedDir.exists());
+            File primaryDir = new File(pluginDir, SDK_DIR_NAME);
+            LOG.info("[BridgeResolver] Extracted dir path: " + primaryDir.getAbsolutePath());
+            LOG.info("[BridgeResolver] Extracted dir exists: " + primaryDir.exists());
 
-            String signature = BridgeArchiveLocator.computeSignature(pluginLocation, archiveFile);
+            String signature = computeSignature(pluginLocation, archiveFile);
             LOG.info("[BridgeResolver] Expected signature: " + signature);
-            File versionFile = new File(extractedDir, BRIDGE_VERSION_FILE);
+            File fallbackDir = resolveRuntimeFallbackDir(signature);
+            LOG.info("[BridgeResolver] Runtime fallback dir path: " + fallbackDir.getAbsolutePath());
+
+            File versionFile = new File(primaryDir, BRIDGE_VERSION_FILE);
             LOG.info("[BridgeResolver] Version file path: " + versionFile.getAbsolutePath());
             LOG.info("[BridgeResolver] Version file exists: " + versionFile.exists());
 
-            boolean isValid = isValidBridgeDir(extractedDir);
+            boolean isValid = isValidBridgeDir(primaryDir);
             boolean signatureMatches = BridgeSignatureVerifier.bridgeSignatureMatches(versionFile, signature);
             LOG.info("[BridgeResolver] isValidBridgeDir: " + isValid);
             LOG.info("[BridgeResolver] signatureMatches: " + signatureMatches);
 
-            if (isValid && signatureMatches) {
-                this.cachedSdkDir = extractedDir;
-                // Ensure waiters are notified even if the directory already exists
-                this.extractionState.compareAndSet(ExtractionState.NOT_STARTED, ExtractionState.COMPLETED);
-                if (!this.extractionReadyFuture.isDone()) {
-                    this.extractionReadyFuture.complete(true);
-                }
-                return extractedDir;
+            File validExisting = findValidExtractedDir(primaryDir, fallbackDir, signature);
+            if (validExisting != null) {
+                return useExistingValidExtraction(validExisting);
             }
 
             synchronized (this.bridgeExtractionLock) {
-                if (isValidBridgeDir(extractedDir) && BridgeSignatureVerifier.bridgeSignatureMatches(versionFile, signature)) {
-                    this.cachedSdkDir = extractedDir;
-                    // Ensure waiters are notified
-                    this.extractionState.compareAndSet(ExtractionState.NOT_STARTED, ExtractionState.COMPLETED);
-                    if (!this.extractionReadyFuture.isDone()) {
-                        this.extractionReadyFuture.complete(true);
-                    }
-                    return extractedDir;
+                validExisting = findValidExtractedDir(primaryDir, fallbackDir, signature);
+                if (validExisting != null) {
+                    return useExistingValidExtraction(validExisting);
                 }
 
                 // Check current extraction state
@@ -256,113 +258,72 @@ public class BridgeDirectoryResolver {
                     return waitForExtraction();
                 }
 
-                if (currentState == ExtractionState.COMPLETED && isValidBridgeDir(extractedDir)) {
-                    // Already extracted and valid
-                    this.cachedSdkDir = extractedDir;
-                    // Ensure waiters are notified
-                    if (!this.extractionReadyFuture.isDone()) {
-                        this.extractionReadyFuture.complete(true);
-                    }
-                    return extractedDir;
-                }
-
                 // Start extraction
                 LOG.info("[BridgeResolver] No extracted ai-bridge found, starting extraction: " + archiveFile.getAbsolutePath());
 
-                // Mark as in progress BEFORE checking EDT thread
-                // Also initialize extractionFutureRef to ensure waitForExtraction() works
+                // Mark as in progress BEFORE checking EDT thread.
                 // COMPLETED is allowed here because we only reach this point when the extracted
                 // directory is no longer valid (e.g. the plugin was updated under a running IDE
                 // and the old extracted dir was removed), so we must re-extract.
-                if (!this.extractionState.compareAndSet(ExtractionState.NOT_STARTED, ExtractionState.IN_PROGRESS) &&
-                    !this.extractionState.compareAndSet(ExtractionState.FAILED, ExtractionState.IN_PROGRESS) &&
-                    !this.extractionState.compareAndSet(ExtractionState.COMPLETED, ExtractionState.IN_PROGRESS)) {
+                ExtractionState previousState;
+                if (this.extractionState.compareAndSet(ExtractionState.NOT_STARTED, ExtractionState.IN_PROGRESS)) {
+                    previousState = ExtractionState.NOT_STARTED;
+                } else if (this.extractionState.compareAndSet(ExtractionState.FAILED, ExtractionState.IN_PROGRESS)) {
+                    previousState = ExtractionState.FAILED;
+                } else if (this.extractionState.compareAndSet(ExtractionState.COMPLETED, ExtractionState.IN_PROGRESS)) {
+                    previousState = ExtractionState.COMPLETED;
+                } else {
                     // Another thread just started extraction, wait for it
                     LOG.debug("[BridgeResolver] Another thread just started extraction, waiting...");
                     return waitForExtraction();
                 }
 
-                // Initialize extractionFutureRef for non-EDT threads to wait on
-                CompletableFuture<File> currentFuture = this.extractionFutureRef.get();
-                if (currentFuture == null || currentFuture.isDone()) {
-                    CompletableFuture<File> newFuture = new CompletableFuture<>();
-                    this.extractionFutureRef.compareAndSet(currentFuture, newFuture);
+                // A failed round leaves the previous readiness future completed with false.
+                // Replace it synchronously before the new round starts so retries never observe
+                // the stale failed future (fixes the permanent false / deadlock on retry).
+                CompletableFuture<Boolean> currentReadyFuture = this.extractionReadyFutureRef.get();
+                CompletableFuture<Boolean> roundReadyFuture;
+                if (previousState == ExtractionState.FAILED || currentReadyFuture.isDone()) {
+                    roundReadyFuture = new CompletableFuture<>();
+                    this.extractionReadyFutureRef.set(roundReadyFuture);
+                } else {
+                    roundReadyFuture = currentReadyFuture;
                 }
+                if (previousState == ExtractionState.FAILED) {
+                    LOG.info("[BridgeResolver] Retrying extraction after failure with a fresh readiness future");
+                }
+                CompletableFuture<File> roundFileFuture = new CompletableFuture<>();
+                this.extractionFutureRef.set(roundFileFuture);
 
                 // Check if running on EDT thread
-                if (ApplicationManager.getApplication().isDispatchThread()) {
+                if (isDispatchThread()) {
                     // Extract on background thread with progress indicator to avoid EDT freeze
                     LOG.debug("[BridgeResolver] EDT thread detected, using background task to avoid UI freeze");
-                    extractOnBackgroundThreadAsync(archiveFile, extractedDir, signature, versionFile);
+                    extractOnBackgroundThreadAsync(
+                            archiveFile,
+                            primaryDir,
+                            fallbackDir,
+                            signature,
+                            roundReadyFuture,
+                            roundFileFuture);
                     // DO NOT wait here - return null and let caller handle async initialization
-                    // The extractionReadyFuture will be completed when extraction finishes
+                    // The readiness future will be completed when extraction finishes
                     LOG.debug("[BridgeResolver] EDT thread not blocking, returning null. Use getExtractionFuture() to wait asynchronously");
                     return null;
-                } else {
-                    // Direct extraction on non-EDT thread
-                    LOG.info("[BridgeResolver] Starting synchronous extraction on non-EDT thread");
-                    try {
-                        // Skip deletion if the directory already passes validation with the
-                        // expected signature. This prevents two IDEA instances from deleting
-                        // each other's extracted files during concurrent startup.
-                        if (isValidBridgeDir(extractedDir) && BridgeSignatureVerifier.bridgeSignatureMatches(versionFile, signature)) {
-                            LOG.info("[BridgeResolver] Existing extraction is valid, skipping delete+extract");
-                            this.extractionState.set(ExtractionState.COMPLETED);
-                            this.cachedSdkDir = extractedDir;
-                            CompletableFuture<File> future = this.extractionFutureRef.get();
-                            if (future != null) {
-                                future.complete(extractedDir);
-                            }
-                            this.extractionReadyFuture.complete(true);
-                            return extractedDir;
-                        }
+                }
 
-                        LOG.info("[BridgeResolver] Step 1: Deleting old directory if exists");
-                        BridgeArchiveExtractor.deleteDirectory(extractedDir);
-
-                        LOG.info("[BridgeResolver] Step 2: Unzipping archive");
-                        BridgeArchiveExtractor.unzipArchive(archiveFile, extractedDir);
-                        LOG.info("[BridgeResolver] Unzip completed, extractedDir exists: " + extractedDir.exists());
-
-                        LOG.info("[BridgeResolver] Step 3: Writing version file");
-                        Files.writeString(versionFile.toPath(), signature, StandardCharsets.UTF_8);
-                        LOG.info("[BridgeResolver] Version file written");
-
-                        // Wait for filesystem to sync and validate with retry
-                        // This fixes race condition where unzip returns before files are fully synced
-                        LOG.info("[BridgeResolver] Step 4: Validating extracted directory");
-                        File validatedDir = waitForValidBridgeDir(extractedDir, 3, 100);
-                        if (validatedDir != null) {
-                            LOG.info("[BridgeResolver] Validation succeeded!");
-                            this.extractionState.set(ExtractionState.COMPLETED);
-                            this.cachedSdkDir = validatedDir;
-                            CompletableFuture<File> future = this.extractionFutureRef.get();
-                            if (future != null) {
-                                future.complete(validatedDir);
-                            }
-                            this.extractionReadyFuture.complete(true);
-                            LOG.info("[BridgeResolver] ai-bridge extraction completed: " + validatedDir.getAbsolutePath());
-                            return validatedDir;
-                        } else {
-                            LOG.error("[BridgeResolver] Bridge validation failed after extraction and retries");
-                            this.extractionState.set(ExtractionState.FAILED);
-                            CompletableFuture<File> future = this.extractionFutureRef.get();
-                            if (future != null) {
-                                future.completeExceptionally(new IOException("Bridge validation failed after extraction"));
-                            }
-                            this.extractionReadyFuture.complete(false);
-                            return null;
-                        }
-                    } catch (Exception e) {
-                        this.extractionState.set(ExtractionState.FAILED);
-                        CompletableFuture<File> future = this.extractionFutureRef.get();
-                        if (future != null) {
-                            future.completeExceptionally(e);
-                        }
-                        this.extractionReadyFuture.complete(false);
-                        LOG.error("[BridgeResolver] Extraction failed: " + e.getMessage(), e);
-                        throw e;
-                    }
+                // Direct extraction on non-EDT thread
+                LOG.info("[BridgeResolver] Starting synchronous extraction on non-EDT thread");
+                try {
+                    File validatedDir = resolveAndExtract(
+                            archiveFile, primaryDir, fallbackDir, signature, null);
+                    completeExtractionRound(roundReadyFuture, roundFileFuture, validatedDir, null);
+                    LOG.info("[BridgeResolver] ai-bridge extraction completed: " + validatedDir.getAbsolutePath());
+                    return validatedDir;
+                } catch (Exception e) {
+                    completeExtractionRound(roundReadyFuture, roundFileFuture, null, e);
+                    LOG.error("[BridgeResolver] Extraction failed: " + e.getMessage(), e);
+                    throw e;
                 }
             }
             // Note: All branches within synchronized block have explicit return statements,
@@ -371,6 +332,184 @@ public class BridgeDirectoryResolver {
             LOG.error("[BridgeResolver] Auto-extraction of ai-bridge failed: " + e.getMessage());
         }
         return null;
+    }
+
+    private File useExistingValidExtraction(File validDir) {
+        this.cachedSdkDir = validDir;
+        ExtractionState state = this.extractionState.get();
+        if (state == ExtractionState.NOT_STARTED || state == ExtractionState.FAILED) {
+            this.extractionState.compareAndSet(state, ExtractionState.COMPLETED);
+        }
+        CompletableFuture<Boolean> readyFuture = this.extractionReadyFutureRef.get();
+        if (!readyFuture.isDone()) {
+            readyFuture.complete(true);
+        }
+        return validDir;
+    }
+
+    private File findValidExtractedDir(File primaryDir, File fallbackDir, String signature) {
+        if (isValidBridgeDir(primaryDir) && BridgeSignatureVerifier.bridgeSignatureMatches(
+                new File(primaryDir, BRIDGE_VERSION_FILE), signature)) {
+            return primaryDir;
+        }
+        if (isValidBridgeDir(fallbackDir) && BridgeSignatureVerifier.bridgeSignatureMatches(
+                new File(fallbackDir, BRIDGE_VERSION_FILE), signature)) {
+            return fallbackDir;
+        }
+        return null;
+    }
+
+    private File resolveAndExtract(
+            File archiveFile,
+            File primaryDir,
+            File fallbackDir,
+            String signature,
+            ProgressIndicator indicator
+    ) throws IOException {
+        File primaryParent = primaryDir.getParentFile();
+        if (isPluginDirectoryWritable(primaryParent)) {
+            try {
+                File extracted = extractToTargetWithRetries(archiveFile, primaryDir, signature, indicator);
+                LOG.info("[BridgeResolver] ai-bridge extracted to plugin directory: " + extracted.getAbsolutePath());
+                return extracted;
+            } catch (FileSystemException e) {
+                LOG.warn("[BridgeResolver] Primary bridge directory unavailable after retries ("
+                        + describeFileSystemFailure(e) + "); falling back to runtime directory: "
+                        + fallbackDir.getAbsolutePath(), e);
+            }
+        } else {
+            LOG.warn("[BridgeResolver] Plugin directory is not writable: "
+                    + (primaryParent != null ? primaryParent.getAbsolutePath() : "null")
+                    + "; falling back to runtime directory: " + fallbackDir.getAbsolutePath());
+        }
+
+        File extracted = extractToTargetWithRetries(archiveFile, fallbackDir, signature, indicator);
+        LOG.info("[BridgeResolver] ai-bridge extracted to runtime fallback directory: " + extracted.getAbsolutePath());
+        return extracted;
+    }
+
+    private File extractToTargetWithRetries(
+            File archiveFile,
+            File targetDir,
+            String signature,
+            ProgressIndicator indicator
+    ) throws IOException {
+        FileSystemException lastFailure = null;
+        for (int attempt = 0; attempt <= EXTRACTION_RETRY_DELAYS_MS.length; attempt++) {
+            try {
+                return extractToTargetOnce(archiveFile, targetDir, signature, indicator);
+            } catch (FileSystemException e) {
+                lastFailure = e;
+                if (attempt >= EXTRACTION_RETRY_DELAYS_MS.length) {
+                    break;
+                }
+                long delayMs = EXTRACTION_RETRY_DELAYS_MS[attempt];
+                LOG.warn("[BridgeResolver] Extraction target locked or denied ("
+                        + describeFileSystemFailure(e) + ") at " + targetDir.getAbsolutePath()
+                        + ", retrying in " + delayMs + "ms (retry " + (attempt + 1) + "/"
+                        + EXTRACTION_RETRY_DELAYS_MS.length + ")");
+                try {
+                    sleepBeforeRetry(delayMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while waiting to retry bridge extraction", ie);
+                }
+            }
+        }
+        throw lastFailure != null ? lastFailure : new IOException("Bridge extraction failed");
+    }
+
+    private File extractToTargetOnce(
+            File archiveFile,
+            File targetDir,
+            String signature,
+            ProgressIndicator indicator
+    ) throws IOException {
+        File versionFile = new File(targetDir, BRIDGE_VERSION_FILE);
+
+        // Skip deletion if the directory already passes validation with the
+        // expected signature. This prevents two IDEA instances from deleting
+        // each other's extracted files during concurrent startup.
+        if (isValidBridgeDir(targetDir) && BridgeSignatureVerifier.bridgeSignatureMatches(versionFile, signature)) {
+            LOG.info("[BridgeResolver] Existing extraction is valid, skipping delete+extract: " + targetDir.getAbsolutePath());
+            if (indicator != null) {
+                indicator.setFraction(1.0);
+                indicator.setText("Using existing extraction");
+            }
+            return targetDir;
+        }
+
+        if (indicator != null) {
+            indicator.setFraction(0.1);
+            indicator.setText("Cleaning old files...");
+        }
+        LOG.info("[BridgeResolver] Step 1: Deleting old directory if exists: " + targetDir.getAbsolutePath());
+        deleteDirectory(targetDir);
+
+        if (indicator != null) {
+            indicator.setFraction(0.2);
+            indicator.setText("Extracting archive...");
+        }
+        LOG.info("[BridgeResolver] Step 2: Unzipping archive into " + targetDir.getAbsolutePath());
+        extractArchive(archiveFile, targetDir, indicator);
+        LOG.info("[BridgeResolver] Unzip completed, extractedDir exists: " + targetDir.exists());
+
+        if (indicator != null) {
+            indicator.setFraction(0.9);
+            indicator.setText("Finalizing...");
+        }
+        Files.createDirectories(targetDir.toPath());
+        LOG.info("[BridgeResolver] Step 3: Writing version file");
+        Files.writeString(versionFile.toPath(), signature, StandardCharsets.UTF_8);
+        LOG.info("[BridgeResolver] Version file written");
+
+        // Wait for filesystem to sync and validate with retry
+        // This fixes race condition where unzip returns before files are fully synced
+        if (indicator != null) {
+            indicator.setText("Validating extraction...");
+        }
+        LOG.info("[BridgeResolver] Step 4: Validating extracted directory");
+        File validatedDir = waitForValidBridgeDir(targetDir, 3, 100);
+        if (validatedDir == null) {
+            throw new IOException("Bridge validation failed after extraction: " + targetDir.getAbsolutePath());
+        }
+        if (indicator != null) {
+            indicator.setFraction(1.0);
+        }
+        return validatedDir;
+    }
+
+    private static String describeFileSystemFailure(FileSystemException e) {
+        String prefix = e instanceof AccessDeniedException ? "access denied: " : "";
+        return prefix + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+    }
+
+    private void completeExtractionRound(
+            CompletableFuture<Boolean> roundReadyFuture,
+            CompletableFuture<File> roundFileFuture,
+            File extractedDir,
+            Throwable error
+    ) {
+        boolean currentRound = this.extractionReadyFutureRef.get() == roundReadyFuture;
+        if (currentRound) {
+            if (extractedDir != null) {
+                this.cachedSdkDir = extractedDir;
+                this.extractionState.set(ExtractionState.COMPLETED);
+            } else {
+                this.extractionState.set(ExtractionState.FAILED);
+            }
+        } else {
+            LOG.debug("[BridgeResolver] Ignoring completion of a superseded extraction round");
+        }
+
+        if (extractedDir != null) {
+            roundFileFuture.complete(extractedDir);
+            roundReadyFuture.complete(true);
+        } else {
+            Throwable failure = error != null ? error : new IOException("Bridge extraction failed");
+            roundFileFuture.completeExceptionally(failure);
+            roundReadyFuture.complete(false);
+        }
     }
 
     /**
@@ -428,7 +567,9 @@ public class BridgeDirectoryResolver {
             return result;
         } catch (Exception e) {
             LOG.error("[BridgeResolver] Failed to wait for extraction: " + e.getMessage(), e);
-            this.extractionState.set(ExtractionState.FAILED);
+            if (this.extractionState.get() == ExtractionState.IN_PROGRESS) {
+                this.extractionState.set(ExtractionState.FAILED);
+            }
             return null;
         }
     }
@@ -437,12 +578,15 @@ public class BridgeDirectoryResolver {
      * Extract ai-bridge on background thread with progress indicator (async).
      * This method uses Task.Backgroundable to avoid EDT freeze.
      * Returns immediately, extraction runs in background.
-     * NOTE: extractionFutureRef should already be initialized by the caller.
      */
-    private void extractOnBackgroundThreadAsync(File archiveFile, File extractedDir, String signature, File versionFile) {
-        // extractionFutureRef should already be initialized by caller
-        // Do NOT recreate it here to avoid race conditions
-
+    private void extractOnBackgroundThreadAsync(
+            File archiveFile,
+            File primaryDir,
+            File fallbackDir,
+            String signature,
+            CompletableFuture<Boolean> roundReadyFuture,
+            CompletableFuture<File> roundFileFuture
+    ) {
         try {
             ProgressManager.getInstance().run(new Task.Backgroundable(null, "Extracting AI Bridge", true) {
                 @Override
@@ -451,104 +595,36 @@ public class BridgeDirectoryResolver {
                     indicator.setText("Extracting ai-bridge.zip...");
 
                     try {
-                        // Skip deletion if the directory already passes validation with the
-                        // expected signature. This prevents two IDEA instances from deleting
-                        // each other's extracted files during concurrent startup.
-                        if (isValidBridgeDir(extractedDir) && BridgeSignatureVerifier.bridgeSignatureMatches(versionFile, signature)) {
-                            LOG.info("[BridgeResolver] Background: existing extraction is valid, skipping delete+extract");
-                            indicator.setFraction(1.0);
-                            indicator.setText("Using existing extraction");
-                            BridgeDirectoryResolver.this.extractionState.set(ExtractionState.COMPLETED);
-                            BridgeDirectoryResolver.this.cachedSdkDir = extractedDir;
-                            CompletableFuture<File> future = BridgeDirectoryResolver.this.extractionFutureRef.get();
-                            if (future != null) {
-                                future.complete(extractedDir);
-                            }
-                            BridgeDirectoryResolver.this.extractionReadyFuture.complete(true);
-                            return;
-                        }
-
-                        // Delete old directory
-                        indicator.setFraction(0.1);
-                        indicator.setText("Cleaning old files...");
-                        BridgeArchiveExtractor.deleteDirectory(extractedDir);
-
-                        // Extract archive
-                        indicator.setFraction(0.2);
-                        indicator.setText("Extracting archive...");
-                        BridgeArchiveExtractor.unzipArchiveWithProgress(archiveFile, extractedDir, indicator);
-
-                        // Write version file
-                        indicator.setFraction(0.9);
-                        indicator.setText("Finalizing...");
-                        Files.writeString(versionFile.toPath(), signature, StandardCharsets.UTF_8);
-
-                        // Validate with retry to handle filesystem sync delay
-                        indicator.setText("Validating extraction...");
-                        File validatedDir = waitForValidBridgeDir(extractedDir, 3, 100);
-
-                        indicator.setFraction(1.0);
-
-                        if (validatedDir != null) {
-                            LOG.info("[BridgeResolver] Background extraction completed successfully");
-                            // Mark as completed and cache the directory
-                            BridgeDirectoryResolver.this.extractionState.set(ExtractionState.COMPLETED);
-                            BridgeDirectoryResolver.this.cachedSdkDir = validatedDir;
-                            CompletableFuture<File> future = BridgeDirectoryResolver.this.extractionFutureRef.get();
-                            if (future != null) {
-                                future.complete(validatedDir);
-                            }
-                            BridgeDirectoryResolver.this.extractionReadyFuture.complete(true);
-                        } else {
-                            LOG.error("[BridgeResolver] Background extraction completed but validation failed");
-                            BridgeDirectoryResolver.this.extractionState.set(ExtractionState.FAILED);
-                            CompletableFuture<File> future = BridgeDirectoryResolver.this.extractionFutureRef.get();
-                            if (future != null) {
-                                future.completeExceptionally(new IOException("Bridge validation failed after extraction"));
-                            }
-                            BridgeDirectoryResolver.this.extractionReadyFuture.complete(false);
-                        }
-                    } catch (IOException e) {
+                        File validatedDir = resolveAndExtract(
+                                archiveFile, primaryDir, fallbackDir, signature, indicator);
+                        completeExtractionRound(roundReadyFuture, roundFileFuture, validatedDir, null);
+                        LOG.info("[BridgeResolver] Background extraction completed successfully: "
+                                + validatedDir.getAbsolutePath());
+                    } catch (Exception e) {
                         LOG.error("[BridgeResolver] Background extraction failed: " + e.getMessage(), e);
-                        BridgeDirectoryResolver.this.extractionState.set(ExtractionState.FAILED);
-                        CompletableFuture<File> future = BridgeDirectoryResolver.this.extractionFutureRef.get();
-                        if (future != null) {
-                            future.completeExceptionally(e);
-                        }
-                        BridgeDirectoryResolver.this.extractionReadyFuture.complete(false);
+                        completeExtractionRound(roundReadyFuture, roundFileFuture, null, e);
                     }
                 }
 
                 @Override
                 public void onCancel() {
                     LOG.warn("[BridgeResolver] Extraction cancelled by user");
-                    BridgeDirectoryResolver.this.extractionState.set(ExtractionState.FAILED);
-                    CompletableFuture<File> future = BridgeDirectoryResolver.this.extractionFutureRef.get();
-                    if (future != null) {
-                        future.completeExceptionally(new InterruptedException("Extraction cancelled"));
-                    }
-                    BridgeDirectoryResolver.this.extractionReadyFuture.complete(false);
+                    completeExtractionRound(
+                            roundReadyFuture,
+                            roundFileFuture,
+                            null,
+                            new InterruptedException("Extraction cancelled"));
                 }
 
                 @Override
                 public void onThrowable(@NotNull Throwable error) {
                     LOG.error("[BridgeResolver] Extraction task threw error: " + error.getMessage(), error);
-                    BridgeDirectoryResolver.this.extractionState.set(ExtractionState.FAILED);
-                    CompletableFuture<File> future = BridgeDirectoryResolver.this.extractionFutureRef.get();
-                    if (future != null) {
-                        future.completeExceptionally(error);
-                    }
-                    BridgeDirectoryResolver.this.extractionReadyFuture.complete(false);
+                    completeExtractionRound(roundReadyFuture, roundFileFuture, null, error);
                 }
             });
         } catch (Exception e) {
             LOG.error("[BridgeResolver] Failed to start background extraction task: " + e.getMessage(), e);
-            this.extractionState.set(ExtractionState.FAILED);
-            CompletableFuture<File> future = this.extractionFutureRef.get();
-            if (future != null) {
-                future.completeExceptionally(e);
-            }
-            this.extractionReadyFuture.complete(false);
+            completeExtractionRound(roundReadyFuture, roundFileFuture, null, e);
         }
     }
 
@@ -584,7 +660,7 @@ public class BridgeDirectoryResolver {
         this.manuallySdkDir = null;
         this.extractionState.set(ExtractionState.NOT_STARTED);
         this.extractionFutureRef.set(null);
-        this.extractionReadyFuture = new CompletableFuture<>();
+        this.extractionReadyFutureRef.set(new CompletableFuture<>());
     }
 
     /**
@@ -614,14 +690,7 @@ public class BridgeDirectoryResolver {
         if (isExtractionComplete()) {
             return CompletableFuture.completedFuture(true);
         }
-
-        // If extraction hasn't started yet, trigger it on a background thread
-        if (extractionState.get() == ExtractionState.NOT_STARTED) {
-            // The next call to findSdkDir will trigger extraction
-            // For now, return the ready future which will be completed when extraction finishes
-        }
-
-        return extractionReadyFuture;
+        return extractionReadyFutureRef.get();
     }
 
     /**
@@ -629,5 +698,99 @@ public class BridgeDirectoryResolver {
      */
     public boolean isExtractionInProgress() {
         return this.extractionState.get() == ExtractionState.IN_PROGRESS;
+    }
+
+    // ============================================================================
+    // Package-private seams used by production helpers and unit tests
+    // ============================================================================
+
+    BridgeArchiveLocator.PluginLocation resolvePluginLocation() {
+        return BridgeArchiveLocator.resolvePluginLocation();
+    }
+
+    File locateArchive(File pluginDir) {
+        return BridgeArchiveLocator.locateArchive(pluginDir);
+    }
+
+    String computeSignature(BridgeArchiveLocator.PluginLocation pluginLocation, File archiveFile) {
+        return BridgeArchiveLocator.computeSignature(pluginLocation, archiveFile);
+    }
+
+    boolean isDispatchThread() {
+        Application application = ApplicationManager.getApplication();
+        return application != null && application.isDispatchThread();
+    }
+
+    boolean isPluginDirectoryWritable(File pluginDir) {
+        if (pluginDir == null || !pluginDir.exists() || !pluginDir.isDirectory()) {
+            return false;
+        }
+        Path probe = null;
+        try {
+            if (!Files.isWritable(pluginDir.toPath())) {
+                return false;
+            }
+            probe = Files.createTempFile(pluginDir.toPath(), ".qwenmate-write-probe-", ".tmp");
+            return true;
+        } catch (IOException | SecurityException e) {
+            LOG.debug("[BridgeResolver] Directory write probe failed for " + pluginDir.getAbsolutePath()
+                    + ": " + e.getMessage());
+            return false;
+        } finally {
+            if (probe != null) {
+                try {
+                    Files.deleteIfExists(probe);
+                } catch (IOException ignored) {
+                    // Best-effort probe cleanup.
+                }
+            }
+        }
+    }
+
+    Path runtimeFallbackBaseDir() {
+        return Paths.get(PlatformUtils.getHomeDirectory(), ".qwenmate", "runtime", "ai-bridge");
+    }
+
+    private File resolveRuntimeFallbackDir(String signature) {
+        return runtimeFallbackBaseDir().resolve(expectedHashPrefix(signature)).toFile();
+    }
+
+    static String expectedHashPrefix(String signature) {
+        if (signature == null || signature.isEmpty()) {
+            return "unknown";
+        }
+        int separator = signature.lastIndexOf(':');
+        String hash = separator >= 0 && separator + 1 < signature.length()
+                ? signature.substring(separator + 1)
+                : signature;
+        StringBuilder sanitized = new StringBuilder();
+        for (int i = 0; i < hash.length(); i++) {
+            char c = hash.charAt(i);
+            if (Character.isLetterOrDigit(c) || c == '.' || c == '-' || c == '_') {
+                sanitized.append(c);
+            }
+        }
+        if (sanitized.length() == 0) {
+            return "unknown";
+        }
+        return sanitized.length() <= FALLBACK_HASH_PREFIX_LENGTH
+                ? sanitized.toString()
+                : sanitized.substring(0, FALLBACK_HASH_PREFIX_LENGTH);
+    }
+
+    void deleteDirectory(File dir) {
+        BridgeArchiveExtractor.deleteDirectory(dir);
+    }
+
+    void extractArchive(File archiveFile, File targetDir, ProgressIndicator indicator) throws IOException {
+        if (indicator != null) {
+            BridgeArchiveExtractor.unzipArchiveWithProgress(archiveFile, targetDir, indicator);
+        } else {
+            BridgeArchiveExtractor.unzipArchive(archiveFile, targetDir);
+        }
+    }
+
+    void sleepBeforeRetry(long delayMs) throws InterruptedException {
+        Thread.sleep(delayMs);
     }
 }

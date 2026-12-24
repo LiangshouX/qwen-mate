@@ -10,6 +10,8 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowManager;
 import com.intellij.ui.content.Content;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -20,12 +22,35 @@ import org.jetbrains.annotations.NotNull;
  */
 public class RestartWebviewAction extends AnAction {
 
+    private final Predicate<Project> retryInitializationHook;
+    private final Function<Project, ToolWindow> toolWindowProvider;
+
     public RestartWebviewAction() {
+        this(QwenMateToolWindow::retryInitialization, RestartWebviewAction::lookupToolWindow);
+    }
+
+    RestartWebviewAction(Predicate<Project> retryInitializationHook) {
+        this(retryInitializationHook, RestartWebviewAction::lookupToolWindow);
+    }
+
+    RestartWebviewAction(
+            Predicate<Project> retryInitializationHook,
+            Function<Project, ToolWindow> toolWindowProvider
+    ) {
         super(
                 QwenMateBundle.message("action.restartWebview.text"),
                 QwenMateBundle.message("action.restartWebview.description"),
                 null
         );
+        this.retryInitializationHook = retryInitializationHook;
+        this.toolWindowProvider = toolWindowProvider;
+    }
+
+    private static ToolWindow lookupToolWindow(Project project) {
+        ToolWindowManager toolWindowManager = ToolWindowManager.getInstance(project);
+        return toolWindowManager != null
+                ? toolWindowManager.getToolWindow(QwenMateToolWindow.TOOL_WINDOW_ID)
+                : null;
     }
 
     @Override
@@ -35,19 +60,28 @@ public class RestartWebviewAction extends AnAction {
 
     @Override
     public void update(@NotNull AnActionEvent e) {
-        e.getPresentation().setEnabled(e.getProject() != null);
+        Project project = e.getProject();
+        boolean enabled = false;
+        if (project != null && !project.isDisposed()) {
+            ToolWindow toolWindow = toolWindowProvider.apply(project);
+            enabled = toolWindow != null;
+        }
+        e.getPresentation().setEnabled(enabled);
     }
 
     @Override
     public void actionPerformed(@NotNull AnActionEvent e) {
         Project project = e.getProject();
-        if (project == null) {
+        if (project == null || project.isDisposed()) {
             return;
         }
-        ToolWindow toolWindow = ToolWindowManager.getInstance(project)
-                .getToolWindow(QwenMateToolWindow.TOOL_WINDOW_ID);
+        restartForProject(project);
+    }
+
+    boolean restartForProject(@NotNull Project project) {
+        ToolWindow toolWindow = toolWindowProvider.apply(project);
         if (toolWindow == null) {
-            return;
+            return false;
         }
         Content selectedContent = toolWindow.getContentManager().getSelectedContent();
         QwenMateChatWindow window = QwenMateToolWindow.getChatWindowForContent(selectedContent);
@@ -55,8 +89,9 @@ public class RestartWebviewAction extends AnAction {
             window = QwenMateToolWindow.getChatWindow(project);
         }
         if (window == null || window.isDisposed()) {
-            return;
+            return retryInitializationHook.test(project);
         }
         window.restartWebview();
+        return true;
     }
 }

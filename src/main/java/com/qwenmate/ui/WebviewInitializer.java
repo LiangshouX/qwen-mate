@@ -33,8 +33,13 @@ import org.cef.browser.CefFrame;
 import org.cef.handler.CefLoadHandlerAdapter;
 import org.jetbrains.annotations.NotNull;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.JComponent;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import java.awt.BorderLayout;
+import java.awt.Toolkit;
 import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.Transferable;
@@ -242,9 +247,9 @@ public class WebviewInitializer {
                     String detectedPath = detected.getNodePath();
                     props.setValue(NODE_PATH_PROPERTY_KEY, detectedPath);
                     qwenSDKBridge.setNodeExecutable(detectedPath);
-                    // Cache the verified version for dependency and session handlers. This extra
-                    // probe remains off the EDT and preserves the previous cache contract.
-                    qwenSDKBridge.verifyAndCacheNodePath(detectedPath);
+                    // Reuse the detection result already verified by detectNodeWithDetails()
+                    // so dependency and session handlers get cached metadata without a second probe.
+                    qwenSDKBridge.cacheVerifiedDetection(detected);
                     nodeResult = detected;
                     LOG.info("Auto-detected Node.js: " + detectedPath
                             + " (" + detected.getNodeVersion() + ")");
@@ -1123,11 +1128,14 @@ public class WebviewInitializer {
         String message = QwenMateBundle.message(
             "error.nodeNotFound.message", nodePath);
 
+        String title = QwenMateBundle.message("error.nodeNotFound.title");
         JPanel errorPanel = ErrorPanelBuilder.build(
-            QwenMateBundle.message("error.nodeNotFound.title"),
+            title,
             message,
             nodePath,
-            this::handleNodePathSave
+            this::handleNodePathSave,
+            () -> restartWebview("manual_retry"),
+            buildNodeErrorDiagnostics(title, nodePath, message)
         );
         replaceMainContent(errorPanel);
     }
@@ -1139,13 +1147,25 @@ public class WebviewInitializer {
         String message = QwenMateBundle.message(
             "error.nodeVersionTooOld.message", currentVersion, String.valueOf(minVersion), nodePath);
 
+        String title = QwenMateBundle.message("error.nodeVersionTooOld.title");
         JPanel errorPanel = ErrorPanelBuilder.build(
-            QwenMateBundle.message("error.nodeVersionTooOld.title"),
+            title,
             message,
             nodePath,
-            this::handleNodePathSave
+            this::handleNodePathSave,
+            () -> restartWebview("manual_retry"),
+            buildNodeErrorDiagnostics(title, nodePath, message)
         );
         replaceMainContent(errorPanel);
+    }
+
+    private static String buildNodeErrorDiagnostics(String title, String nodePath, String message) {
+        return "QwenMate startup diagnostics\n"
+                + "Title: " + title + "\n"
+                + "Node path: " + nodePath + "\n"
+                + "OS: " + System.getProperty("os.name", "unknown") + "\n"
+                + "Java: " + System.getProperty("java.version", "unknown") + "\n"
+                + "Details:\n" + message;
     }
 
     private static String knownNodePath(QwenSDKBridge qwenSDKBridge) {
@@ -1158,11 +1178,14 @@ public class WebviewInitializer {
             (errMsg != null ? errMsg + "\n\n" : "") +
             "Please save a valid Node.js path below.";
 
+        String title = "Node.js Path Unavailable";
         JPanel errorPanel = ErrorPanelBuilder.build(
-            "Node.js Path Unavailable",
+            title,
             message,
             path,
-            this::handleNodePathSave
+            this::handleNodePathSave,
+            () -> restartWebview("manual_retry"),
+            buildNodeErrorDiagnostics(title, path, message)
         );
         replaceMainContent(errorPanel);
     }
@@ -1413,7 +1436,7 @@ public class WebviewInitializer {
                     if (detected != null && detected.isFound() && detected.getNodePath() != null) {
                         String detectedPath = detected.getNodePath();
                         props.setValue(NODE_PATH_PROPERTY_KEY, detectedPath);
-                        qwenSDKBridge.verifyAndCacheNodePath(detectedPath);
+                        qwenSDKBridge.cacheVerifiedDetection(detected);
                         qwenSDKBridge.setNodeExecutable(detectedPath);
                         LOG.info("Auto-detected and saved Node.js path: " + detectedPath);
                     }
