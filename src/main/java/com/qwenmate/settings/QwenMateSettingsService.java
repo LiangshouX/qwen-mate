@@ -48,7 +48,10 @@ public class QwenMateSettingsService {
     // so they reuse these UI_FONT_*-named constants. They are NOT UI-only despite the name.
     private static final String UI_FONT_MODE_KEY = "mode";
     private static final String UI_FONT_CUSTOM_PATH_KEY = "customFontPath";
+    private static final String AUTO_COLLAPSE_PROCESS_ENABLED_KEY = "autoCollapseProcessEnabled";
+    public static final String UI_FONT_MODE_MODERN_PRESET = "modernPreset";
     private static final Set<String> VALID_UI_FONT_MODES = Set.of(
+            UI_FONT_MODE_MODERN_PRESET,
             FontConfigService.UI_FONT_MODE_FOLLOW_EDITOR,
             FontConfigService.UI_FONT_MODE_CUSTOM_FILE
     );
@@ -538,6 +541,39 @@ public class QwenMateSettingsService {
                 + ", customFontPath=" + customFontPath);
     }
 
+    // ==================== Auto Collapse Process Config Management ====================
+
+    /**
+     * Get whether completed process blocks (thinking / tool calls) auto-collapse by default.
+     * Defaults to {@code true} when the top-level key is absent or unreadable.
+     *
+     * @return whether auto-collapse is enabled
+     */
+    public boolean getAutoCollapseProcessEnabled() throws IOException {
+        JsonObject config = readConfig();
+        if (!config.has(AUTO_COLLAPSE_PROCESS_ENABLED_KEY)
+                || config.get(AUTO_COLLAPSE_PROCESS_ENABLED_KEY).isJsonNull()) {
+            return true;
+        }
+        try {
+            return config.get(AUTO_COLLAPSE_PROCESS_ENABLED_KEY).getAsBoolean();
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /**
+     * Persist the top-level auto-collapse toggle in {@code ~/.qwenmate/config.json}.
+     *
+     * @param enabled whether completed process blocks auto-collapse
+     */
+    public void setAutoCollapseProcessEnabled(boolean enabled) throws IOException {
+        JsonObject config = readConfig();
+        config.addProperty(AUTO_COLLAPSE_PROCESS_ENABLED_KEY, enabled);
+        writeConfig(config);
+        LOG.info("[QwenMateSettings] Set auto collapse process enabled: " + enabled);
+    }
+
     // ==================== Permission Dialog Timeout Config Management ====================
 
     public static final int DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS =
@@ -594,13 +630,13 @@ public class QwenMateSettingsService {
 
     private JsonObject createDefaultUiFontConfig() {
         JsonObject uiFont = new JsonObject();
-        uiFont.addProperty(UI_FONT_MODE_KEY, FontConfigService.UI_FONT_MODE_FOLLOW_EDITOR);
+        uiFont.addProperty(UI_FONT_MODE_KEY, UI_FONT_MODE_MODERN_PRESET);
         return uiFont;
     }
 
     private JsonObject createDefaultCodeFontConfig() {
         JsonObject codeFont = new JsonObject();
-        codeFont.addProperty(UI_FONT_MODE_KEY, FontConfigService.UI_FONT_MODE_FOLLOW_EDITOR);
+        codeFont.addProperty(UI_FONT_MODE_KEY, UI_FONT_MODE_MODERN_PRESET);
         return codeFont;
     }
 
@@ -610,7 +646,7 @@ public class QwenMateSettingsService {
         }
         String requestedMode = rawConfig.has(UI_FONT_MODE_KEY) && !rawConfig.get(UI_FONT_MODE_KEY).isJsonNull()
                 ? rawConfig.get(UI_FONT_MODE_KEY).getAsString()
-                : FontConfigService.UI_FONT_MODE_FOLLOW_EDITOR;
+                : UI_FONT_MODE_MODERN_PRESET;
         String customFontPath = rawConfig.has(UI_FONT_CUSTOM_PATH_KEY) && !rawConfig.get(UI_FONT_CUSTOM_PATH_KEY).isJsonNull()
                 ? rawConfig.get(UI_FONT_CUSTOM_PATH_KEY).getAsString()
                 : null;
@@ -639,7 +675,7 @@ public class QwenMateSettingsService {
         }
         String requestedMode = rawConfig.has(UI_FONT_MODE_KEY) && !rawConfig.get(UI_FONT_MODE_KEY).isJsonNull()
                 ? rawConfig.get(UI_FONT_MODE_KEY).getAsString()
-                : FontConfigService.UI_FONT_MODE_FOLLOW_EDITOR;
+                : UI_FONT_MODE_MODERN_PRESET;
         String customFontPath = rawConfig.has(UI_FONT_CUSTOM_PATH_KEY) && !rawConfig.get(UI_FONT_CUSTOM_PATH_KEY).isJsonNull()
                 ? rawConfig.get(UI_FONT_CUSTOM_PATH_KEY).getAsString()
                 : null;

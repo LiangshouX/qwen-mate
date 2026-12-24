@@ -19,6 +19,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -234,8 +235,9 @@ public final class QwenTranscriptParser {
                 : conversationRecords;
 
         List<JsonObject> messages = new ArrayList<>();
+        Map<String, Deque<String>> pendingToolCallIdsByName = new HashMap<>();
         for (JsonObject record : ordered) {
-            messages.addAll(convertRecord(record));
+            messages.addAll(convertRecord(record, pendingToolCallIdsByName));
         }
 
         long firstTimestamp = 0L;
@@ -361,6 +363,13 @@ public final class QwenTranscriptParser {
      * rely on it here.
      */
     static List<JsonObject> convertRecord(JsonObject record) {
+        return convertRecord(record, new HashMap<>());
+    }
+
+    private static List<JsonObject> convertRecord(
+            JsonObject record,
+            Map<String, Deque<String>> pendingToolCallIdsByName
+    ) {
         List<JsonObject> out = new ArrayList<>();
         if (record == null) {
             return out;
@@ -368,7 +377,7 @@ public final class QwenTranscriptParser {
         String type = getString(record, "type");
         JsonObject message = getObject(record, "message");
         if ("assistant".equals(type)) {
-            JsonObject raw = buildAssistantRaw(record, message);
+            JsonObject raw = buildAssistantRaw(record, message, pendingToolCallIdsByName);
             if (raw != null) {
                 out.add(raw);
             }
@@ -383,8 +392,9 @@ public final class QwenTranscriptParser {
         JsonObject toolCallResult = getObject(record, "toolCallResult");
         boolean isErrorResult = toolCallResult != null && isErrorStatus(getString(toolCallResult, "status"));
 
+        JsonArray blocks = extractBlocks(record, message, pendingToolCallIdsByName);
         List<JsonObject> toolResults = new ArrayList<>();
-        for (JsonElement blockElement : extractBlocks(record, message)) {
+        for (JsonElement blockElement : blocks) {
             JsonObject block = blockElement.getAsJsonObject();
             String blockType = getString(block, "type");
             if ("tool_result".equals(blockType)) {
@@ -407,7 +417,7 @@ public final class QwenTranscriptParser {
             }
         }
 
-        JsonArray visible = visibleBlocks(record, message);
+        JsonArray visible = visibleBlocks(record, blocks);
         if (visible.size() > 0) {
             JsonObject raw = envelope("user", uuid, timestamp);
             String sessionId = getString(record, "sessionId");
@@ -426,8 +436,12 @@ public final class QwenTranscriptParser {
     }
 
     /** Build the assistant raw message (blocks + usage) or null when it carries nothing. */
-    private static JsonObject buildAssistantRaw(JsonObject record, JsonObject message) {
-        JsonArray blocks = extractBlocks(record, message).deepCopy();
+    private static JsonObject buildAssistantRaw(
+            JsonObject record,
+            JsonObject message,
+            Map<String, Deque<String>> pendingToolCallIdsByName
+    ) {
+        JsonArray blocks = extractBlocks(record, message, pendingToolCallIdsByName).deepCopy();
         JsonObject usage = normalizeUsage(record);
         if (blocks.isEmpty() && usage == null) {
             return null;
@@ -512,14 +526,22 @@ public final class QwenTranscriptParser {
      * {@code message.content} payloads (format variants across qwen-code versions).
      */
     static JsonArray extractBlocks(JsonObject record, JsonObject message) {
+        return extractBlocks(record, message, new HashMap<>());
+    }
+
+    private static JsonArray extractBlocks(
+            JsonObject record,
+            JsonObject message,
+            Map<String, Deque<String>> pendingToolCallIdsByName
+    ) {
         JsonArray blocks = new JsonArray();
         if (message != null && message.has("parts") && message.get("parts").isJsonArray()) {
             JsonArray parts = message.getAsJsonArray("parts");
             if (record != null && "user".equals(getString(record, "type"))) {
                 parts = projectUserParts(record, parts);
             }
-            for (JsonElement partElement : parts) {
-                convertPart(partElement, record, blocks);
+            for (int i = 0; i < parts.size(); i++) {
+                convertPart(parts.get(i), i, record, blocks, pendingToolCallIdsByName);
             }
             return blocks;
         }
@@ -611,9 +633,9 @@ public final class QwenTranscriptParser {
      * "@path + typed text" form instead of expansion wrapper text and inlineData
      * images.
      */
-    private static JsonArray visibleBlocks(JsonObject record, JsonObject message) {
+    private static JsonArray visibleBlocks(JsonObject record, JsonArray blocks) {
         JsonArray visible = new JsonArray();
-        for (JsonElement block : extractBlocks(record, message)) {
+        for (JsonElement block : blocks) {
             if (!"tool_result".equals(getString(block.getAsJsonObject(), "type"))) {
                 visible.add(block);
             }
@@ -772,7 +794,13 @@ public final class QwenTranscriptParser {
     }
 
     /** Convert one Gemini-style part into zero or more Claude-template blocks. */
-    private static void convertPart(JsonElement partElement, JsonObject record, JsonArray blocks) {
+    private static void convertPart(
+            JsonElement partElement,
+            int partIndex,
+            JsonObject record,
+            JsonArray blocks,
+            Map<String, Deque<String>> pendingToolCallIdsByName
+    ) {
         if (partElement == null || partElement.isJsonNull()) {
             return;
         }
@@ -791,27 +819,33 @@ public final class QwenTranscriptParser {
             JsonObject functionCall = part.getAsJsonObject("functionCall");
             JsonObject toolUse = new JsonObject();
             toolUse.addProperty("type", "tool_use");
-            String id = getString(functionCall, "id");
-            if (id != null && !id.isBlank()) {
-                toolUse.addProperty("id", id);
-            }
             String name = getString(functionCall, "name");
-            toolUse.addProperty("name", name != null ? name : "");
+            String toolName = name != null ? name : "";
+            String id = getString(functionCall, "id");
+            String callId = id != null && !id.isBlank()
+                    ? id
+                    : "qwen-replay-tool:" + safeUuid(record) + ":" + partIndex;
+            toolUse.addProperty("id", callId);
+            toolUse.addProperty("name", toolName);
             JsonElement args = functionCall.get("args");
             toolUse.add("input", args != null && !args.isJsonNull() ? args.deepCopy() : new JsonObject());
             blocks.add(toolUse);
+            if (pendingToolCallIdsByName != null) {
+                pendingToolCallIdsByName.computeIfAbsent(toolName, key -> new ArrayDeque<>()).addLast(callId);
+            }
             return;
         }
         if (part.has("functionResponse") && part.get("functionResponse").isJsonObject()) {
             JsonObject functionResponse = part.getAsJsonObject("functionResponse");
             JsonObject toolResult = new JsonObject();
             toolResult.addProperty("type", "tool_result");
-            String id = getString(functionResponse, "id");
-            if (id == null || id.isBlank()) {
-                id = getString(functionResponse, "name");
+            String toolName = getString(functionResponse, "name");
+            if (toolName == null) {
+                toolName = "";
             }
-            if (id != null && !id.isBlank()) {
-                toolResult.addProperty("tool_use_id", id);
+            String callId = extractToolResultCallId(record, functionResponse, toolName, pendingToolCallIdsByName);
+            if (callId != null && !callId.isBlank()) {
+                toolResult.addProperty("tool_use_id", callId);
             }
             toolResult.addProperty("content", stringifyResponse(functionResponse.get("response")));
             blocks.add(toolResult);
@@ -841,6 +875,58 @@ public final class QwenTranscriptParser {
                 addTextBlock(blocks, text);
             }
         }
+    }
+
+    /**
+     * Resolve the {@code tool_use_id} of a functionResponse using the upstream
+     * transcript-replay priority: outer {@code record.toolCallResult.callId}, then
+     * {@code functionResponse.id}, then the same-name FIFO pending queue, then the
+     * tool name fallback. Explicit ids are removed from the pending queue so it stays
+     * clean when matching by queue position later.
+     */
+    static String extractToolResultCallId(
+            JsonObject record,
+            JsonObject functionResponse,
+            String toolName,
+            Map<String, Deque<String>> pendingByName
+    ) {
+        JsonObject toolCallResult = getObject(record, "toolCallResult");
+        String recordCallId = getString(toolCallResult, "callId");
+        if (recordCallId != null && !recordCallId.isBlank()) {
+            removePendingCallId(pendingByName, toolName, recordCallId);
+            return recordCallId;
+        }
+        String responseId = getString(functionResponse, "id");
+        if (responseId != null && !responseId.isBlank()) {
+            removePendingCallId(pendingByName, toolName, responseId);
+            return responseId;
+        }
+        if (pendingByName != null) {
+            Deque<String> pending = pendingByName.get(toolName);
+            if (pending != null && !pending.isEmpty()) {
+                return pending.pollFirst();
+            }
+        }
+        return toolName;
+    }
+
+    private static void removePendingCallId(
+            Map<String, Deque<String>> pendingByName,
+            String toolName,
+            String callId
+    ) {
+        if (pendingByName == null) {
+            return;
+        }
+        Deque<String> pending = pendingByName.get(toolName);
+        if (pending != null) {
+            pending.remove(callId);
+        }
+    }
+
+    private static String safeUuid(JsonObject record) {
+        String uuid = getString(record, "uuid");
+        return uuid != null && !uuid.isBlank() ? uuid : "unknown";
     }
 
     private static boolean isThought(JsonObject part) {

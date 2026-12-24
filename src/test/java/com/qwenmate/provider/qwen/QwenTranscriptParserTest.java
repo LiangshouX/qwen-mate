@@ -521,4 +521,61 @@ public class QwenTranscriptParserTest {
 
         assertTrue(kept.get(0).getAsJsonObject().get("text").getAsString().contains("qwen-mate-attachments"));
     }
+
+    @Test
+    public void matchesOuterToolCallResultCallIdWhenFunctionResponseHasNoId() {
+        String assistant = "{\"uuid\":\"a1\",\"parentUuid\":null,\"type\":\"assistant\","
+                + "\"message\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{"
+                + "\"id\":\"call_01\",\"name\":\"run_shell_command\",\"args\":{\"command\":\"echo hi\"}}}]}}";
+        String toolResult = "{\"uuid\":\"r1\",\"parentUuid\":\"a1\",\"type\":\"tool_result\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"functionResponse\":{"
+                + "\"name\":\"run_shell_command\",\"response\":{\"output\":\"hi\"}}}]},"
+                + "\"toolCallResult\":{\"callId\":\"call_01\",\"status\":\"success\",\"result\":\"hi\"}}";
+
+        QwenTranscriptParser.ParsedSession session = parse(assistant, toolResult);
+
+        assertEquals(2, session.messages.size());
+        JsonArray assistantBlocks = messageAt(session, 0).getAsJsonObject("message")
+                .getAsJsonArray("content");
+        JsonObject toolUse = assistantBlocks.get(0).getAsJsonObject();
+        assertEquals("tool_use", toolUse.get("type").getAsString());
+        assertEquals("call_01", toolUse.get("id").getAsString());
+
+        JsonArray resultBlocks = messageAt(session, 1).getAsJsonObject("message")
+                .getAsJsonArray("content");
+        JsonObject result = resultBlocks.get(0).getAsJsonObject();
+        assertEquals("tool_result", result.get("type").getAsString());
+        assertEquals(toolUse.get("id").getAsString(), result.get("tool_use_id").getAsString());
+    }
+
+    @Test
+    public void pairsSyntheticToolCallIdsFifoForRepeatedToolNamesWithoutExplicitIds() {
+        String assistant = "{\"uuid\":\"a1\",\"parentUuid\":null,\"type\":\"assistant\","
+                + "\"message\":{\"role\":\"model\",\"parts\":["
+                + "{\"functionCall\":{\"name\":\"run_shell_command\",\"args\":{\"command\":\"echo first\"}}},"
+                + "{\"functionCall\":{\"name\":\"run_shell_command\",\"args\":{\"command\":\"echo second\"}}}]}}";
+        String toolResult = "{\"uuid\":\"r1\",\"parentUuid\":\"a1\",\"type\":\"tool_result\","
+                + "\"message\":{\"role\":\"user\",\"parts\":["
+                + "{\"functionResponse\":{\"name\":\"run_shell_command\",\"response\":{\"output\":\"first\"}}},"
+                + "{\"functionResponse\":{\"name\":\"run_shell_command\",\"response\":{\"output\":\"second\"}}}]},"
+                + "\"toolCallResult\":{\"status\":\"success\"}}";
+
+        QwenTranscriptParser.ParsedSession session = parse(assistant, toolResult);
+
+        assertEquals(3, session.messages.size());
+        JsonArray assistantBlocks = messageAt(session, 0).getAsJsonObject("message")
+                .getAsJsonArray("content");
+        assertEquals(2, assistantBlocks.size());
+        String firstId = assistantBlocks.get(0).getAsJsonObject().get("id").getAsString();
+        String secondId = assistantBlocks.get(1).getAsJsonObject().get("id").getAsString();
+        assertEquals("qwen-replay-tool:a1:0", firstId);
+        assertEquals("qwen-replay-tool:a1:1", secondId);
+
+        JsonObject firstResult = messageAt(session, 1).getAsJsonObject("message")
+                .getAsJsonArray("content").get(0).getAsJsonObject();
+        JsonObject secondResult = messageAt(session, 2).getAsJsonObject("message")
+                .getAsJsonArray("content").get(0).getAsJsonObject();
+        assertEquals(firstId, firstResult.get("tool_use_id").getAsString());
+        assertEquals(secondId, secondResult.get("tool_use_id").getAsString());
+    }
 }

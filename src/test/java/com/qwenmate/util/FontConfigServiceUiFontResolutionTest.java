@@ -166,6 +166,73 @@ public class FontConfigServiceUiFontResolutionTest {
         assertFalse(result.errorMessage(), result.valid());
     }
 
+    @Test
+    public void shouldResolveDefaultModernPresetForUiAndCodeFonts() throws Exception {
+        JsonObject resolvedUi = invokeResolveUiFontConfig(null, createUiFontConfig());
+
+        assertEquals("modernPreset", resolvedUi.get("mode").getAsString());
+        assertEquals("modernPreset", resolvedUi.get("effectiveMode").getAsString());
+        assertEquals("QwenMate Geist Sans", resolvedUi.get("fontFamily").getAsString());
+        assertEquals("Geist Sans", resolvedUi.get("displayName").getAsString());
+        assertEquals(
+                "https://qwen-mate-font.local/builtin/Geist-Variable.woff2?v=1.10.0",
+                resolvedUi.get("fontUrl").getAsString());
+        assertEquals("woff2", resolvedUi.get("fontFormat").getAsString());
+        assertEquals(13, resolvedUi.get("fontSize").getAsInt());
+        assertFalse(resolvedUi.has("warning"));
+        UiFontResourceService.FontResource uiResource =
+                UiFontResourceService.resolveFontUrl(resolvedUi.get("fontUrl").getAsString());
+        assertNotNull(uiResource);
+        try (InputStream stream = uiResource.openStream()) {
+            assertEquals(69764, stream.readAllBytes().length);
+        }
+
+        JsonObject resolvedCode = invokeResolveCodeFontConfig(new JsonObject(), createEditorFontConfig());
+
+        assertEquals("modernPreset", resolvedCode.get("mode").getAsString());
+        assertEquals("modernPreset", resolvedCode.get("effectiveMode").getAsString());
+        assertEquals("QwenMate Geist Mono", resolvedCode.get("fontFamily").getAsString());
+        assertEquals("Geist Mono", resolvedCode.get("displayName").getAsString());
+        assertEquals(
+                "https://qwen-mate-font.local/builtin/GeistMono-Variable.woff2?v=1.10.0",
+                resolvedCode.get("fontUrl").getAsString());
+        assertEquals("woff2", resolvedCode.get("fontFormat").getAsString());
+        assertEquals(14, resolvedCode.get("fontSize").getAsInt());
+        assertFalse(resolvedCode.has("warning"));
+        UiFontResourceService.FontResource codeResource =
+                UiFontResourceService.resolveFontUrl(resolvedCode.get("fontUrl").getAsString());
+        assertNotNull(codeResource);
+        try (InputStream stream = codeResource.openStream()) {
+            assertEquals(71196, stream.readAllBytes().length);
+        }
+    }
+
+    @Test
+    public void shouldValidateCustomWoff2MagicAndRejectFakeTextRenamedToWoff2() throws Exception {
+        Path woff2Font = createWoff2FontLikeFile();
+
+        FontConfigService.ValidationResult valid =
+                FontConfigService.validateCustomUiFontFile(woff2Font.toString());
+        assertTrue(valid.errorMessage(), valid.valid());
+
+        JsonObject persisted = new JsonObject();
+        persisted.addProperty("mode", "customFile");
+        persisted.addProperty("customFontPath", woff2Font.toString());
+        JsonObject resolved = invokeResolveCodeFontConfig(persisted, createEditorFontConfig());
+        assertEquals("customFile", resolved.get("effectiveMode").getAsString());
+        assertEquals("woff2", resolved.get("fontFormat").getAsString());
+        assertTrue(resolved.get("fontUrl").getAsString().contains(".woff2?v="));
+        assertTrue(resolved.get("fontUrl").getAsString().endsWith("-" + woff2Font.toFile().length()));
+        assertFalse(resolved.has("warning"));
+
+        Path fakeFont = Files.createTempFile("fake-woff2-font", ".woff2");
+        Files.write(fakeFont, new byte[] {0x6e, 0x6f, 0x74, 0x20, 0x61, 0x20, 0x66, 0x6f, 0x6e, 0x74});
+        fakeFont.toFile().deleteOnExit();
+        FontConfigService.ValidationResult rejected =
+                FontConfigService.validateCustomUiFontFile(fakeFont.toString());
+        assertFalse(rejected.valid());
+    }
+
     private JsonObject invokeResolveUiFontConfig(JsonObject persistedConfig, JsonObject uiFontConfig) throws Exception {
         Method method;
         try {
@@ -207,6 +274,16 @@ public class FontConfigServiceUiFontResolutionTest {
         uiConfig.addProperty("lineSpacing", 1.0f);
         uiConfig.add("fallbackFonts", new JsonArray());
         return uiConfig;
+    }
+
+    private Path createWoff2FontLikeFile() throws Exception {
+        Path fontFile = Files.createTempFile("geist-ui-font", ".woff2");
+        try (InputStream inputStream = getClass().getResourceAsStream("/fonts/Geist-Variable.woff2")) {
+            assertNotNull("Built-in Geist font resource should exist", inputStream);
+            Files.write(fontFile, inputStream.readAllBytes());
+        }
+        fontFile.toFile().deleteOnExit();
+        return fontFile;
     }
 
     private Path createLargeFontLikeFile() throws Exception {

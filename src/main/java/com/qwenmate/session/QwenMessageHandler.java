@@ -467,7 +467,9 @@ public class QwenMessageHandler implements MessageCallback {
         } catch (Exception e) {
             LOG.debug("notifyThinkingDelta failed: " + e.getMessage());
         }
-        callbackHandler.notifyMessageUpdate(state.getMessages());
+        if (!isStreaming) {
+            callbackHandler.notifyMessageUpdate(state.getMessages());
+        }
     }
 
     private void handleToolUse(String content) {

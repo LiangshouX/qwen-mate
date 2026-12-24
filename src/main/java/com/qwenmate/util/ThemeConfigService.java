@@ -29,10 +29,10 @@ public class ThemeConfigService {
     private static final Logger LOG = Logger.getInstance(ThemeConfigService.class);
 
     // Theme background color constants - centrally managed for frontend/backend consistency
-    public static final Color DARK_BG_COLOR = new Color(30, 30, 30);   // #1e1e1e
-    public static final Color LIGHT_BG_COLOR = Color.WHITE;             // #ffffff
-    public static final String DARK_BG_HEX = "#1e1e1e";
-    public static final String LIGHT_BG_HEX = "#ffffff";
+    public static final Color DARK_BG_COLOR = new Color(19, 21, 26);    // #13151a
+    public static final Color LIGHT_BG_COLOR = new Color(248, 250, 252); // #f8fafc
+    public static final String DARK_BG_HEX = "#13151a";
+    public static final String LIGHT_BG_HEX = "#f8fafc";
     private static Boolean lastKnownIsDark = null; // Cache the last known theme state for deduplication
     // Written from window-registration threads, read from the LafManager/EDT thread.
     private static volatile boolean listenerRegistered = false;
@@ -281,7 +281,7 @@ public class ThemeConfigService {
      * Get the Swing background color corresponding to the current IDE theme.
      * A unified method for obtaining background color, ensuring frontend/backend color consistency.
      *
-     * @return the background color for the current theme (Dark: #1e1e1e, Light: #ffffff)
+     * @return the background color for the current theme (Dark: #13151a, Light: #f8fafc)
      */
     public static Color getBackgroundColor() {
         try {

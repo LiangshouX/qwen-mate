@@ -80,6 +80,8 @@ public class SettingsHandler extends BaseMessageHandler {
         "set_status_bar_widget_enabled",
         "get_managed_memory_enabled",
         "set_managed_memory_enabled",
+        "get_auto_collapse_process_enabled",
+        "set_auto_collapse_process_enabled",
 
         "get_task_completion_notification_enabled",
         "set_task_completion_notification_enabled",
@@ -321,6 +323,12 @@ public class SettingsHandler extends BaseMessageHandler {
                 return true;
             case "set_managed_memory_enabled":
                 projectConfigHandler.handleSetManagedMemoryEnabled(content);
+                return true;
+            case "get_auto_collapse_process_enabled":
+                projectConfigHandler.handleGetAutoCollapseProcessEnabled();
+                return true;
+            case "set_auto_collapse_process_enabled":
+                projectConfigHandler.handleSetAutoCollapseProcessEnabled(content);
                 return true;
             case "get_ide_theme":
                 projectConfigHandler.handleGetIdeTheme();

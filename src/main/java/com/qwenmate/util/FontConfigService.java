@@ -23,12 +23,17 @@ import java.util.List;
 public class FontConfigService {
 
     private static final Logger LOG = Logger.getInstance(FontConfigService.class);
+    public static final String UI_FONT_MODE_MODERN_PRESET = "modernPreset";
     public static final String UI_FONT_MODE_FOLLOW_EDITOR = "followEditor";
     public static final String UI_FONT_MODE_CUSTOM_FILE = "customFile";
     public static final String UI_FONT_WARNING_CUSTOM_UNAVAILABLE = "fontUnavailable";
 
     private static final String UI_FONT_CUSTOM_FAMILY = "QwenMate UI Custom";
     private static final String CODE_FONT_CUSTOM_FAMILY = "QwenMate Code Custom";
+    private static final String MODERN_UI_FONT_FAMILY = "QwenMate Geist Sans";
+    private static final String MODERN_UI_FONT_DISPLAY_NAME = "Geist Sans";
+    private static final String MODERN_CODE_FONT_FAMILY = "QwenMate Geist Mono";
+    private static final String MODERN_CODE_FONT_DISPLAY_NAME = "Geist Mono";
 
     /**
      * Get the IDEA editor font configuration.
@@ -138,7 +143,10 @@ public class FontConfigService {
                 persistedConfig,
                 uiFontConfig,
                 UI_FONT_CUSTOM_FAMILY,
-                "IDEA UI font"
+                "IDEA UI font",
+                MODERN_UI_FONT_FAMILY,
+                MODERN_UI_FONT_DISPLAY_NAME,
+                UiFontResourceService.BUILTIN_GEIST_SANS_URL
         );
     }
 
@@ -154,7 +162,10 @@ public class FontConfigService {
                 persistedConfig,
                 editorFontConfig,
                 CODE_FONT_CUSTOM_FAMILY,
-                "editor font"
+                "editor font",
+                MODERN_CODE_FONT_FAMILY,
+                MODERN_CODE_FONT_DISPLAY_NAME,
+                UiFontResourceService.BUILTIN_GEIST_MONO_URL
         );
     }
 
@@ -223,8 +234,8 @@ public class FontConfigService {
 
         String normalizedPath = path.trim();
         String lowerPath = normalizedPath.toLowerCase();
-        if (!lowerPath.endsWith(".ttf") && !lowerPath.endsWith(".otf")) {
-            return new ValidationResult(false, "Only TTF and OTF font files are supported", null);
+        if (!lowerPath.endsWith(".ttf") && !lowerPath.endsWith(".otf") && !lowerPath.endsWith(".woff2")) {
+            return new ValidationResult(false, "Only TTF, OTF and WOFF2 font files are supported", null);
         }
 
         File file = new File(normalizedPath);
@@ -240,8 +251,9 @@ public class FontConfigService {
             return new ValidationResult(false, "Cannot resolve font file path", null);
         }
         String canonicalLower = canonicalPath.toLowerCase();
-        if (!canonicalLower.endsWith(".ttf") && !canonicalLower.endsWith(".otf")) {
-            return new ValidationResult(false, "Only TTF and OTF font files are supported", null);
+        if (!canonicalLower.endsWith(".ttf") && !canonicalLower.endsWith(".otf")
+                && !canonicalLower.endsWith(".woff2")) {
+            return new ValidationResult(false, "Only TTF, OTF and WOFF2 font files are supported", null);
         }
 
         File canonicalFile = new File(canonicalPath);
@@ -367,7 +379,10 @@ public class FontConfigService {
             JsonObject persistedConfig,
             JsonObject sourceFontConfig,
             String customFamily,
-            String unavailableSourceLabel
+            String unavailableSourceLabel,
+            String modernPresetFamily,
+            String modernPresetDisplayName,
+            String modernPresetFontUrl
     ) {
         // Defensive only: both callers (resolveUiFontConfig / resolveCodeFontConfig) always pass a
         // non-null source, so this editor-font fallback is never hit in practice. It is kept as a
@@ -420,6 +435,16 @@ public class FontConfigService {
                 warning = "Font unavailable, currently using " + unavailableSourceLabel;
                 warningCode = UI_FONT_WARNING_CUSTOM_UNAVAILABLE;
             }
+        } else if (UI_FONT_MODE_MODERN_PRESET.equals(requestedMode)) {
+            UiFontResourceService.FontResource presetResource =
+                    UiFontResourceService.resolveFontUrl(modernPresetFontUrl);
+            if (presetResource != null) {
+                resolvedFontFamily = modernPresetFamily;
+                resolvedDisplayName = modernPresetDisplayName;
+                fontUrl = presetResource.url();
+                fontFormat = presetResource.fontFormat();
+                effectiveMode = UI_FONT_MODE_MODERN_PRESET;
+            }
         }
 
         resolvedConfig.addProperty("effectiveMode", effectiveMode);
@@ -445,8 +470,9 @@ public class FontConfigService {
                 && persistedConfig.has("mode")
                 && !persistedConfig.get("mode").isJsonNull()
                 ? persistedConfig.get("mode").getAsString()
-                : UI_FONT_MODE_FOLLOW_EDITOR;
-        if (!UI_FONT_MODE_FOLLOW_EDITOR.equals(mode)
+                : UI_FONT_MODE_MODERN_PRESET;
+        if (!UI_FONT_MODE_MODERN_PRESET.equals(mode)
+                && !UI_FONT_MODE_FOLLOW_EDITOR.equals(mode)
                 && !UI_FONT_MODE_CUSTOM_FILE.equals(mode)) {
             mode = UI_FONT_MODE_FOLLOW_EDITOR;
         }

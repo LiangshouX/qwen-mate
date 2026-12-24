@@ -496,7 +496,7 @@ public class ProjectConfigHandler {
     public void handleSetUiFontConfig(String content) {
         try {
             JsonObject json = gson.fromJson(content, JsonObject.class);
-            String mode = readString(json, "mode", FontConfigService.UI_FONT_MODE_FOLLOW_EDITOR);
+            String mode = readString(json, "mode", FontConfigService.UI_FONT_MODE_MODERN_PRESET);
             String customFontPath = readString(json, "customFontPath", null);
 
             if (FontConfigService.UI_FONT_MODE_CUSTOM_FILE.equals(mode)) {
@@ -522,7 +522,7 @@ public class ProjectConfigHandler {
     public void handleSetCodeFontConfig(String content) {
         try {
             JsonObject json = gson.fromJson(content, JsonObject.class);
-            String mode = readString(json, "mode", FontConfigService.UI_FONT_MODE_FOLLOW_EDITOR);
+            String mode = readString(json, "mode", FontConfigService.UI_FONT_MODE_MODERN_PRESET);
             String customFontPath = readString(json, "customFontPath", null);
 
             if (FontConfigService.UI_FONT_MODE_CUSTOM_FILE.equals(mode)) {
@@ -547,10 +547,12 @@ public class ProjectConfigHandler {
                 FileChooserDescriptor descriptor = new FileChooserDescriptor(true, false, false, false, false, false)
                     .withFileFilter(file -> {
                         String ext = file.getExtension();
-                        return ext != null && (ext.equalsIgnoreCase("ttf") || ext.equalsIgnoreCase("otf"));
+                        return ext != null && (ext.equalsIgnoreCase("ttf")
+                                || ext.equalsIgnoreCase("otf")
+                                || ext.equalsIgnoreCase("woff2"));
                     })
                     .withTitle("Select Font File")
-                    .withDescription("Select a TTF or OTF font file");
+                    .withDescription("Select a TTF, OTF or WOFF2 font file");
 
                 FileChooser.chooseFile(descriptor, context.getProject(), resolveCurrentCustomFontFile(), this::saveSelectedCustomFont);
             } catch (Exception e) {
@@ -565,10 +567,12 @@ public class ProjectConfigHandler {
                 FileChooserDescriptor descriptor = new FileChooserDescriptor(true, false, false, false, false, false)
                     .withFileFilter(file -> {
                         String ext = file.getExtension();
-                        return ext != null && (ext.equalsIgnoreCase("ttf") || ext.equalsIgnoreCase("otf"));
+                        return ext != null && (ext.equalsIgnoreCase("ttf")
+                                || ext.equalsIgnoreCase("otf")
+                                || ext.equalsIgnoreCase("woff2"));
                     })
                     .withTitle("Select Font File")
-                    .withDescription("Select a TTF or OTF font file");
+                    .withDescription("Select a TTF, OTF or WOFF2 font file");
 
                 FileChooser.chooseFile(descriptor, context.getProject(), resolveCurrentCustomCodeFontFile(), this::saveSelectedCodeFont);
             } catch (Exception e) {
@@ -684,6 +688,22 @@ public class ProjectConfigHandler {
             settingsService::setManagedMemoryEnabled,
             "window.updateManagedMemoryEnabled",
             "Failed to save managed memory config");
+    }
+
+    // ---- Auto-collapse process toggle -------------------------------------
+
+    public void handleGetAutoCollapseProcessEnabled() {
+        respondWithJson("window.updateAutoCollapseProcessEnabled",
+            () -> jsonOf("autoCollapseProcessEnabled", settingsService.getAutoCollapseProcessEnabled()),
+            jsonOf("autoCollapseProcessEnabled", true),
+            "Failed to get auto collapse process enabled");
+    }
+
+    public void handleSetAutoCollapseProcessEnabled(String content) {
+        handleBooleanToggle(content, "autoCollapseProcessEnabled", true, "auto collapse process enabled",
+            settingsService::setAutoCollapseProcessEnabled,
+            "window.updateAutoCollapseProcessEnabled",
+            "Failed to save auto collapse process config");
     }
 
     /**

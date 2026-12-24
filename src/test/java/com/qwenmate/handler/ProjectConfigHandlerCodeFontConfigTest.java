@@ -2,9 +2,17 @@ package com.qwenmate.handler;
 
 import com.qwenmate.handler.core.HandlerContext;
 import com.qwenmate.settings.QwenMateSettingsService;
+import com.google.gson.JsonObject;
 import org.junit.Test;
 
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Guards the security wiring of the code-font handler: an invalid custom font request must be
@@ -38,6 +46,46 @@ public class ProjectConfigHandlerCodeFontConfigTest {
         assertFalse(
                 "An unsupported font extension must not be persisted",
                 settingsService.setCodeFontConfigCalled);
+    }
+
+    @Test
+    public void handleSetCodeFontConfigRejectsFakeTextRenamedToWoff2WithoutPersisting() throws Exception {
+        Path fakeFont = Files.createTempFile("fake-code-font", ".woff2");
+        Files.write(fakeFont, new byte[] {0x6e, 0x6f, 0x74, 0x20, 0x61, 0x20, 0x66, 0x6f, 0x6e, 0x74});
+        fakeFont.toFile().deleteOnExit();
+        RecordingSettingsService settingsService = new RecordingSettingsService();
+        ProjectConfigHandler handler = new ProjectConfigHandler(contextWith(settingsService));
+
+        invokeToleratingMissingPlatform(() -> handler.handleSetCodeFontConfig(
+                customFileJson(fakeFont)));
+
+        assertFalse(
+                "A fake .woff2 file without the wOF2 magic must not be persisted",
+                settingsService.setCodeFontConfigCalled);
+    }
+
+    @Test
+    public void handleSetCodeFontConfigAcceptsValidWoff2AndPersists() throws Exception {
+        Path woff2Font = Files.createTempFile("valid-code-font", ".woff2");
+        try (InputStream inputStream = getClass().getResourceAsStream("/fonts/GeistMono-Variable.woff2")) {
+            assertNotNull("Built-in Geist Mono font resource should exist", inputStream);
+            Files.write(woff2Font, inputStream.readAllBytes());
+        }
+        woff2Font.toFile().deleteOnExit();
+        RecordingSettingsService settingsService = new RecordingSettingsService();
+        ProjectConfigHandler handler = new ProjectConfigHandler(contextWith(settingsService));
+
+        invokeToleratingMissingPlatform(() -> handler.handleSetCodeFontConfig(
+                customFileJson(woff2Font)));
+
+        assertTrue("A valid .woff2 font must be persisted", settingsService.setCodeFontConfigCalled);
+        assertEquals("customFile", settingsService.persistedMode);
+        assertEquals(woff2Font.toString(), settingsService.persistedCustomFontPath);
+    }
+
+    private static String customFileJson(Path path) {
+        String escapedPath = path.toString().replace("\\", "\\\\");
+        return "{\"mode\":\"customFile\",\"customFontPath\":\"" + escapedPath + "\"}";
     }
 
     /**
@@ -77,10 +125,21 @@ public class ProjectConfigHandlerCodeFontConfigTest {
 
     private static class RecordingSettingsService extends QwenMateSettingsService {
         private boolean setCodeFontConfigCalled = false;
+        private String persistedMode;
+        private String persistedCustomFontPath;
 
         @Override
         public void setCodeFontConfig(String mode, String customFontPath) {
             setCodeFontConfigCalled = true;
+            persistedMode = mode;
+            persistedCustomFontPath = customFontPath;
+        }
+
+        @Override
+        public JsonObject getCodeFontConfig() {
+            JsonObject config = new JsonObject();
+            config.addProperty("mode", "modernPreset");
+            return config;
         }
     }
 }

@@ -19,7 +19,6 @@ import org.cef.network.CefResponse;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
 
 /**
  * Serves registered custom UI font files directly to Chromium without embedding them in JS.
@@ -76,11 +75,11 @@ final class UiFontResourceRequestHandler extends CefRequestHandlerAdapter {
         @Override
         public boolean processRequest(CefRequest request, CefCallback callback) {
             try {
-                stream = Files.newInputStream(resource.path());
+                stream = resource.openStream();
                 callback.Continue();
                 return true;
             } catch (IOException e) {
-                LOG.warn("[UiFontResource] Failed to open font resource: " + resource.path(), e);
+                LOG.warn("[UiFontResource] Failed to open font resource: " + resource.url(), e);
                 return false;
             }
         }
@@ -109,7 +108,7 @@ final class UiFontResourceRequestHandler extends CefRequestHandlerAdapter {
                     return true;
                 }
             } catch (IOException e) {
-                LOG.warn("[UiFontResource] Failed while streaming font resource: " + resource.path(), e);
+                LOG.warn("[UiFontResource] Failed while streaming font resource: " + resource.url(), e);
             }
 
             closeStream();

@@ -2,6 +2,7 @@ package com.qwenmate.settings;
 
 import com.qwenmate.util.PlatformUtils;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.junit.After;
 import org.junit.Test;
 
@@ -9,9 +10,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 public class QwenMateSettingsServiceUiFontConfigTest {
@@ -26,20 +29,20 @@ public class QwenMateSettingsServiceUiFontConfigTest {
     }
 
     @Test
-    public void shouldDefaultUiFontConfigToFollowEditor() throws Exception {
+    public void shouldDefaultUiFontConfigToModernPreset() throws Exception {
         Path tempHome = Files.createTempDirectory("ui-font-default-home");
         useTemporaryHomeDirectory(tempHome);
 
         QwenMateSettingsService service = new QwenMateSettingsService();
         JsonObject config = invokeGetUiFontConfig(service);
 
-        assertEquals("followEditor", config.get("mode").getAsString());
+        assertEquals("modernPreset", config.get("mode").getAsString());
         assertFalse(config.has("presetId"));
         assertFalse(config.has("customFontPath"));
     }
 
     @Test
-    public void shouldOnlyPersistFollowEditorAndCustomUiFontConfig() throws Exception {
+    public void shouldPersistModernPresetFollowEditorAndCustomUiFontConfig() throws Exception {
         Path tempHome = Files.createTempDirectory("ui-font-roundtrip-home");
         useTemporaryHomeDirectory(tempHome);
 
@@ -51,28 +54,38 @@ public class QwenMateSettingsServiceUiFontConfigTest {
         assertFalse(normalizedLegacyPresetConfig.has("presetId"));
         assertFalse(normalizedLegacyPresetConfig.has("customFontPath"));
 
-        invokeSetUiFontConfig(service, "customFile", "/tmp/custom-font.ttf");
+        invokeSetUiFontConfig(service, "modernPreset", null);
+        JsonObject modernConfig = invokeGetUiFontConfig(service);
+        assertEquals("modernPreset", modernConfig.get("mode").getAsString());
+        assertFalse(modernConfig.has("customFontPath"));
+
+        invokeSetUiFontConfig(service, "followEditor", null);
+        JsonObject followEditorConfig = invokeGetUiFontConfig(service);
+        assertEquals("followEditor", followEditorConfig.get("mode").getAsString());
+        assertFalse(followEditorConfig.has("customFontPath"));
+
+        invokeSetUiFontConfig(service, "customFile", "/tmp/custom-font.woff2");
         JsonObject customConfig = invokeGetUiFontConfig(service);
         assertEquals("customFile", customConfig.get("mode").getAsString());
-        assertEquals("/tmp/custom-font.ttf", customConfig.get("customFontPath").getAsString());
+        assertEquals("/tmp/custom-font.woff2", customConfig.get("customFontPath").getAsString());
         assertFalse(customConfig.has("presetId"));
     }
 
     @Test
-    public void shouldDefaultCodeFontConfigToFollowEditor() throws Exception {
+    public void shouldDefaultCodeFontConfigToModernPreset() throws Exception {
         Path tempHome = Files.createTempDirectory("code-font-default-home");
         useTemporaryHomeDirectory(tempHome);
 
         QwenMateSettingsService service = new QwenMateSettingsService();
         JsonObject config = invokeGetCodeFontConfig(service);
 
-        assertEquals("followEditor", config.get("mode").getAsString());
+        assertEquals("modernPreset", config.get("mode").getAsString());
         assertFalse(config.has("presetId"));
         assertFalse(config.has("customFontPath"));
     }
 
     @Test
-    public void shouldOnlyPersistFollowEditorAndCustomCodeFontConfig() throws Exception {
+    public void shouldPersistModernPresetFollowEditorAndCustomCodeFontConfig() throws Exception {
         Path tempHome = Files.createTempDirectory("code-font-roundtrip-home");
         useTemporaryHomeDirectory(tempHome);
 
@@ -84,11 +97,42 @@ public class QwenMateSettingsServiceUiFontConfigTest {
         assertFalse(normalizedLegacyPresetConfig.has("presetId"));
         assertFalse(normalizedLegacyPresetConfig.has("customFontPath"));
 
-        invokeSetCodeFontConfig(service, "customFile", "/tmp/custom-code-font.ttf");
+        invokeSetCodeFontConfig(service, "modernPreset", null);
+        JsonObject modernConfig = invokeGetCodeFontConfig(service);
+        assertEquals("modernPreset", modernConfig.get("mode").getAsString());
+        assertFalse(modernConfig.has("customFontPath"));
+
+        invokeSetCodeFontConfig(service, "followEditor", null);
+        JsonObject followEditorConfig = invokeGetCodeFontConfig(service);
+        assertEquals("followEditor", followEditorConfig.get("mode").getAsString());
+        assertFalse(followEditorConfig.has("customFontPath"));
+
+        invokeSetCodeFontConfig(service, "customFile", "/tmp/custom-code-font.woff2");
         JsonObject customConfig = invokeGetCodeFontConfig(service);
         assertEquals("customFile", customConfig.get("mode").getAsString());
-        assertEquals("/tmp/custom-code-font.ttf", customConfig.get("customFontPath").getAsString());
+        assertEquals("/tmp/custom-code-font.woff2", customConfig.get("customFontPath").getAsString());
         assertFalse(customConfig.has("presetId"));
+    }
+
+    @Test
+    public void shouldDefaultAutoCollapseProcessEnabledToTrueAndPersistTopLevelToggle() throws Exception {
+        Path tempHome = Files.createTempDirectory("auto-collapse-home");
+        useTemporaryHomeDirectory(tempHome);
+
+        QwenMateSettingsService service = new QwenMateSettingsService();
+        assertTrue(service.getAutoCollapseProcessEnabled());
+
+        service.setAutoCollapseProcessEnabled(false);
+        assertFalse(service.getAutoCollapseProcessEnabled());
+        JsonObject persisted = JsonParser.parseString(
+                Files.readString(Paths.get(service.getConfigPath()))).getAsJsonObject();
+        assertFalse(persisted.get("autoCollapseProcessEnabled").getAsBoolean());
+
+        service.setAutoCollapseProcessEnabled(true);
+        assertTrue(service.getAutoCollapseProcessEnabled());
+        JsonObject persistedAgain = JsonParser.parseString(
+                Files.readString(Paths.get(service.getConfigPath()))).getAsJsonObject();
+        assertTrue(persistedAgain.get("autoCollapseProcessEnabled").getAsBoolean());
     }
 
     private JsonObject invokeGetUiFontConfig(QwenMateSettingsService service) throws Exception {
