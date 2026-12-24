@@ -64,7 +64,36 @@ function normalizePermissionMode(mode) {
 const VALID_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 export function normalizeReasoningEffort(effort) {
-  return VALID_REASONING_EFFORTS.includes(effort) ? effort : undefined;
+  // 'default' (and '', null, undefined, unknown strings) mean "no explicit
+  // tier": the SDK enum has no such member, so nothing may reach options.effort
+  // and the CLI follows its own configuration instead.
+  if (typeof effort !== 'string' || !VALID_REASONING_EFFORTS.includes(effort)) {
+    return undefined;
+  }
+  return effort;
+}
+
+/**
+ * Resolve the thinking-related halves of the query() options: the SDK `effort`
+ * tier and the system-defaults env delta.
+ *
+ * `disableThinking` wins over `reasoningEffort`: the SDK exposes no
+ * disableThinking option and its effort enum has no 'none', so a thinking-off
+ * turn must (a) omit options.effort entirely — even when the GUI still carries
+ * a tier such as 'xhigh' — and (b) get thinking turned off through the
+ * lowest-priority system-defaults fragment from managed-memory-env.js.
+ *
+ * Pure with respect to the caller: the only side effect is the fragment file
+ * that managedMemoryQueryEnv writes into `qwenMateDir`.
+ *
+ * @param {{ reasoningEffort?: unknown, disableThinking?: boolean, qwenMateDir?: string }} [params]
+ * @returns {{ effort: string | undefined, env: Record<string, string> | undefined }}
+ */
+export function resolveQueryEffortAndEnv({ reasoningEffort, disableThinking = false, qwenMateDir } = {}) {
+  const thinkingOff = disableThinking === true;
+  const effort = thinkingOff ? undefined : normalizeReasoningEffort(reasoningEffort);
+  const env = managedMemoryQueryEnv(qwenMateDir, { disableThinking: thinkingOff });
+  return { effort, env };
 }
 
 function buildUserMessage(text, sessionId) {
@@ -674,6 +703,7 @@ export async function sendMessagePersistent(params = {}) {
     streaming = true,
     attachments,
     reasoningEffort,
+    disableThinking = false,
   } = params;
 
   const runtimeKey = makeRuntimeKey(params);
@@ -704,19 +734,21 @@ export async function sendMessagePersistent(params = {}) {
     };
 
     if (model) options.model = model;
-    // Reasoning effort from the GUI selector / /effort command. The CLI clamps
-    // the tier to what the active model supports.
-    const effort = normalizeReasoningEffort(reasoningEffort);
+    // Reasoning effort from the GUI selector / /effort command, plus the
+    // system-defaults env delta. The CLI clamps the tier to what the active
+    // model supports; a thinking-off turn omits the tier entirely and is turned
+    // off through the fragment (see resolveQueryEffortAndEnv).
+    const { effort, env } = resolveQueryEffortAndEnv({ reasoningEffort, disableThinking });
     if (effort) options.effort = effort;
     if (requestSessionId) options.resume = requestSessionId;
     // Stretch the SDK/CLI canUseTool timeout over the whole approval dialog
     // window; the 60s default cancels the command while the dialog is open.
     options.timeout = { canUseTool: permissionCanUseToolTimeoutMs() };
 
-    // Managed memory off (default): point the CLI at our system-defaults
-    // fragment so headless turns stop blocking `result` on memory tasks.
-    const memoryEnv = managedMemoryQueryEnv();
-    if (memoryEnv) options.env = memoryEnv;
+    // Managed memory off (default) and/or thinking off: point the CLI at our
+    // system-defaults fragment so headless turns stop blocking `result` on
+    // memory tasks and thinking-off turns really run without reasoning.
+    if (env) options.env = env;
 
     // Attachments are persisted to the CLI-visible temp dir and referenced
     // by @path, mirroring the CLI composer. The prompt must stay a plain

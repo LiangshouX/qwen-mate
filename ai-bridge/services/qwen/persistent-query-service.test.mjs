@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { consumeQueryStream, requestPermissionFromJava, requestAskUserAnswers, buildCanUseTool, shouldRetryWithoutResume, normalizeReasoningEffort } from './persistent-query-service.js';
+import { consumeQueryStream, requestPermissionFromJava, requestAskUserAnswers, buildCanUseTool, shouldRetryWithoutResume, normalizeReasoningEffort, resolveQueryEffortAndEnv } from './persistent-query-service.js';
 
 /** Run consumeQueryStream while capturing every stdout line it emits. */
 async function captureMarkers(messageFactory) {
@@ -366,4 +366,59 @@ test('normalizeReasoningEffort drops values the SDK zod enum would reject', () =
     assert.equal(normalizeReasoningEffort(bad), undefined,
       `value ${JSON.stringify(bad)} must not reach options.effort`);
   }
+});
+
+// ─── Thinking switch closure: default tier + system-defaults synthesis ───
+
+function makeQwenMateDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'qwen-thinking-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("normalizeReasoningEffort('default') yields no explicit tier", () => {
+  assert.equal(normalizeReasoningEffort('default'), undefined,
+    "'default' has no SDK enum member, so it must never reach options.effort");
+});
+
+test('resolveQueryEffortAndEnv drops the default tier instead of forwarding it', (t) => {
+  const qwenMateDir = makeQwenMateDir(t);
+
+  const { effort } = resolveQueryEffortAndEnv({
+    reasoningEffort: 'default',
+    disableThinking: false,
+    qwenMateDir,
+  });
+
+  assert.equal(effort, undefined);
+});
+
+test('disableThinking wins over a forwarded tier and turns thinking off via system defaults', (t) => {
+  const qwenMateDir = makeQwenMateDir(t);
+
+  const { effort, env } = resolveQueryEffortAndEnv({
+    reasoningEffort: 'xhigh',
+    disableThinking: true,
+    qwenMateDir,
+  });
+
+  assert.equal(effort, undefined, 'a thinking-off turn must never leak a tier into options.effort');
+  assert.ok(env?.QWEN_CODE_SYSTEM_DEFAULTS_PATH, 'a thinking-off turn must inject system defaults');
+  const overrides = JSON.parse(readFileSync(env.QWEN_CODE_SYSTEM_DEFAULTS_PATH, 'utf8'));
+  assert.equal(overrides.model?.reasoningEffort, 'none');
+});
+
+test('a thinking-on turn keeps its tier and injects no model fragment', (t) => {
+  const qwenMateDir = makeQwenMateDir(t);
+
+  const { effort, env } = resolveQueryEffortAndEnv({
+    reasoningEffort: 'medium',
+    disableThinking: false,
+    qwenMateDir,
+  });
+
+  assert.equal(effort, 'medium');
+  assert.ok(env?.QWEN_CODE_SYSTEM_DEFAULTS_PATH);
+  const overrides = JSON.parse(readFileSync(env.QWEN_CODE_SYSTEM_DEFAULTS_PATH, 'utf8'));
+  assert.equal('model' in overrides, false, 'thinking is ON, so no model key may be injected');
 });

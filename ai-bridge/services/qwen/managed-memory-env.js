@@ -22,10 +22,38 @@ import { getQwenMateDir } from '../../utils/path-utils.js';
 export const MANAGED_MEMORY_FILE_NAME = 'managed-memory.json';
 export const MANAGED_MEMORY_OVERRIDES_FILE_NAME = 'managed-memory-overrides.json';
 
+// Thinking-off quadrants get their own static fragments. A foreground chat turn
+// (disableThinking=false) and a background turn (disableThinking=true, e.g.
+// CommitMessageCleanup) may run concurrently against the same data dir, so the
+// two states must never rewrite the same JSON file underneath each other.
+export const THINKING_OFF_OVERRIDES_FILE_NAME = 'thinking-off-overrides.json';
+export const MANAGED_MEMORY_AND_THINKING_OFF_OVERRIDES_FILE_NAME =
+  'managed-memory-thinking-off-overrides.json';
+
 const MEMORY_OFF_OVERRIDES = `${JSON.stringify({
   memory: {
     enableManagedAutoMemory: false,
     enableManagedAutoDream: false,
+  },
+}, null, 2)}\n`;
+
+// `reasoningEffort: 'none'` is NOT an SDK query() option (its zod enum only
+// accepts low/medium/high/xhigh/max). It is injected through the lowest-priority
+// system-defaults layer instead, which makes the built-in CLI initialise
+// `cfg.reasoning = false` without ever touching the user's ~/.qwen/settings.json.
+const THINKING_OFF_OVERRIDES = `${JSON.stringify({
+  model: {
+    reasoningEffort: 'none',
+  },
+}, null, 2)}\n`;
+
+const MEMORY_OFF_AND_THINKING_OFF_OVERRIDES = `${JSON.stringify({
+  memory: {
+    enableManagedAutoMemory: false,
+    enableManagedAutoDream: false,
+  },
+  model: {
+    reasoningEffort: 'none',
   },
 }, null, 2)}\n`;
 
@@ -55,17 +83,16 @@ function readManagedMemoryEnabled(dir) {
 }
 
 /**
- * Env delta for the CLI spawn, or undefined when managed memory should follow
- * the plain CLI configuration (toggle ON).
+ * Write the fragment only when it is missing or stale (content compare), so a
+ * repeated call with stable state never rewrites the file or bumps its mtime.
  *
- * @param {string} [dir] qwen-mate data dir (injectable for tests)
+ * @param {string} dir
+ * @param {string} fileName
+ * @param {string} content
  * @returns {Record<string, string> | undefined}
  */
-export function managedMemoryQueryEnv(dir = getQwenMateDir()) {
-  if (readManagedMemoryEnabled(dir)) {
-    return undefined;
-  }
-  const overridesPath = join(dir, MANAGED_MEMORY_OVERRIDES_FILE_NAME);
+function ensureOverridesFile(dir, fileName, content) {
+  const overridesPath = join(dir, fileName);
   try {
     mkdirSync(dir, { recursive: true });
     let current = null;
@@ -74,8 +101,8 @@ export function managedMemoryQueryEnv(dir = getQwenMateDir()) {
     } catch {
       // Missing overrides file → write it below.
     }
-    if (current !== MEMORY_OFF_OVERRIDES) {
-      writeFileSync(overridesPath, MEMORY_OFF_OVERRIDES, 'utf8');
+    if (current !== content) {
+      writeFileSync(overridesPath, content, 'utf8');
     }
     return { QWEN_CODE_SYSTEM_DEFAULTS_PATH: overridesPath };
   } catch (error) {
@@ -84,4 +111,40 @@ export function managedMemoryQueryEnv(dir = getQwenMateDir()) {
     // we cannot inject at all.
     return existsSync(overridesPath) ? { QWEN_CODE_SYSTEM_DEFAULTS_PATH: overridesPath } : undefined;
   }
+}
+
+/**
+ * Env delta for the CLI spawn, or undefined when neither managed memory nor
+ * thinking needs a system-defaults override.
+ *
+ * Four quadrants (memory toggle × thinking switch), each with its own static
+ * fragment file so concurrent turns in different states cannot overwrite each
+ * other:
+ *   1. memory ON  + thinking ON  → undefined (plain CLI configuration)
+ *   2. memory OFF + thinking ON  → managed-memory-overrides.json (unchanged)
+ *   3. memory OFF + thinking OFF → managed-memory-thinking-off-overrides.json
+ *   4. memory ON  + thinking OFF → thinking-off-overrides.json
+ *
+ * @param {string} [dir] qwen-mate data dir (injectable for tests)
+ * @param {{ disableThinking?: boolean }} [options]
+ * @returns {Record<string, string> | undefined}
+ */
+export function managedMemoryQueryEnv(dir = getQwenMateDir(), { disableThinking = false } = {}) {
+  const memoryEnabled = readManagedMemoryEnabled(dir);
+  const thinkingOff = disableThinking === true;
+
+  if (thinkingOff) {
+    return memoryEnabled
+      ? ensureOverridesFile(dir, THINKING_OFF_OVERRIDES_FILE_NAME, THINKING_OFF_OVERRIDES)
+      : ensureOverridesFile(
+        dir,
+        MANAGED_MEMORY_AND_THINKING_OFF_OVERRIDES_FILE_NAME,
+        MEMORY_OFF_AND_THINKING_OFF_OVERRIDES,
+      );
+  }
+
+  if (memoryEnabled) {
+    return undefined;
+  }
+  return ensureOverridesFile(dir, MANAGED_MEMORY_OVERRIDES_FILE_NAME, MEMORY_OFF_OVERRIDES);
 }
