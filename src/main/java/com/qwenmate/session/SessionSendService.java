@@ -80,6 +80,30 @@ public class SessionSendService {
             String requestedPermissionMode,
             String requestedReasoningEffort
     ) {
+        return sendMessageToProvider(
+                channelId,
+                input,
+                attachments,
+                openedFilesJson,
+                externalAgentPrompt,
+                fileTagPaths,
+                requestedPermissionMode,
+                requestedReasoningEffort,
+                null
+        );
+    }
+
+    public CompletableFuture<Void> sendMessageToProvider(
+            String channelId,
+            String input,
+            List<QwenMateSession.Attachment> attachments,
+            JsonObject openedFilesJson,
+            String externalAgentPrompt,
+            List<String> fileTagPaths,
+            String requestedPermissionMode,
+            String requestedReasoningEffort,
+            Boolean requestedDisableThinking
+    ) {
         String agentPrompt = externalAgentPrompt;
         if (agentPrompt == null) {
             agentPrompt = getAgentPrompt();
@@ -103,7 +127,15 @@ public class SessionSendService {
                         + ", effective=" + effectivePermissionMode
         );
 
-        String normalizedRequestedEffort = normalizeRequestedReasoningEffort(requestedReasoningEffort);
+        boolean effectiveDisableThinking = resolveEffectiveDisableThinking(
+                requestedDisableThinking,
+                readAlwaysThinkingEnabled()
+        );
+        String effectiveReasoningEffort = resolveEffectiveReasoningEffort(
+                effectiveDisableThinking,
+                requestedReasoningEffort,
+                state.getReasoningEffort()
+        );
 
         return sendToQwen(
                 channelId,
@@ -113,7 +145,8 @@ public class SessionSendService {
                 agentPrompt,
                 fileTagPaths,
                 effectivePermissionMode,
-                normalizedRequestedEffort
+                effectiveDisableThinking,
+                effectiveReasoningEffort
         );
     }
 
@@ -122,7 +155,7 @@ public class SessionSendService {
             return null;
         }
         String trimmed = effort.trim();
-        if (trimmed.isEmpty()) {
+        if (trimmed.isEmpty() || SessionState.isDefaultReasoningEffort(trimmed)) {
             return null;
         }
         if (SessionState.isValidReasoningEffort(trimmed)) {
@@ -130,6 +163,29 @@ public class SessionSendService {
         }
         LOG.warn("[ReasoningEffort][Backend] Invalid requested reasoningEffort ignored: " + effort);
         return null;
+    }
+
+    public static boolean resolveEffectiveDisableThinking(
+            Boolean requestedDisableThinking,
+            Boolean alwaysThinkingEnabledSetting
+    ) {
+        return requestedDisableThinking != null
+                ? requestedDisableThinking
+                : Boolean.FALSE.equals(alwaysThinkingEnabledSetting);
+    }
+
+    public static String resolveEffectiveReasoningEffort(
+            boolean disableThinking,
+            String rawRequestedEffort,
+            String sessionEffort
+    ) {
+        if (disableThinking || SessionState.isDefaultReasoningEffort(rawRequestedEffort)) {
+            return null;
+        }
+        String normalizedRequested = normalizeRequestedReasoningEffort(rawRequestedEffort);
+        return normalizedRequested != null
+                ? normalizedRequested
+                : normalizeRequestedReasoningEffort(sessionEffort);
     }
 
     public static String normalizeRequestedPermissionMode(String mode) {
@@ -167,7 +223,8 @@ public class SessionSendService {
             String agentPrompt,
             List<String> fileTagPaths,
             String effectivePermissionMode,
-            String requestedReasoningEffort
+            boolean effectiveDisableThinking,
+            String effectiveReasoningEffort
     ) {
         if (qwenSDKBridge == null) {
             LOG.error("[Lifecycle] sendToQwen called but QwenSDKBridge is null");
@@ -206,8 +263,8 @@ public class SessionSendService {
                 openedFilesJson,
                 agentPrompt,
                 streaming,
-                false,
-                requestedReasoningEffort != null ? requestedReasoningEffort : state.getReasoningEffort(),
+                effectiveDisableThinking,
+                effectiveReasoningEffort,
                 handler
         ).thenApply(result -> null);
     }
@@ -225,6 +282,15 @@ public class SessionSendService {
             LOG.warn("[EditorContext] Failed to read autoOpenFileEnabled setting: " + e.getMessage());
         }
         return false;
+    }
+
+    private Boolean readAlwaysThinkingEnabled() {
+        try {
+            return new QwenMateSettingsService().getAlwaysThinkingEnabled();
+        } catch (Exception e) {
+            LOG.warn("[Thinking] Failed to read alwaysThinkingEnabled setting: " + e.getMessage());
+            return null;
+        }
     }
 
     private Boolean readStreamingEnabled() {

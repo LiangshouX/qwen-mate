@@ -74,4 +74,31 @@ public class SessionStateTest {
         SessionState state = new SessionState();
         Assert.assertEquals("", state.getModel());
     }
+
+    @Test
+    public void setReasoningEffortDefaultClearsPreviousTierToNull() {
+        SessionState state = new SessionState();
+        state.setReasoningEffort("xhigh");
+        Assert.assertEquals("xhigh", state.getReasoningEffort());
+
+        Assert.assertEquals("default", SessionState.DEFAULT_REASONING_EFFORT);
+        Assert.assertTrue(SessionState.isDefaultReasoningEffort("  DEFAULT  "));
+
+        state.setReasoningEffort("default");
+        Assert.assertNull(state.getReasoningEffort());
+
+        state.setReasoningEffort("high");
+        state.setReasoningEffort(" Default ");
+        Assert.assertNull(state.getReasoningEffort());
+    }
+
+    @Test
+    public void setReasoningEffortIgnoresUnknownTierWithoutClobberingValidTier() {
+        SessionState state = new SessionState();
+        state.setReasoningEffort("xhigh");
+        state.setReasoningEffort("extreme");
+        Assert.assertEquals("xhigh", state.getReasoningEffort());
+        Assert.assertFalse(SessionState.isDefaultReasoningEffort(null));
+        Assert.assertFalse(SessionState.isDefaultReasoningEffort("xhigh"));
+    }
 }

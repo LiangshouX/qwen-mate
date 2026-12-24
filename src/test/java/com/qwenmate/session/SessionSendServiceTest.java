@@ -3,7 +3,9 @@ package com.qwenmate.session;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class SessionSendServiceTest {
 
@@ -84,5 +86,45 @@ public class SessionSendServiceTest {
         SessionState state = new SessionState();
 
         assertNull(state.getReasoningEffort());
+    }
+
+    @Test
+    public void normalizeRequestedReasoningEffortTreatsDefaultAsNullWithoutError() {
+        assertNull(SessionSendService.normalizeRequestedReasoningEffort("default"));
+        assertNull(SessionSendService.normalizeRequestedReasoningEffort(" DEFAULT "));
+        assertNull(SessionSendService.normalizeRequestedReasoningEffort("Default"));
+    }
+
+    @Test
+    public void resolveEffectiveDisableThinkingHonorsRequestThenSettingsFallback() {
+        assertTrue(SessionSendService.resolveEffectiveDisableThinking(Boolean.TRUE, Boolean.TRUE));
+        assertFalse(SessionSendService.resolveEffectiveDisableThinking(Boolean.FALSE, Boolean.FALSE));
+        assertFalse(SessionSendService.resolveEffectiveDisableThinking(null, Boolean.TRUE));
+        assertTrue(SessionSendService.resolveEffectiveDisableThinking(null, Boolean.FALSE));
+        assertFalse(SessionSendService.resolveEffectiveDisableThinking(null, null));
+    }
+
+    @Test
+    public void resolveEffectiveReasoningEffortSuppressesEffortWhenThinkingDisabled() {
+        assertNull(SessionSendService.resolveEffectiveReasoningEffort(true, "high", "xhigh"));
+        assertNull(SessionSendService.resolveEffectiveReasoningEffort(true, null, "xhigh"));
+        assertEquals(
+                "medium",
+                SessionSendService.resolveEffectiveReasoningEffort(false, " medium ", "xhigh")
+        );
+        assertEquals(
+                "max",
+                SessionSendService.resolveEffectiveReasoningEffort(false, null, "max")
+        );
+    }
+
+    @Test
+    public void resolveEffectiveReasoningEffortExplicitDefaultOverridesStaleSessionEffort() {
+        assertNull(SessionSendService.resolveEffectiveReasoningEffort(false, "default", "xhigh"));
+        assertNull(SessionSendService.resolveEffectiveReasoningEffort(false, " DEFAULT ", "xhigh"));
+        assertEquals(
+                "xhigh",
+                SessionSendService.resolveEffectiveReasoningEffort(false, null, "xhigh")
+        );
     }
 }

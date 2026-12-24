@@ -75,10 +75,22 @@ public class SessionState {
     }
 
     /**
+     * Sentinel value meaning "use the provider default" for reasoning effort.
+     */
+    public static final String DEFAULT_REASONING_EFFORT = "default";
+
+    /**
      * Check whether the given reasoning effort string is recognized.
      */
     public static boolean isValidReasoningEffort(String effort) {
         return effort != null && VALID_REASONING_EFFORTS.contains(effort.trim());
+    }
+
+    /**
+     * Check whether the given reasoning effort string asks for the default tier.
+     */
+    public static boolean isDefaultReasoningEffort(String effort) {
+        return effort != null && DEFAULT_REASONING_EFFORT.equalsIgnoreCase(effort.trim());
     }
 
     // Session identifiers
@@ -341,7 +353,8 @@ public class SessionState {
     }
 
     public void setReasoningEffort(String reasoningEffort) {
-        if (reasoningEffort == null || reasoningEffort.trim().isEmpty()) {
+        if (reasoningEffort == null || reasoningEffort.trim().isEmpty()
+                || isDefaultReasoningEffort(reasoningEffort)) {
             this.reasoningEffort = null;
             return;
         }

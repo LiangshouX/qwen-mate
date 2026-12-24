@@ -12,6 +12,7 @@ import com.qwenmate.session.SessionState;
 import com.qwenmate.settings.QwenMateSettingsService;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
@@ -126,6 +127,7 @@ public class SessionHandler extends BaseMessageHandler {
         List<String> fileTagPaths = null;
         String requestedPermissionMode = null;
         String requestedReasoningEffort = null;
+        Boolean requestedDisableThinking = null;
         try {
             Gson gson = new Gson();
             JsonObject payload = gson.fromJson(content, JsonObject.class);
@@ -169,6 +171,7 @@ public class SessionHandler extends BaseMessageHandler {
             }
 
             requestedReasoningEffort = extractReasoningEffort(payload);
+            requestedDisableThinking = extractDisableThinking(payload);
         } catch (Exception e) {
             // If parsing fails, treat content as plain text (backward compatibility)
             LOG.debug("[SessionHandler] Message is plain text, not JSON: " + e.getMessage());
@@ -180,6 +183,7 @@ public class SessionHandler extends BaseMessageHandler {
         final List<String> finalFileTagPaths = fileTagPaths;
         final String finalRequestedPermissionMode = requestedPermissionMode;
         final String finalRequestedReasoningEffort = requestedReasoningEffort;
+        final Boolean finalRequestedDisableThinking = requestedDisableThinking;
 
         CompletableFuture.runAsync(() -> {
             String currentWorkingDir = determineWorkingDirectory();
@@ -198,7 +202,8 @@ public class SessionHandler extends BaseMessageHandler {
 
             // [FIX] Pass agent prompt and file tags directly to session
             context.getSession().send(finalPrompt, finalAgentPrompt, finalFileTagPaths,
-                            finalRequestedPermissionMode, finalRequestedReasoningEffort)
+                            finalRequestedPermissionMode, finalRequestedReasoningEffort,
+                            finalRequestedDisableThinking)
                 .exceptionally(ex -> {
                     LOG.error("Failed to send message", ex);
                     if (project != null) {
@@ -249,6 +254,7 @@ public class SessionHandler extends BaseMessageHandler {
             String agentPrompt = null;
             String requestedPermissionMode = null;
             String requestedReasoningEffort = null;
+            Boolean requestedDisableThinking = null;
             if (payload != null && payload.has("agent") && !payload.get("agent").isJsonNull()) {
                 JsonObject agent = payload.getAsJsonObject("agent");
                 if (agent.has("prompt") && !agent.get("prompt").isJsonNull()) {
@@ -284,9 +290,10 @@ public class SessionHandler extends BaseMessageHandler {
             }
 
             requestedReasoningEffort = extractReasoningEffort(payload);
+            requestedDisableThinking = extractDisableThinking(payload);
 
             sendMessageWithAttachments(text, atts, agentPrompt, fileTagPaths, requestedPermissionMode,
-                    requestedReasoningEffort);
+                    requestedReasoningEffort, requestedDisableThinking);
         } catch (Exception e) {
             LOG.error("[SessionHandler] 解析附件负载失败: " + e.getMessage(), e);
             handleSendMessage(content);
@@ -303,7 +310,8 @@ public class SessionHandler extends BaseMessageHandler {
         String agentPrompt,
         List<String> fileTagPaths,
         String requestedPermissionMode,
-        String requestedReasoningEffort
+        String requestedReasoningEffort,
+        Boolean requestedDisableThinking
     ) {
         // Version check (consistent with handleSendMessage)
         String nodeVersion = this.resolveNodeVersion();
@@ -326,6 +334,7 @@ public class SessionHandler extends BaseMessageHandler {
         final List<String> finalFileTagPaths = fileTagPaths;
         final String finalRequestedPermissionMode = requestedPermissionMode;
         final String finalRequestedReasoningEffort = requestedReasoningEffort;
+        final Boolean finalRequestedDisableThinking = requestedDisableThinking;
 
         CompletableFuture.runAsync(() -> {
             String currentWorkingDir = determineWorkingDirectory();
@@ -343,7 +352,8 @@ public class SessionHandler extends BaseMessageHandler {
 
             // [FIX] Pass agent prompt and file tags directly to session
             context.getSession().send(prompt, attachments, finalAgentPrompt, finalFileTagPaths,
-                            finalRequestedPermissionMode, finalRequestedReasoningEffort)
+                            finalRequestedPermissionMode, finalRequestedReasoningEffort,
+                            finalRequestedDisableThinking)
                 .exceptionally(ex -> {
                     LOG.error("Failed to send message with attachments", ex);
                     if (project != null) {
@@ -425,6 +435,20 @@ public class SessionHandler extends BaseMessageHandler {
             return null;
         }
         return payload.get("reasoningEffort").getAsString();
+    }
+
+    static Boolean extractDisableThinking(JsonObject payload) {
+        if (payload == null || !payload.has("disableThinking")) {
+            return null;
+        }
+        JsonElement disableThinking = payload.get("disableThinking");
+        if (disableThinking == null || !disableThinking.isJsonPrimitive()) {
+            return null;
+        }
+        if (!disableThinking.getAsJsonPrimitive().isBoolean()) {
+            return null;
+        }
+        return disableThinking.getAsBoolean();
     }
 
     /**

@@ -440,6 +440,22 @@ public class QwenMateSession {
     }
 
     /**
+     * Send a message with a specific agent prompt, file tags, requested permission mode,
+     * requested reasoning effort, and requested disableThinking flag.
+     */
+    public CompletableFuture<Void> send(
+            String input,
+            String agentPrompt,
+            List<String> fileTagPaths,
+            String requestedPermissionMode,
+            String requestedReasoningEffort,
+            Boolean requestedDisableThinking
+    ) {
+        return send(input, null, agentPrompt, fileTagPaths, requestedPermissionMode,
+                requestedReasoningEffort, requestedDisableThinking);
+    }
+
+    /**
      * Send a message with attachments using global agent settings.
      *
      * @deprecated Use {@link #send(String, List, String)} with explicit agent prompt instead.
@@ -503,6 +519,23 @@ public class QwenMateSession {
             String requestedPermissionMode,
             String requestedReasoningEffort
     ) {
+        return send(input, attachments, agentPrompt, fileTagPaths, requestedPermissionMode,
+                requestedReasoningEffort, null);
+    }
+
+    /**
+     * Send a message with attachments, agent prompt, file tags, requested permission mode,
+     * requested reasoning effort, and requested disableThinking flag.
+     */
+    public CompletableFuture<Void> send(
+            String input,
+            List<Attachment> attachments,
+            String agentPrompt,
+            List<String> fileTagPaths,
+            String requestedPermissionMode,
+            String requestedReasoningEffort,
+            Boolean requestedDisableThinking
+    ) {
         lastTurnStartedAtMillis = System.currentTimeMillis();
         // Reset the manual-interrupt flag at the start of a new turn so that
         // a fresh send is not mistaken for a user-initiated stop.
@@ -515,6 +548,7 @@ public class QwenMateSession {
         final List<String> finalFileTagPaths = fileTagPaths;
         final String finalRequestedPermissionMode = requestedPermissionMode;
         final String finalRequestedReasoningEffort = requestedReasoningEffort;
+        final Boolean finalRequestedDisableThinking = requestedDisableThinking;
 
         return launchChannel().thenCompose(chId -> {
             sendService.prepareContextCollector(contextCollector);
@@ -528,7 +562,8 @@ public class QwenMateSession {
                             finalAgentPrompt,
                             finalFileTagPaths,
                             finalRequestedPermissionMode,
-                            finalRequestedReasoningEffort
+                            finalRequestedReasoningEffort,
+                            finalRequestedDisableThinking
                     )
             );
         }).exceptionally(ex -> {
