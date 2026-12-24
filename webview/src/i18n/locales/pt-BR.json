@@ -133,7 +133,17 @@
     "loadEarlierTurns": "Load earlier turns",
     "loadEarlierTurnsFailed": "Failed to load earlier turns. Click to retry",
     "loadingEarlierTurns": "Loading earlier turns…",
-    "planModeEnabled": "Plan mode enabled"
+    "planModeEnabled": "Plan mode enabled",
+    "processSummary": {
+      "completed": "{{count}} etapas concluídas",
+      "thinkingCount": "Raciocínio",
+      "commandCount": "Comandos",
+      "editCount": "Edições",
+      "readSearchCount": "Leitura/Busca",
+      "retryBadge": "Tentar novamente",
+      "expand": "Expandir",
+      "collapse": "Recolher"
+    }
   },
   "settings": {
     "title": "Configurações",
@@ -956,6 +966,39 @@
       "tokensLabel": "tokens consumed",
       "updatedAt": "Updated at {{time}}",
       "versionUnknown": "not detected"
+    },
+    "nav": {
+      "general": "Geral",
+      "modelsRuntime": "Modelos e runtime",
+      "aiFeatures": "Recursos de IA",
+      "mcp": "MCP",
+      "library": "Biblioteca",
+      "usage": "Uso"
+    },
+    "general": {
+      "appearanceCardTitle": "Aparência",
+      "interactionCardTitle": "Interação",
+      "autoCollapseProcessLabel": "Recolher automaticamente as etapas do processo",
+      "autoCollapseProcessDesc": "Recolhe automaticamente as etapas intermediárias do processo em turnos concluídos e sessões do histórico. Você pode expandi-las manualmente a qualquer momento para ver os detalhes."
+    },
+    "font": {
+      "modeModernPreset": "Predefinição moderna (Geist)",
+      "modeModernPresetHint": "Fontes variáveis Geist integradas, carregadas offline com fallbacks CJK ajustados.",
+      "woff2SupportedHint": "Suporta arquivos de fonte .woff2, .woff, .ttf e .otf."
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "Saúde do runtime",
+      "expandEnv": "Expandir variáveis de ambiente",
+      "collapseEnv": "Recolher variáveis de ambiente"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "Geração de mensagens de commit",
+      "promptEnhancerCardTitle": "Aprimoramento de prompts"
+    },
+    "library": {
+      "tabAgents": "Agentes",
+      "tabSkills": "Habilidades",
+      "tabPrompts": "Prompts"
     }
   },
   "permission": {
@@ -1057,7 +1100,8 @@
       "restartSuccess": "Daemon parado; uma nova instância iniciará automaticamente na próxima mensagem",
       "killFailed": "Falha ao encerrar: {{error}}",
       "activeRequests": "{{count}} em andamento"
-    }
+    },
+    "autoCollapseProcess": "Recolher processo automaticamente"
   },
   "markdown": {
     "copyCode": "Copiar código",
@@ -1330,7 +1374,11 @@
       "untitled": "Constatação sem título"
     },
     "agent": "Agent",
-    "agentGroupToggle": "Toggle agent group details"
+    "agentGroupToggle": "Toggle agent group details",
+    "status": {
+      "interrupted": "Interrompido"
+    },
+    "saveMemory": "Salvar memória"
   },
   "subagent": {
     "process": {

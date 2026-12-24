@@ -219,14 +219,24 @@ export interface ToolTargetInfo {
 
 export const resolveToolTarget = (input: ToolInput, name?: string): ToolTargetInfo | undefined => {
   const normalizedInput = normalizeToolInput(name, input) ?? input;
-  const workdir = typeof input.workdir === 'string' ? input.workdir : undefined;
+  const lowerName = normalizeToolName(name ?? '');
+  const workdir = (typeof input.workdir === 'string' ? input.workdir : undefined) ??
+    (lowerName !== 'list_directory' && typeof input.dir_path === 'string' ? input.dir_path : undefined) ??
+    (typeof input.cwd === 'string' ? input.cwd : undefined) ??
+    (typeof input.directory === 'string' ? input.directory : undefined);
+  const firstPathsEntry = Array.isArray(normalizedInput.paths) && typeof normalizedInput.paths[0] === 'string'
+    ? normalizedInput.paths[0]
+    : undefined;
+
   const standardPath =
     (typeof normalizedInput.file_path === 'string' ? normalizedInput.file_path : undefined) ??
     (typeof normalizedInput.path === 'string' ? normalizedInput.path : undefined) ??
+    firstPathsEntry ??
+    (lowerName === 'list_directory' && typeof normalizedInput.dir_path === 'string'
+      ? normalizedInput.dir_path
+      : undefined) ??
     (typeof normalizedInput.target_file === 'string' ? normalizedInput.target_file : undefined) ??
     (typeof normalizedInput.notebook_path === 'string' ? normalizedInput.notebook_path : undefined);
-
-  const lowerName = normalizeToolName(name ?? '');
 
   // Handle apply_patch tool - extract file path from patch content
   if (lowerName === 'apply_patch') {

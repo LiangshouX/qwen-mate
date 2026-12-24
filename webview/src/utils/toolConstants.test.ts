@@ -4,6 +4,9 @@ import {
   isToolName,
   FILE_MODIFY_TOOL_NAMES,
   EDIT_TOOL_NAMES,
+  READ_TOOL_NAMES,
+  BASH_TOOL_NAMES,
+  SEARCH_TOOL_NAMES,
 } from './toolConstants';
 
 describe('normalizeToolName', () => {
@@ -43,5 +46,24 @@ describe('FILE_MODIFY_TOOL_NAMES', () => {
 describe('EDIT_TOOL_NAMES', () => {
   it('routes Search Replace to edit tool UI grouping', () => {
     expect(isToolName('Search Replace', EDIT_TOOL_NAMES)).toBe(true);
+  });
+
+  it('recognizes Qwen write_file as an edit tool', () => {
+    expect(isToolName('write_file', EDIT_TOOL_NAMES)).toBe(true);
+  });
+});
+
+describe('Qwen Code CLI tool names', () => {
+  it('registers run_shell_command as a bash tool', () => {
+    expect(isToolName('run_shell_command', BASH_TOOL_NAMES)).toBe(true);
+  });
+
+  it('registers read_many_files as a read tool', () => {
+    expect(isToolName('read_many_files', READ_TOOL_NAMES)).toBe(true);
+  });
+
+  it('registers grep_search and list_directory as search tools', () => {
+    expect(isToolName('grep_search', SEARCH_TOOL_NAMES)).toBe(true);
+    expect(isToolName('list_directory', SEARCH_TOOL_NAMES)).toBe(true);
   });
 });

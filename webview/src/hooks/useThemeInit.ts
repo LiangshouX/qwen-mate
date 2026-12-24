@@ -5,6 +5,7 @@ import {
   isValidHexColor,
 } from '../utils/chatBarTheme';
 import { applyDocumentTheme, clearInjectedPageBackground } from '../utils/documentTheme';
+import { ensureModernPresetFontConfig } from '../utils/fontConfigCss';
 import { FONT_SIZE_LEVEL_STORAGE_KEY, fontSizeLevelToScale, parseFontSizeLevel } from '../utils/fontScale';
 
 /**
@@ -52,6 +53,10 @@ export function useThemeInit() {
     // Initialize font scaling (default and level->scale mapping live in utils/fontScale.ts)
     const fontSizeLevel = parseFontSizeLevel(localStorage.getItem(FONT_SIZE_LEVEL_STORAGE_KEY));
     document.documentElement.style.setProperty('--font-scale', fontSizeLevelToScale(fontSizeLevel).toString());
+
+    // First-paint font foundation: inject bundled Geist @font-face + CJK
+    // fallback stacks unless an explicit config was already applied by Java.
+    ensureModernPresetFontConfig();
 
     // Initialize chat background color (validate hex format before applying)
     const savedChatBgColor = localStorage.getItem('chatBgColor');

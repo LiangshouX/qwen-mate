@@ -133,7 +133,17 @@
     "loadEarlierTurns": "Load earlier turns",
     "loadEarlierTurnsFailed": "Failed to load earlier turns. Click to retry",
     "loadingEarlierTurns": "Loading earlier turns…",
-    "planModeEnabled": "Plan mode enabled"
+    "planModeEnabled": "Plan mode enabled",
+    "processSummary": {
+      "completed": "{{count}} चरण पूर्ण",
+      "thinkingCount": "सोच",
+      "commandCount": "कमांड",
+      "editCount": "संपादन",
+      "readSearchCount": "पठन/खोज",
+      "retryBadge": "पुनः प्रयास",
+      "expand": "विस्तार करें",
+      "collapse": "संक्षिप्त करें"
+    }
   },
   "settings": {
     "title": "सेटिंग्स",
@@ -956,6 +966,39 @@
       "tokensLabel": "tokens consumed",
       "updatedAt": "Updated at {{time}}",
       "versionUnknown": "not detected"
+    },
+    "nav": {
+      "general": "सामान्य",
+      "modelsRuntime": "मॉडल और रनटाइम",
+      "aiFeatures": "AI सुविधाएँ",
+      "mcp": "MCP",
+      "library": "लाइब्रेरी",
+      "usage": "उपयोग"
+    },
+    "general": {
+      "appearanceCardTitle": "दिखावट",
+      "interactionCardTitle": "इंटरैक्शन",
+      "autoCollapseProcessLabel": "प्रक्रिया चरणों को स्वतः संक्षिप्त करें",
+      "autoCollapseProcessDesc": "तय हो चुके टर्न और इतिहास सत्रों में मध्यवर्ती प्रक्रिया चरणों को स्वतः संक्षिप्त करें। विवरण देखने के लिए किसी भी समय मैन्युअल रूप से विस्तार करें।"
+    },
+    "font": {
+      "modeModernPreset": "आधुनिक प्रीसेट (Geist)",
+      "modeModernPresetHint": "अंतर्निहित Geist वैरिएबल फ़ॉन्ट, ऑफ़लाइन लोड और अनुकूलित CJK फ़ॉलबैक के साथ।",
+      "woff2SupportedHint": ".woff2, .woff, .ttf और .otf फ़ॉन्ट फ़ाइलें समर्थित हैं।"
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "रनटाइम स्वास्थ्य",
+      "expandEnv": "पर्यावरण चर दिखाएँ",
+      "collapseEnv": "पर्यावरण चर छिपाएँ"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "कमिट संदेश जनरेशन",
+      "promptEnhancerCardTitle": "प्रॉम्प्ट एन्हांसर"
+    },
+    "library": {
+      "tabAgents": "एजेंट",
+      "tabSkills": "कौशल",
+      "tabPrompts": "प्रॉम्प्ट"
     }
   },
   "permission": {
@@ -1057,7 +1100,8 @@
       "restartSuccess": "डेमन रोका गया; अगले संदेश पर नया उदाहरण स्वतः शुरू होगा",
       "killFailed": "समाप्त करने में विफल: {{error}}",
       "activeRequests": "{{count}} चालू"
-    }
+    },
+    "autoCollapseProcess": "प्रक्रिया स्वतः संक्षिप्त करें"
   },
   "markdown": {
     "copyCode": "कोड कॉपी करें",
@@ -1330,7 +1374,11 @@
     "agentGroupToggle": "Toggle agent group details",
     "editLocationsSuffix": " more",
     "updatePlan": "Update Plan",
-    "applyPatch": "Apply Patch"
+    "applyPatch": "Apply Patch",
+    "status": {
+      "interrupted": "बाधित"
+    },
+    "saveMemory": "मेमोरी सहेजें"
   },
   "subagent": {
     "process": {

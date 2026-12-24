@@ -20,7 +20,9 @@ import {
   FONT_SIZE_LEVEL_STORAGE_KEY,
   fontSizeLevelToScale,
   parseFontSizeLevel,
+  scaleToRootFontSizePx,
 } from './utils/fontScale';
+import { applyResolvedFontConfig, type ResolvedFontConfigPayload } from './utils/fontConfigCss';
 import {
   advanceSurfaceDamagePulse,
   beginSurfaceDamagePulse,
@@ -123,14 +125,11 @@ if (enableVConsole) {
  * Apply IDEA editor font configuration to CSS variables
  */
 /**
- * JCEF (macOS) may occasionally render with an incorrect zoom/layout after the IDE
- * stays in background / screen-off for a while. The UI uses CSS `zoom` with an
- * inverse `vw/vh` container size to implement font scaling. If the zoom is not
- * applied correctly after resume, the container becomes smaller than the viewport,
- * leaving blank areas and causing "misalignment".
- *
- * This recovery nudges Chromium/JCEF to re-apply the expected zoom and triggers
- * a resize recalculation for components relying on window size.
+ * JCEF (macOS) may occasionally render with an incorrect scale/layout after the IDE
+ * stays in background / screen-off for a while. Font scaling is driven by the
+ * root `html` font-size (`calc(13px * var(--font-scale))`) rather than a CSS
+ * `zoom` on `#app`. If the computed root font-size drifts after resume, this
+ * recovery re-applies the expected `--font-scale` and triggers a repaint/resize.
  */
 function setupScaleRecovery() {
   const getExpectedScale = (): string => {
@@ -147,30 +146,29 @@ function setupScaleRecovery() {
 
   const forceReapply = (reason: string) => {
     const expected = getExpectedScale();
-    const app = document.getElementById('app');
-    const computedZoom = app
-      ? (getComputedStyle(app) as CSSStyleDeclaration & { zoom?: string }).zoom
-      : '';
+    const root = document.documentElement;
     const expectedNumber = Number.parseFloat(expected);
-    const computedNumber = Number.parseFloat(computedZoom || '');
-    const needsZoomNudge = !!app
-      && Number.isFinite(expectedNumber)
-      && (!Number.isFinite(computedNumber) || Math.abs(computedNumber - expectedNumber) > 0.01);
+    const expectedFontSize = scaleToRootFontSizePx(Number.isFinite(expectedNumber) ? expectedNumber : 1);
 
-    // Re-set the CSS variable to ensure width/height calc(100vw/scale) is refreshed.
-    document.documentElement.style.setProperty('--font-scale', expected);
+    // Re-set the CSS variable to ensure the root font-size calc refreshes.
+    root.style.setProperty('--font-scale', expected);
+    const computedFontSize = Number.parseFloat(getComputedStyle(root).fontSize || '');
+    const needsFontScaleNudge = Number.isFinite(expectedFontSize)
+      && (!Number.isFinite(computedFontSize) || Math.abs(computedFontSize - expectedFontSize) > 0.5);
+
     const completeRecovery = () => {
       debugLog('[ScaleRecovery] Applied scale recovery:', {
         reason,
         expected,
-        computedZoom,
-        needsZoomNudge,
+        expectedFontSize,
+        computedFontSize,
+        needsFontScaleNudge,
       });
       lastRecoveryAt = Date.now();
     };
-    if (needsZoomNudge) {
-      // The shared coordinator is the sole inline-zoom writer. If an OSR pulse is
-      // active this request remains coalesced until that exact token settles.
+    if (needsFontScaleNudge) {
+      // The shared coordinator is the sole inline repaint writer. If an OSR pulse
+      // is active this request remains coalesced until that exact token settles.
       forceWebviewRepaint(`scale-recovery:${reason}`, completeRecovery);
       return;
     }
@@ -242,11 +240,7 @@ let latestEditorFontConfig: {
   fallbackFonts?: string[];
 } | null = null;
 
-let latestUiFontConfig: UiFontConfig | null = null;
 let latestCodeFontConfig: CodeFontConfig | null = null;
-
-const UI_FONT_STYLE_ELEMENT_ID = 'qwen-mate-ui-font-face-style';
-const CODE_FONT_STYLE_ELEMENT_ID = 'qwen-mate-code-font-face-style';
 
 function escapeCssFontName(name: string): string {
   return name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -276,103 +270,14 @@ function buildFontFamilyValue(
   return fontParts.join(', ');
 }
 
-let currentUiFontBlobUrl: string | null = null;
-let currentCodeFontBlobUrl: string | null = null;
-
-function escapeCssUrl(url: string): string {
-  return url.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n|\r/g, '');
-}
-
-function createFontBlobUrl(base64: string, format: string): string {
-  const mimeType = format === 'opentype' ? 'font/opentype' : 'font/truetype';
-  const binaryString = atob(base64);
-  const bytes = new Uint8Array(binaryString.length);
-  for (let i = 0; i < binaryString.length; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
-  const blob = new Blob([bytes], { type: mimeType });
-  return URL.createObjectURL(blob);
-}
-
-function setUiFontFaceStyle(config: UiFontConfig) {
-  let styleElement = document.getElementById(UI_FONT_STYLE_ELEMENT_ID) as HTMLStyleElement | null;
-  if (!styleElement) {
-    styleElement = document.createElement('style');
-    styleElement.id = UI_FONT_STYLE_ELEMENT_ID;
-    document.head.appendChild(styleElement);
-  }
-
-  // Revoke previous blob URL to free memory
-  if (currentUiFontBlobUrl) {
-    URL.revokeObjectURL(currentUiFontBlobUrl);
-    currentUiFontBlobUrl = null;
-  }
-
-  if (!config.fontUrl && (!config.fontBase64 || !config.fontFormat)) {
-    styleElement.textContent = '';
-    return;
-  }
-
-  const fontFormat = config.fontFormat || 'truetype';
-  let fontSourceUrl = config.fontUrl;
-  if (!fontSourceUrl && config.fontBase64) {
-    fontSourceUrl = createFontBlobUrl(config.fontBase64, fontFormat);
-    currentUiFontBlobUrl = fontSourceUrl;
-  }
-
-  const familyName = escapeCssFontName(config.fontFamily);
-  styleElement.textContent =
-    `@font-face { font-family: '${familyName}'; font-style: normal; font-weight: 100 900;` +
-    ` font-display: swap; src: url("${escapeCssUrl(fontSourceUrl || '')}") format('${fontFormat}'); }`;
-}
-
-function setCodeFontFaceStyle(config: CodeFontConfig) {
-  let styleElement = document.getElementById(CODE_FONT_STYLE_ELEMENT_ID) as HTMLStyleElement | null;
-  if (!styleElement) {
-    styleElement = document.createElement('style');
-    styleElement.id = CODE_FONT_STYLE_ELEMENT_ID;
-    document.head.appendChild(styleElement);
-  }
-
-  if (currentCodeFontBlobUrl) {
-    URL.revokeObjectURL(currentCodeFontBlobUrl);
-    currentCodeFontBlobUrl = null;
-  }
-
-  if (!config.fontUrl && (!config.fontBase64 || !config.fontFormat)) {
-    styleElement.textContent = '';
-    return;
-  }
-
-  const fontFormat = config.fontFormat || 'truetype';
-  let fontSourceUrl = config.fontUrl;
-  if (!fontSourceUrl && config.fontBase64) {
-    fontSourceUrl = createFontBlobUrl(config.fontBase64, fontFormat);
-    currentCodeFontBlobUrl = fontSourceUrl;
-  }
-
-  const familyName = escapeCssFontName(config.fontFamily);
-  styleElement.textContent =
-    `@font-face { font-family: '${familyName}'; font-style: normal; font-weight: 100 900;` +
-    ` font-display: swap; src: url("${escapeCssUrl(fontSourceUrl || '')}") format('${fontFormat}'); }`;
-}
-
-function syncFontFamilies() {
+function syncEditorFontFamilyAlias() {
   const root = document.documentElement;
-  if (latestUiFontConfig) {
-    root.style.setProperty('--qwen-mate-ui-font-family', buildFontFamilyValue({
-      fontFamily: latestUiFontConfig.fontFamily,
-      fallbackFonts: latestUiFontConfig.fallbackFonts,
-    }, { appendMonospaceFallback: false, appendSansSerifFallback: true }));
-  }
-
   const codeSourceConfig = latestCodeFontConfig || latestEditorFontConfig;
   if (codeSourceConfig) {
     const codeFontFamilyValue = buildFontFamilyValue({
       fontFamily: codeSourceConfig.fontFamily,
       fallbackFonts: codeSourceConfig.fallbackFonts ?? latestEditorFontConfig?.fallbackFonts,
     });
-    root.style.setProperty('--qwen-mate-code-font-family', codeFontFamilyValue);
     // Keep legacy variable in sync so existing components continue to pick up the effective code font.
     root.style.setProperty('--idea-editor-font-family', codeFontFamilyValue);
   }
@@ -389,16 +294,24 @@ function applyEditorTypographyConfig(config: {
   root.style.setProperty('--qwen-mate-editor-font-family', buildFontFamilyValue(config));
   root.style.setProperty('--idea-editor-font-size', `${config.fontSize}px`);
   root.style.setProperty('--idea-editor-line-spacing', String(config.lineSpacing));
-  syncFontFamilies();
+  if (!latestCodeFontConfig) {
+    applyResolvedFontConfig('code', {
+      mode: 'followEditor',
+      effectiveMode: 'followEditor',
+      fontFamily: config.fontFamily,
+      fallbackFonts: config.fallbackFonts,
+      fontSize: config.fontSize,
+      lineSpacing: config.lineSpacing,
+    } satisfies ResolvedFontConfigPayload);
+  }
+  syncEditorFontFamilyAlias();
 }
 
 function applyUiFontConfig(config: UiFontConfig | string) {
   const normalizedConfig: UiFontConfig =
     typeof config === 'string' ? JSON.parse(config) as UiFontConfig : config;
 
-  latestUiFontConfig = normalizedConfig;
-  setUiFontFaceStyle(normalizedConfig);
-  syncFontFamilies();
+  applyResolvedFontConfig('ui', normalizedConfig as unknown as ResolvedFontConfigPayload);
 }
 
 function applyCodeFontConfig(config: CodeFontConfig | string) {
@@ -406,8 +319,8 @@ function applyCodeFontConfig(config: CodeFontConfig | string) {
     typeof config === 'string' ? JSON.parse(config) as CodeFontConfig : config;
 
   latestCodeFontConfig = normalizedConfig;
-  setCodeFontFaceStyle(normalizedConfig);
-  syncFontFamilies();
+  applyResolvedFontConfig('code', normalizedConfig as unknown as ResolvedFontConfigPayload);
+  syncEditorFontFamilyAlias();
 }
 
 // Register the applyIdeaFontConfig function
@@ -653,6 +566,19 @@ if (typeof window !== 'undefined' && !window.updatePermissionDialogTimeout) {
   window.updatePermissionDialogTimeout = (json: string) => {
     debugLog('[Main] Storing pending permission dialog timeout, length=' + (json ? json.length : 0));
     window.__pendingPermissionDialogTimeout = json;
+  };
+}
+
+// Pre-register updateAutoCollapseProcessEnabled for early backend responses
+if (typeof window !== 'undefined' && !(window as Window & { updateAutoCollapseProcessEnabled?: unknown }).updateAutoCollapseProcessEnabled) {
+  debugLog('[Main] Pre-registering updateAutoCollapseProcessEnabled placeholder');
+  const w = window as Window & {
+    updateAutoCollapseProcessEnabled?: (json: string) => void;
+    __pendingAutoCollapseProcessEnabled?: string;
+  };
+  w.updateAutoCollapseProcessEnabled = (json: string) => {
+    debugLog('[Main] Storing pending auto collapse process enabled, length=' + (json ? json.length : 0));
+    w.__pendingAutoCollapseProcessEnabled = json;
   };
 }
 

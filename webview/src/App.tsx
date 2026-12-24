@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   useThemeInit,
@@ -11,11 +11,41 @@ import { AppHeader } from './components/AppHeader';
 import { AppSettingsOverlay } from './components/AppSettingsOverlay';
 import { AppChatArea } from './components/AppChatArea';
 import { AppDialogMounts } from './components/AppDialogMounts';
+import HistoryView from './components/history/HistoryView';
 import { useUIState } from './contexts/UIStateContext';
+import { useSession } from './contexts/SessionContext';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from './utils/permissionDialogTimeout';
+import { forceWebviewRepaint } from './utils/forceWebviewRepaint';
 import { createApplyHistoryModel } from './applyHistoryModel';
 import { useAppGlobalEffects } from './useAppGlobalEffects';
 import { useAppChatController } from './useAppChatController';
+
+const CHAT_SHELL_STYLE: React.CSSProperties = {
+  display: 'flex',
+  flex: 1,
+  minHeight: 0,
+  flexDirection: 'column',
+  overflow: 'hidden',
+};
+
+const HIDDEN_CHAT_SHELL_STYLE: React.CSSProperties = {
+  ...CHAT_SHELL_STYLE,
+  visibility: 'hidden',
+  pointerEvents: 'none',
+};
+
+const VIEW_OVERLAY_STYLE: React.CSSProperties = {
+  position: 'fixed',
+  inset: 0,
+  zIndex: 100,
+  isolation: 'isolate',
+  background: 'var(--bg-canvas)',
+  display: 'flex',
+  flexDirection: 'column',
+  opacity: 1,
+  transition: 'opacity 150ms ease',
+  animation: 'qm-view-overlay-fade-in 150ms ease-out',
+};
 
 const App = () => {
   const { t } = useTranslation();
@@ -24,6 +54,7 @@ const App = () => {
   // everything else from UIStateContext is consumed inside the extracted
   // components/hooks (same convention as ChatScreen / AppDialogs).
   const { toasts, dismissToast, currentView, addToast } = useUIState();
+  const { historyData } = useSession();
 
   // ── Permission dialog timeout (synced with backend config) ──
   const [permissionDialogTimeoutSeconds, setPermissionDialogTimeoutSeconds] = useState(DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS);
@@ -55,6 +86,25 @@ const App = () => {
   // command preloading, task-event recovery ──
   useAppGlobalEffects();
 
+  // ── View switch repaint pulse: after the new overlay/chats layout commits
+  // and paints for two frames, nudge JCEF OSR to drop stale regions ──
+  const previousViewRef = useRef(currentView);
+  useEffect(() => {
+    if (previousViewRef.current === currentView) return;
+    previousViewRef.current = currentView;
+    let firstFrame = 0;
+    let secondFrame = 0;
+    firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => {
+        forceWebviewRepaint(`view-change:${currentView}`);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+    };
+  }, [currentView]);
+
   const applyHistoryModel = createApplyHistoryModel({ modelState: model });
 
   // ── Chat orchestration: scroll/streaming, session management, bridge window
@@ -76,6 +126,7 @@ const App = () => {
   } = useAppChatController({ model, applyHistoryModel, setPermissionDialogTimeoutSeconds });
 
   const statusPanelExpanded = !userCollapsedRef.current;
+  const isChatView = currentView === 'chat';
 
   // ── Render ──
   return (
@@ -87,19 +138,13 @@ const App = () => {
         onUpdateHistoryTitle={updateHistoryTitle}
       />
 
-      {currentView === 'settings' ? (
-        <AppSettingsOverlay
-          currentProvider={model.currentProvider}
-          streamingEnabled={model.streamingEnabledSetting}
-          onStreamingEnabledChange={model.handleStreamingEnabledChange}
-          sendShortcut={model.sendShortcut}
-          onSendShortcutChange={model.handleSendShortcutChange}
-          autoOpenFileEnabled={model.autoOpenFileEnabled}
-          onAutoOpenFileEnabledChange={model.handleAutoOpenFileEnabledChange}
-          permissionDialogTimeoutSeconds={permissionDialogTimeoutSeconds}
-          onPermissionDialogTimeoutChange={setPermissionDialogTimeoutSeconds}
-        />
-      ) : (
+      {/* Keep-Alive: AppChatArea (and MessageList) never unmounts across views. */}
+      <div
+        style={isChatView ? CHAT_SHELL_STYLE : HIDDEN_CHAT_SHELL_STYLE}
+        aria-hidden={isChatView ? undefined : true}
+        inert={isChatView ? undefined : true}
+        data-app-chat-shell=""
+      >
         <AppChatArea
           mergedMessages={mergedMessages}
           sessionTitle={sessionTitle}
@@ -162,12 +207,39 @@ const App = () => {
           onReorderQueue={reorderMessageQueue}
           onEditFromQueue={handleEditQueuedMessage}
           onRestoreQueue={handleRestoreQueuedMessages}
-          onLoadSession={loadHistorySession}
-          onDeleteSession={deleteHistorySession}
-          onDeleteSessions={deleteHistorySessions}
-          onExportSession={exportHistorySession}
-          onToggleFavorite={toggleFavoriteSession}
-          onUpdateTitle={updateHistoryTitle}
+        />
+      </div>
+
+      {currentView === 'history' && (
+        <div
+          style={VIEW_OVERLAY_STYLE}
+          className="qm-view-overlay"
+          data-view-overlay="history"
+        >
+          <HistoryView
+            historyData={historyData}
+            currentProvider={model.currentProvider}
+            onLoadSession={loadHistorySession}
+            onDeleteSession={deleteHistorySession}
+            onDeleteSessions={deleteHistorySessions}
+            onExportSession={exportHistorySession}
+            onToggleFavorite={toggleFavoriteSession}
+            onUpdateTitle={updateHistoryTitle}
+          />
+        </div>
+      )}
+
+      {currentView === 'settings' && (
+        <AppSettingsOverlay
+          currentProvider={model.currentProvider}
+          streamingEnabled={model.streamingEnabledSetting}
+          onStreamingEnabledChange={model.handleStreamingEnabledChange}
+          sendShortcut={model.sendShortcut}
+          onSendShortcutChange={model.handleSendShortcutChange}
+          autoOpenFileEnabled={model.autoOpenFileEnabled}
+          onAutoOpenFileEnabledChange={model.handleAutoOpenFileEnabledChange}
+          permissionDialogTimeoutSeconds={permissionDialogTimeoutSeconds}
+          onPermissionDialogTimeoutChange={setPermissionDialogTimeoutSeconds}
         />
       )}
 

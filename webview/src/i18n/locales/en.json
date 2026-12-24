@@ -133,7 +133,17 @@
     "loadEarlierTurns": "Load earlier turns",
     "loadEarlierTurnsFailed": "Failed to load earlier turns. Click to retry",
     "loadingEarlierTurns": "Loading earlier turns…",
-    "planModeEnabled": "Plan mode enabled"
+    "planModeEnabled": "Plan mode enabled",
+    "processSummary": {
+      "completed": "Completed {{count}} steps",
+      "thinkingCount": "Thinking",
+      "commandCount": "Commands",
+      "editCount": "Edits",
+      "readSearchCount": "Read/Search",
+      "retryBadge": "Retry",
+      "expand": "Expand",
+      "collapse": "Collapse"
+    }
   },
   "settings": {
     "title": "Settings",
@@ -959,7 +969,40 @@
         "confirmExport": "Confirm Export"
       }
     },
-    "configure": "Configure"
+    "configure": "Configure",
+    "nav": {
+      "general": "General",
+      "modelsRuntime": "Models & Runtime",
+      "aiFeatures": "AI Features",
+      "mcp": "MCP",
+      "library": "Library",
+      "usage": "Usage"
+    },
+    "general": {
+      "appearanceCardTitle": "Appearance",
+      "interactionCardTitle": "Interaction",
+      "autoCollapseProcessLabel": "Auto-collapse process steps",
+      "autoCollapseProcessDesc": "Automatically collapse intermediate process steps in settled turns and history sessions. Expand them at any time to inspect details."
+    },
+    "font": {
+      "modeModernPreset": "Modern Preset (Geist)",
+      "modeModernPresetHint": "Bundled Geist variable fonts loaded offline with tuned CJK fallbacks.",
+      "woff2SupportedHint": "Supports .woff2, .woff, .ttf, and .otf font files."
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "Runtime Health",
+      "expandEnv": "Expand environment variables",
+      "collapseEnv": "Collapse environment variables"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "Commit Message Generation",
+      "promptEnhancerCardTitle": "Prompt Enhancer"
+    },
+    "library": {
+      "tabAgents": "Agents",
+      "tabSkills": "Skills",
+      "tabPrompts": "Prompts"
+    }
   },
   "history": {
     "title": "History",
@@ -1148,7 +1191,8 @@
       "restartSuccess": "Daemon stopped; a new instance will start automatically on the next message",
       "killFailed": "Kill failed: {{error}}",
       "activeRequests": "{{count}} in-flight"
-    }
+    },
+    "autoCollapseProcess": "Auto-collapse process"
   },
   "markdown": {
     "copyCode": "Copy code",
@@ -1421,7 +1465,11 @@
       "expandReport": "Expand findings report",
       "collapseReport": "Collapse findings report",
       "untitled": "Untitled finding"
-    }
+    },
+    "status": {
+      "interrupted": "Interrupted"
+    },
+    "saveMemory": "Save Memory"
   },
   "subagent": {
     "process": {

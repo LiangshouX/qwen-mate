@@ -13,6 +13,11 @@ import { isValidPermissionMode } from '../../../components/ChatInputBox/types';
 import { drainPendingSettings, startInitialSettingsRequest } from '../settingsBootstrap';
 import { clampPermissionDialogTimeoutSeconds } from '../../../utils/permissionDialogTimeout';
 import { isCliOnlyProvider, normalizeCliPermissionMode } from '../../providers/cliProviders';
+import { applyAutoCollapseProcessEnabledFromBridge } from '../../../contexts/UIStateContext';
+
+type WindowWithAutoCollapseCallback = Window & {
+  updateAutoCollapseProcessEnabled?: (jsonStr: string) => void;
+};
 
 export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): void {
   const {
@@ -197,6 +202,18 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
     } catch (error) {
       const errorName = error instanceof Error ? error.name : 'UnknownError';
       console.error(`[Frontend] Failed to parse permission dialog timeout payload: ${errorName}`);
+    }
+  };
+
+  (window as WindowWithAutoCollapseCallback).updateAutoCollapseProcessEnabled = (jsonStr: string) => {
+    try {
+      const data = JSON.parse(jsonStr);
+      const rawValue = typeof data === 'boolean' ? data : data?.autoCollapseProcessEnabled;
+      if (typeof rawValue === 'boolean') {
+        applyAutoCollapseProcessEnabledFromBridge(rawValue);
+      }
+    } catch (error) {
+      console.error('[Frontend] Failed to parse auto collapse process enabled:', error);
     }
   };
 

@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_FONT_SIZE_LEVEL,
   FONT_SIZE_LEVEL_STORAGE_KEY,
+  ROOT_FONT_SIZE_PX,
   fontSizeLevelToScale,
   isValidFontSizeLevel,
   parseFontSizeLevel,
+  scaleToRootFontSizePx,
 } from './fontScale';
 
 describe('isValidFontSizeLevel', () => {
@@ -33,6 +35,20 @@ describe('fontSizeLevelToScale', () => {
 
   it('falls back to 1.0 for unknown levels', () => {
     expect(fontSizeLevelToScale(99)).toBe(1.0);
+  });
+});
+
+describe('scaleToRootFontSizePx', () => {
+  it('derives the standard 13px root font size from the scale', () => {
+    expect(ROOT_FONT_SIZE_PX).toBe(13);
+    expect(scaleToRootFontSizePx(1)).toBe(13);
+    expect(scaleToRootFontSizePx(1.1)).toBeCloseTo(14.3);
+    expect(scaleToRootFontSizePx(0.8)).toBeCloseTo(10.4);
+  });
+
+  it('falls back to 100% for invalid scales', () => {
+    expect(scaleToRootFontSizePx(Number.NaN)).toBe(13);
+    expect(scaleToRootFontSizePx(0)).toBe(13);
   });
 });
 

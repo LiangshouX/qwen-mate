@@ -133,7 +133,17 @@
     "loadEarlierTurns": "加载更早消息",
     "loadEarlierTurnsFailed": "加载更早消息失败，点击重试",
     "loadingEarlierTurns": "正在加载更早消息…",
-    "planModeEnabled": "已启用计划模式"
+    "planModeEnabled": "已启用计划模式",
+    "processSummary": {
+      "completed": "已完成 {{count}} 个步骤",
+      "thinkingCount": "思考",
+      "commandCount": "命令",
+      "editCount": "编辑",
+      "readSearchCount": "读取/搜索",
+      "retryBadge": "重试",
+      "expand": "展开",
+      "collapse": "收起"
+    }
   },
   "settings": {
     "title": "设置",
@@ -959,7 +969,40 @@
         "confirmExport": "确认导出"
       }
     },
-    "configure": "配置"
+    "configure": "配置",
+    "nav": {
+      "general": "通用",
+      "modelsRuntime": "模型与运行时",
+      "aiFeatures": "AI 功能",
+      "mcp": "MCP",
+      "library": "资源库",
+      "usage": "用量"
+    },
+    "general": {
+      "appearanceCardTitle": "外观",
+      "interactionCardTitle": "交互",
+      "autoCollapseProcessLabel": "自动折叠过程步骤",
+      "autoCollapseProcessDesc": "在已落定的轮次和历史会话中自动折叠中间过程步骤，随时可手动展开查看详情。"
+    },
+    "font": {
+      "modeModernPreset": "现代预设 (Geist)",
+      "modeModernPresetHint": "内置 Geist 可变字体，离线加载并精调中文回退字体。",
+      "woff2SupportedHint": "支持 .woff2、.woff、.ttf 与 .otf 字体文件。"
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "运行时健康状态",
+      "expandEnv": "展开环境变量",
+      "collapseEnv": "收起环境变量"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "提交信息生成",
+      "promptEnhancerCardTitle": "提示词增强"
+    },
+    "library": {
+      "tabAgents": "智能体",
+      "tabSkills": "技能",
+      "tabPrompts": "提示词"
+    }
   },
   "history": {
     "title": "历史会话",
@@ -1148,7 +1191,8 @@
       "restartSuccess": "守护进程已关闭，下一条消息会自动启动新实例",
       "killFailed": "终止失败：{{error}}",
       "activeRequests": "{{count}} 个进行中"
-    }
+    },
+    "autoCollapseProcess": "自动折叠过程"
   },
   "markdown": {
     "copyCode": "复制代码",
@@ -1421,7 +1465,11 @@
       "expandReport": "展开审查发现",
       "collapseReport": "收起审查发现",
       "untitled": "未命名问题"
-    }
+    },
+    "status": {
+      "interrupted": "已中断"
+    },
+    "saveMemory": "保存记忆"
   },
   "subagent": {
     "process": {

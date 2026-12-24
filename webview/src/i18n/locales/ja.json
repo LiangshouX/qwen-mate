@@ -133,7 +133,17 @@
     "loadEarlierTurns": "Load earlier turns",
     "loadEarlierTurnsFailed": "Failed to load earlier turns. Click to retry",
     "loadingEarlierTurns": "Loading earlier turns…",
-    "planModeEnabled": "Plan mode enabled"
+    "planModeEnabled": "Plan mode enabled",
+    "processSummary": {
+      "completed": "{{count}} 個の手順を完了",
+      "thinkingCount": "思考",
+      "commandCount": "コマンド",
+      "editCount": "編集",
+      "readSearchCount": "読み取り/検索",
+      "retryBadge": "リトライ",
+      "expand": "展開",
+      "collapse": "折りたたむ"
+    }
   },
   "settings": {
     "title": "設定",
@@ -956,6 +966,39 @@
       "tokensLabel": "tokens consumed",
       "updatedAt": "Updated at {{time}}",
       "versionUnknown": "not detected"
+    },
+    "nav": {
+      "general": "一般",
+      "modelsRuntime": "モデルとランタイム",
+      "aiFeatures": "AI 機能",
+      "mcp": "MCP",
+      "library": "ライブラリ",
+      "usage": "使用量"
+    },
+    "general": {
+      "appearanceCardTitle": "外観",
+      "interactionCardTitle": "操作",
+      "autoCollapseProcessLabel": "プロセス手順を自動的に折りたたむ",
+      "autoCollapseProcessDesc": "確定したターンや履歴セッションで中間プロセス手順を自動的に折りたたみます。いつでも手動で展開して詳細を確認できます。"
+    },
+    "font": {
+      "modeModernPreset": "モダンプリセット (Geist)",
+      "modeModernPresetHint": "組み込みの Geist 可変フォントをオフラインで読み込み、CJK フォールバックを最適化します。",
+      "woff2SupportedHint": ".woff2、.woff、.ttf、.otf フォントファイルに対応しています。"
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "ランタイムの状態",
+      "expandEnv": "環境変数を表示",
+      "collapseEnv": "環境変数を隠す"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "コミットメッセージ生成",
+      "promptEnhancerCardTitle": "プロンプト強化"
+    },
+    "library": {
+      "tabAgents": "エージェント",
+      "tabSkills": "スキル",
+      "tabPrompts": "プロンプト"
     }
   },
   "permission": {
@@ -1057,7 +1100,8 @@
       "restartSuccess": "デーモンを停止しました。次のメッセージで新しいインスタンスが自動起動します",
       "killFailed": "終了失敗: {{error}}",
       "activeRequests": "進行中 {{count}} 件"
-    }
+    },
+    "autoCollapseProcess": "プロセスを自動的に折りたたむ"
   },
   "markdown": {
     "copyCode": "コードをコピー",
@@ -1330,7 +1374,11 @@
     "agentGroupToggle": "Toggle agent group details",
     "editLocationsSuffix": " more",
     "updatePlan": "Update Plan",
-    "applyPatch": "Apply Patch"
+    "applyPatch": "Apply Patch",
+    "status": {
+      "interrupted": "中断されました"
+    },
+    "saveMemory": "メモリを保存"
   },
   "subagent": {
     "process": {

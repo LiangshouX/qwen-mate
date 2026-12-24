@@ -8,6 +8,10 @@
 
 import { sendBridgeEvent } from '../../utils/bridge';
 
+interface WindowWithAutoCollapseCallback extends Window {
+  updateAutoCollapseProcessEnabled?: (json: string) => void;
+}
+
 const MAX_RETRIES = 30;
 
 /**
@@ -30,6 +34,7 @@ export const startInitialSettingsRequest = (): void => {
       window.sendToJava('get_send_shortcut:');
       window.sendToJava('get_auto_open_file_enabled:');
       window.sendToJava('get_permission_dialog_timeout:');
+      window.sendToJava('get_auto_collapse_process_enabled:{}');
     } else {
       settingsRetryCount++;
       if (settingsRetryCount < MAX_RETRIES) {
@@ -130,6 +135,12 @@ export const drainPendingSettings = (): void => {
     const pending = w.__pendingPermissionDialogTimeout as string;
     delete w.__pendingPermissionDialogTimeout;
     window.updatePermissionDialogTimeout?.(pending);
+  }
+
+  if (w.__pendingAutoCollapseProcessEnabled) {
+    const pending = w.__pendingAutoCollapseProcessEnabled as string;
+    delete w.__pendingAutoCollapseProcessEnabled;
+    (window as WindowWithAutoCollapseCallback).updateAutoCollapseProcessEnabled?.(pending);
   }
 
   if (w.__pendingModeReceived) {

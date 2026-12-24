@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ToastAction, ToastMessage } from '../components/Toast';
 import type { SettingsTab } from '../components/settings/SettingsSidebar';
 import type { ProviderManageTab } from '../components/settings/ProviderTabSection';
 import type { ContextInfo, ViewMode } from '../hooks';
+import { sendToJava } from '../utils/bridge';
 import { DEFAULT_STATUS } from './MessagesContext';
 
 export interface UIStateContextValue {
@@ -14,6 +15,10 @@ export interface UIStateContextValue {
   /** Deep link into Settings → Providers sub-tab */
   settingsProviderSubTab: ProviderManageTab | undefined;
   setSettingsProviderSubTab: React.Dispatch<React.SetStateAction<ProviderManageTab | undefined>>;
+
+  // Chat process auto-collapse (persisted by Java backend, default true)
+  autoCollapseProcessEnabled: boolean;
+  setAutoCollapseProcessEnabled: (enabled: boolean) => void;
 
   // Toasts
   toasts: ToastMessage[];
@@ -36,6 +41,18 @@ export interface UIStateContextValue {
 
 const UIStateContext = createContext<UIStateContextValue | null>(null);
 
+type AutoCollapseBridgeListener = (enabled: boolean) => void;
+
+let autoCollapseBridgeListener: AutoCollapseBridgeListener | null = null;
+
+/**
+ * Applies a backend-originated `window.updateAutoCollapseProcessEnabled`
+ * payload to the mounted UIStateProvider without echoing a write back to Java.
+ */
+export function applyAutoCollapseProcessEnabledFromBridge(enabled: boolean): void {
+  autoCollapseBridgeListener?.(enabled);
+}
+
 /**
  * Provides view-level UI state: navigation (currentView), toast queue,
  * miscellaneous dialogs, active editor context info, and the chat input draft.
@@ -46,10 +63,30 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
   const [currentView, setCurrentView] = useState<ViewMode>('chat');
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [settingsProviderSubTab, setSettingsProviderSubTab] = useState<ProviderManageTab | undefined>(undefined);
+  const [autoCollapseProcessEnabled, setAutoCollapseProcessEnabledState] = useState<boolean>(true);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
   const [draftInput, setDraftInput] = useState<string>('');
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
+
+  const setAutoCollapseProcessEnabled = useCallback((enabled: boolean) => {
+    setAutoCollapseProcessEnabledState(enabled);
+    sendToJava('set_auto_collapse_process_enabled', JSON.stringify({ autoCollapseProcessEnabled: enabled }));
+  }, []);
+
+  // Register synchronously during commit (layout phase) so window bridge
+  // callbacks drained from child effects can already reach this provider.
+  useLayoutEffect(() => {
+    const listener: AutoCollapseBridgeListener = (enabled) => {
+      setAutoCollapseProcessEnabledState(enabled);
+    };
+    autoCollapseBridgeListener = listener;
+    return () => {
+      if (autoCollapseBridgeListener === listener) {
+        autoCollapseBridgeListener = null;
+      }
+    };
+  }, []);
 
   const addToast = useCallback((message: string, type: ToastMessage['type'] = 'info', action?: ToastAction) => {
     if (message === DEFAULT_STATUS || !message) return;
@@ -68,6 +105,7 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
       currentView, setCurrentView,
       settingsInitialTab, setSettingsInitialTab,
       settingsProviderSubTab, setSettingsProviderSubTab,
+      autoCollapseProcessEnabled, setAutoCollapseProcessEnabled,
       toasts, addToast, dismissToast, clearToasts,
       contextInfo, setContextInfo,
       draftInput, setDraftInput,
@@ -76,6 +114,7 @@ export function UIStateProvider({ children }: { children: ReactNode }) {
     [
       currentView, settingsInitialTab,
       settingsProviderSubTab,
+      autoCollapseProcessEnabled, setAutoCollapseProcessEnabled,
       toasts, addToast, dismissToast, clearToasts,
       contextInfo, draftInput,
       searchOpen,

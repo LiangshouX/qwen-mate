@@ -133,7 +133,17 @@
     "loadEarlierTurns": "Load earlier turns",
     "loadEarlierTurnsFailed": "Failed to load earlier turns. Click to retry",
     "loadingEarlierTurns": "Loading earlier turns…",
-    "planModeEnabled": "Plan mode enabled"
+    "planModeEnabled": "Plan mode enabled",
+    "processSummary": {
+      "completed": "{{count}} étapes terminées",
+      "thinkingCount": "Réflexion",
+      "commandCount": "Commandes",
+      "editCount": "Modifications",
+      "readSearchCount": "Lecture/Recherche",
+      "retryBadge": "Réessayer",
+      "expand": "Développer",
+      "collapse": "Réduire"
+    }
   },
   "settings": {
     "title": "Paramètres",
@@ -956,6 +966,39 @@
       "tokensLabel": "tokens consumed",
       "updatedAt": "Updated at {{time}}",
       "versionUnknown": "not detected"
+    },
+    "nav": {
+      "general": "Général",
+      "modelsRuntime": "Modèles et exécution",
+      "aiFeatures": "Fonctionnalités IA",
+      "mcp": "MCP",
+      "library": "Bibliothèque",
+      "usage": "Utilisation"
+    },
+    "general": {
+      "appearanceCardTitle": "Apparence",
+      "interactionCardTitle": "Interaction",
+      "autoCollapseProcessLabel": "Réduire automatiquement les étapes du processus",
+      "autoCollapseProcessDesc": "Réduit automatiquement les étapes intermédiaires du processus dans les tours finalisés et les sessions de l'historique. Vous pouvez les développer manuellement à tout moment pour consulter les détails."
+    },
+    "font": {
+      "modeModernPreset": "Préréglage moderne (Geist)",
+      "modeModernPresetHint": "Polices variables Geist intégrées, chargées hors ligne avec des polices CJK de secours optimisées.",
+      "woff2SupportedHint": "Prend en charge les fichiers de police .woff2, .woff, .ttf et .otf."
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "Santé de l'environnement d'exécution",
+      "expandEnv": "Afficher les variables d'environnement",
+      "collapseEnv": "Masquer les variables d'environnement"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "Génération des messages de commit",
+      "promptEnhancerCardTitle": "Amélioration des prompts"
+    },
+    "library": {
+      "tabAgents": "Agents",
+      "tabSkills": "Compétences",
+      "tabPrompts": "Prompts"
     }
   },
   "permission": {
@@ -1057,7 +1100,8 @@
       "restartSuccess": "Daemon arrêté ; une nouvelle instance démarrera automatiquement au prochain message",
       "killFailed": "Échec de la fin : {{error}}",
       "activeRequests": "{{count}} en cours"
-    }
+    },
+    "autoCollapseProcess": "Réduire le processus automatiquement"
   },
   "markdown": {
     "copyCode": "Copier le code",
@@ -1330,7 +1374,11 @@
     "agentGroupToggle": "Toggle agent group details",
     "editLocationsSuffix": " more",
     "updatePlan": "Update Plan",
-    "applyPatch": "Apply Patch"
+    "applyPatch": "Apply Patch",
+    "status": {
+      "interrupted": "Interrompu"
+    },
+    "saveMemory": "Enregistrer la mémoire"
   },
   "subagent": {
     "process": {

@@ -133,7 +133,17 @@
     "loadEarlierTurns": "Load earlier turns",
     "loadEarlierTurnsFailed": "Failed to load earlier turns. Click to retry",
     "loadingEarlierTurns": "Loading earlier turns…",
-    "planModeEnabled": "Plan mode enabled"
+    "planModeEnabled": "Plan mode enabled",
+    "processSummary": {
+      "completed": "Завершено шагов: {{count}}",
+      "thinkingCount": "Размышления",
+      "commandCount": "Команды",
+      "editCount": "Правки",
+      "readSearchCount": "Чтение/Поиск",
+      "retryBadge": "Повторить",
+      "expand": "Развернуть",
+      "collapse": "Свернуть"
+    }
   },
   "settings": {
     "title": "Настройки",
@@ -956,6 +966,39 @@
       "tokensLabel": "tokens consumed",
       "updatedAt": "Updated at {{time}}",
       "versionUnknown": "not detected"
+    },
+    "nav": {
+      "general": "Общие",
+      "modelsRuntime": "Модели и среда выполнения",
+      "aiFeatures": "AI-функции",
+      "mcp": "MCP",
+      "library": "Библиотека",
+      "usage": "Использование"
+    },
+    "general": {
+      "appearanceCardTitle": "Внешний вид",
+      "interactionCardTitle": "Взаимодействие",
+      "autoCollapseProcessLabel": "Автоматически сворачивать этапы процесса",
+      "autoCollapseProcessDesc": "Автоматически сворачивать промежуточные этапы процесса в завершённых раундах и сессиях истории. Вы можете в любой момент развернуть их вручную, чтобы посмотреть подробности."
+    },
+    "font": {
+      "modeModernPreset": "Современный пресет (Geist)",
+      "modeModernPresetHint": "Встроенные вариативные шрифты Geist загружаются офлайн с настроенными CJK-заменителями.",
+      "woff2SupportedHint": "Поддерживаются файлы шрифтов .woff2, .woff, .ttf и .otf."
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "Состояние среды выполнения",
+      "expandEnv": "Показать переменные среды",
+      "collapseEnv": "Скрыть переменные среды"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "Генерация сообщений коммитов",
+      "promptEnhancerCardTitle": "Улучшение промптов"
+    },
+    "library": {
+      "tabAgents": "Агенты",
+      "tabSkills": "Навыки",
+      "tabPrompts": "Промпты"
     }
   },
   "permission": {
@@ -1057,7 +1100,8 @@
       "restartSuccess": "Демон остановлен; новый экземпляр запустится автоматически при следующем сообщении",
       "killFailed": "Ошибка завершения: {{error}}",
       "activeRequests": "В работе: {{count}}"
-    }
+    },
+    "autoCollapseProcess": "Автосворачивание процесса"
   },
   "markdown": {
     "copyCode": "Копировать код",
@@ -1330,7 +1374,11 @@
     "agentGroupToggle": "Toggle agent group details",
     "editLocationsSuffix": " more",
     "updatePlan": "Update Plan",
-    "applyPatch": "Apply Patch"
+    "applyPatch": "Apply Patch",
+    "status": {
+      "interrupted": "Прервано"
+    },
+    "saveMemory": "Сохранить в память"
   },
   "subagent": {
     "process": {

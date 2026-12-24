@@ -1,33 +1,47 @@
 /* ==================== 主题变量定义 ==================== */
 /* 暗色主题（默认） */
 :root, [data-theme="dark"] {
-    /* 背景色 */
-    --bg-primary: #1e1e1e;
+    /* ==================== Precision Studio Semantic Tokens (Dark) ==================== */
+    --bg-canvas: #13151A;
+    --bg-surface-1: #181B22;
+    --bg-surface-2: #1F232D;
+    --bg-sidebar: #181B22;
+    --bg-user-bubble: #222733;
+    --border-subtle: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --accent-primary: #6366F1;
+    --accent-primary-hover: #818CF8;
+    --accent-primary-active: #4F46E5;
+    --accent-soft-bg: rgba(99, 102, 241, 0.14);
+    --accent-focus-ring: rgba(99, 102, 241, 0.45);
+    --status-ok: #10B981;
+    --status-run: #F59E0B;
+    --status-err: #EF4444;
+
+    /* 背景色（旧变量无损别名 -> Precision Studio Tokens） */
+    --bg-primary: var(--bg-canvas);
     --bg-chat: var(--bg-primary);
-    --bg-secondary: #252526;
-    --bg-tertiary: #2b2d31;
-    --bg-elevated: #2d2d2d;
-    --bg-hover: #35373c;
-    --bg-active: #37373d;
+    --bg-secondary: var(--bg-surface-1);
+    --bg-tertiary: var(--bg-surface-2);
+    --bg-elevated: var(--bg-surface-2);
+    --bg-hover: #20242F;
+    --bg-active: #262B38;
 
     /* 文字颜色 */
-    --text-primary: #cccccc;
-    --text-secondary: #e0e0e0;
-    --text-tertiary: #858585;
-    --text-muted: #666;
-    --text-placeholder: #6e6e6e;
+    --text-primary: #E2E5EC;
+    --text-secondary: #F1F3F7;
+    --text-tertiary: #98A1B3;
+    --text-muted: #7B8496;
+    --text-placeholder: #7B8496;
     --text-white: #ffffff;
 
-    /* 边框颜色 */
-    --border-primary: #333;
-    --border-secondary: #3e3e42;
-    --border-hover: #4a4a4f;
+    /* 边框颜色（旧变量无损别名 -> Precision Studio Tokens） */
+    --border-primary: var(--border-subtle);
+    --border-secondary: var(--border-strong);
+    --border-hover: var(--border-strong);
 
-    /* 强调色 */
-    --accent-primary: #007fd4;
-    --accent-primary-hover: #026ec1;
-    --accent-primary-active: #0060a0;
-    --accent-secondary: #4a90e2;
+    /* 强调色（旧变量无损别名 -> Precision Studio Tokens） */
+    --accent-secondary: #818CF8;
 
     /* 状态色 */
     --color-success: #4caf50;
@@ -37,9 +51,9 @@
     --color-info: #64b5f6;
 
     /* 特殊颜色 */
-    --color-link: #4a90e2;
+    --color-link: var(--accent-primary-hover);
     --color-code-bg: rgba(255, 255, 255, 0.1);
-    --color-user-bubble: #005fb8;
+    --color-user-bubble: var(--bg-user-bubble);
 
     /* 图表颜色 */
     --chart-gradient-start: #7c3aed;
@@ -111,8 +125,8 @@
     --color-warning-button-hover: #e65100;
 
     /* 消息颜色 */
-    --color-message-user-bg: #005fb8;
-    --color-message-user-text: #ffffff;
+    --color-message-user-bg: var(--bg-user-bubble);
+    --color-message-user-text: #F3F5FA;
     --color-message-user-code-bg: rgba(0, 0, 0, 0.2);
     --color-message-user-code-border: rgba(255, 255, 255, 0.1);
     --color-message-error-border: #d32f2f;
@@ -237,33 +251,47 @@
 
 /* 亮色主题 */
 [data-theme="light"] {
-    /* 背景色 */
-    --bg-primary: #ffffff;
+    /* ==================== Precision Studio Semantic Tokens (Light) ==================== */
+    --bg-canvas: #F8FAFC;
+    --bg-surface-1: #FFFFFF;
+    --bg-surface-2: #F1F5F9;
+    --bg-sidebar: #FFFFFF;
+    --bg-user-bubble: #EEF2FF;
+    --border-subtle: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --accent-primary: #4F46E5;
+    --accent-primary-hover: #4338CA;
+    --accent-primary-active: #3730A3;
+    --accent-soft-bg: rgba(79, 70, 229, 0.10);
+    --accent-focus-ring: rgba(79, 70, 229, 0.35);
+    --status-ok: #059669;
+    --status-run: #D97706;
+    --status-err: #DC2626;
+
+    /* 背景色（旧变量无损别名 -> Precision Studio Tokens） */
+    --bg-primary: var(--bg-canvas);
     --bg-chat: var(--bg-primary);
-    --bg-secondary: #f3f3f3;
-    --bg-tertiary: #e8e8e8;
-    --bg-elevated: #f5f5f5;
-    --bg-hover: #e0e0e0;
-    --bg-active: #d6d6d6;
+    --bg-secondary: var(--bg-surface-1);
+    --bg-tertiary: var(--bg-surface-2);
+    --bg-elevated: var(--bg-surface-2);
+    --bg-hover: #EEF2F7;
+    --bg-active: #E2E8F0;
 
     /* 文字颜色 */
-    --text-primary: #333333;
-    --text-secondary: #1a1a1a;
-    --text-tertiary: #666666;
-    --text-muted: #999999;
-    --text-placeholder: #a0a0a0;
+    --text-primary: #1E293B;
+    --text-secondary: #0F172A;
+    --text-tertiary: #64748B;
+    --text-muted: #94A3B8;
+    --text-placeholder: #94A3B8;
     --text-white: #ffffff;
 
-    /* 边框颜色 */
-    --border-primary: #d0d0d0;
-    --border-secondary: #c0c0c0;
-    --border-hover: #a0a0a0;
+    /* 边框颜色（旧变量无损别名 -> Precision Studio Tokens） */
+    --border-primary: var(--border-subtle);
+    --border-secondary: var(--border-strong);
+    --border-hover: var(--border-strong);
 
-    /* 强调色 */
-    --accent-primary: #0078d4;
-    --accent-primary-hover: #106ebe;
-    --accent-primary-active: #005a9e;
-    --accent-secondary: #2b88d8;
+    /* 强调色（旧变量无损别名 -> Precision Studio Tokens） */
+    --accent-secondary: #4338CA;
 
     /* 状态色 */
     --color-success: #107c10;
@@ -273,9 +301,9 @@
     --color-info: #0078d4;
 
     /* 特殊颜色 */
-    --color-link: #0066cc;
+    --color-link: var(--accent-primary);
     --color-code-bg: rgba(0, 0, 0, 0.05);
-    --color-user-bubble: #0078d4;
+    --color-user-bubble: var(--bg-user-bubble);
 
     /* 图表颜色 */
     --chart-gradient-start: #0078d4;
@@ -347,8 +375,8 @@
     --color-warning-button-hover: #ef6c00;
 
     /* 消息颜色 */
-    --color-message-user-bg: #0078d4;
-    --color-message-user-text: #ffffff;
+    --color-message-user-bg: var(--bg-user-bubble);
+    --color-message-user-text: #312E81;
     --color-message-user-code-bg: rgba(0, 0, 0, 0.15);
     --color-message-user-code-border: rgba(255, 255, 255, 0.2);
     --color-message-error-border: #c50f1f;

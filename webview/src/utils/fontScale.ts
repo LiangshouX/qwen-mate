@@ -5,6 +5,14 @@
 
 export const FONT_SIZE_LEVEL_STORAGE_KEY = 'fontSizeLevel';
 
+/** Base root font size (px) at 100% scale, multiplied by --font-scale in CSS. */
+export const ROOT_FONT_SIZE_PX = 13;
+
+export function scaleToRootFontSizePx(scale: number): number {
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  return ROOT_FONT_SIZE_PX * safeScale;
+}
+
 export const MIN_FONT_SIZE_LEVEL = 1;
 export const MAX_FONT_SIZE_LEVEL = 6;
 export const DEFAULT_FONT_SIZE_LEVEL = 3; // 100%

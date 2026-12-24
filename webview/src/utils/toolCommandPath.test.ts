@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { extractFilePathFromCommand, isFileViewingCommand, parseCommandType } from './toolCommandPath';
+import {
+  COMMAND_TOOL_NAMES,
+  extractFilePathFromCommand,
+  isCommandToolName,
+  isFileViewingCommand,
+  parseCommandType,
+} from './toolCommandPath';
 
 describe('toolCommandPath', () => {
   it('extracts a sed target from grouped commands', () => {
@@ -27,6 +33,20 @@ describe('toolCommandPath', () => {
 
     expect(isFileViewingCommand(command)).toBe(true);
     expect(extractFilePathFromCommand(command, '/tmp')).toBe('src/App.tsx:10-20');
+  });
+
+  it('registers run_shell_command as a command tool and parses its command text', () => {
+    expect(COMMAND_TOOL_NAMES.has('run_shell_command')).toBe(true);
+    expect(isCommandToolName('run_shell_command')).toBe(true);
+    expect(isCommandToolName('run_shell_command'.toUpperCase())).toBe(true);
+
+    const command = 'cd /repo && cat src/main.ts';
+    expect(parseCommandType('cat src/main.ts')).toMatchObject({
+      type: 'read',
+      displayText: 'src/main.ts',
+      path: 'src/main.ts',
+    });
+    expect(extractFilePathFromCommand(command, '/repo')).toBe('src/main.ts');
   });
 
   describe('parseCommandType', () => {

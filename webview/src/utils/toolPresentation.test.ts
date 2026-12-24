@@ -109,4 +109,60 @@ describe('toolPresentation', () => {
 
     expect(target?.displayPath).toBe('src/main.ts');
   });
+
+  it('relativizes run_shell_command paths using Qwen dir_path as workdir', () => {
+    const target = resolveToolTarget({
+      command: 'cat /repo/src/main.ts',
+      dir_path: '/repo',
+    }, 'run_shell_command');
+
+    expect(target).toMatchObject({
+      rawPath: '/repo/src/main.ts',
+      openPath: '/repo/src/main.ts',
+      displayPath: 'src/main.ts',
+      cleanFileName: 'main.ts',
+      isFile: true,
+    });
+  });
+
+  it('resolves list_directory targets from dir_path', () => {
+    const target = resolveToolTarget({
+      dir_path: '/repo/webview/src',
+    }, 'list_directory');
+
+    expect(target).toMatchObject({
+      rawPath: '/repo/webview/src',
+      displayPath: 'src',
+      isDirectory: true,
+      isFile: false,
+    });
+  });
+
+  it('resolves read_many_files targets from the first paths entry', () => {
+    const target = resolveToolTarget({
+      paths: ['/repo/src/a.ts', '/repo/src/b.ts'],
+      workdir: '/repo',
+    }, 'read_many_files');
+
+    expect(target).toMatchObject({
+      rawPath: '/repo/src/a.ts',
+      displayPath: 'src/a.ts',
+      cleanFileName: 'a.ts',
+      isFile: true,
+    });
+  });
+
+  it('resolves Qwen write_file targets from file_path', () => {
+    const target = resolveToolTarget({
+      file_path: '/repo/src/created.ts',
+      content: 'export const x = 1;',
+    }, 'write_file');
+
+    expect(target).toMatchObject({
+      rawPath: '/repo/src/created.ts',
+      displayPath: 'created.ts',
+      cleanFileName: 'created.ts',
+      isFile: true,
+    });
+  });
 });

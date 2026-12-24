@@ -188,6 +188,9 @@ export const ChatScreen = ({
   // string content silently freezes the signal in the most common streaming
   // case. We measure both shapes by summing inner text lengths.
   const searchSignal = useMemo(() => {
+    // Lazily compute the search refresh signal only while the search panel is
+    // open; closed-panel streaming updates must not walk raw blocks every tick.
+    if (!searchOpen) return '';
     const last = mergedMessages[mergedMessages.length - 1];
     let lastLen = 0;
     if (typeof last?.content === 'string') {
@@ -212,7 +215,7 @@ export const ChatScreen = ({
       }
     }
     return `${mergedMessages.length}|${last?.timestamp ?? ''}|${last?.isStreaming ? 'S' : 'F'}|${lastLen}`;
-  }, [mergedMessages]);
+  }, [mergedMessages, searchOpen]);
 
   const handleSearchClose = useCallback(() => {
     setSearchOpen(false);

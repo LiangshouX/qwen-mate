@@ -18,20 +18,41 @@ interface AppSettingsOverlayProps {
   onPermissionDialogTimeoutChange?: (seconds: number) => void;
 }
 
+const SETTINGS_OVERLAY_STYLE: React.CSSProperties = {
+  position: 'fixed',
+  inset: 0,
+  zIndex: 100,
+  isolation: 'isolate',
+  background: 'var(--bg-canvas)',
+  display: 'flex',
+  flexDirection: 'column',
+  width: '100%',
+  height: '100%',
+  opacity: 1,
+  transition: 'opacity 150ms ease',
+  animation: 'qm-view-overlay-fade-in 150ms ease-out',
+};
+
 /**
- * Settings overlay region extracted from App.tsx — mounts SettingsView with
- * the navigation props from UIStateContext plus the pass-through settings
- * props from the model/provider state.
+ * Settings overlay region extracted from App.tsx — mounts SettingsView in an
+ * opaque fixed compositing layer so switching views never leaks stale OSR
+ * pixels from the chat layer underneath.
  */
 export const AppSettingsOverlay = (props: AppSettingsOverlayProps) => {
   const { setCurrentView, settingsInitialTab, settingsProviderSubTab } = useUIState();
 
   return (
-    <SettingsView
-      onClose={() => setCurrentView('chat')}
-      initialTab={settingsInitialTab}
-      initialProviderSubTab={settingsProviderSubTab}
-      {...props}
-    />
+    <div
+      style={SETTINGS_OVERLAY_STYLE}
+      className="qm-view-overlay"
+      data-view-overlay="settings"
+    >
+      <SettingsView
+        onClose={() => setCurrentView('chat')}
+        initialTab={settingsInitialTab}
+        initialProviderSubTab={settingsProviderSubTab}
+        {...props}
+      />
+    </div>
   );
 };

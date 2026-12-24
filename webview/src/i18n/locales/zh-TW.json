@@ -133,7 +133,17 @@
     "loadEarlierTurns": "載入更早訊息",
     "loadEarlierTurnsFailed": "載入更早訊息失敗，點擊重試",
     "loadingEarlierTurns": "正在載入更早訊息…",
-    "planModeEnabled": "已啟用計畫模式"
+    "planModeEnabled": "已啟用計畫模式",
+    "processSummary": {
+      "completed": "已完成 {{count}} 個步驟",
+      "thinkingCount": "思考",
+      "commandCount": "命令",
+      "editCount": "編輯",
+      "readSearchCount": "讀取/搜尋",
+      "retryBadge": "重試",
+      "expand": "展開",
+      "collapse": "收起"
+    }
   },
   "settings": {
     "title": "設定",
@@ -956,6 +966,39 @@
       "tokensLabel": "tokens consumed",
       "updatedAt": "Updated at {{time}}",
       "versionUnknown": "not detected"
+    },
+    "nav": {
+      "general": "一般",
+      "modelsRuntime": "模型與執行環境",
+      "aiFeatures": "AI 功能",
+      "mcp": "MCP",
+      "library": "資源庫",
+      "usage": "用量"
+    },
+    "general": {
+      "appearanceCardTitle": "外觀",
+      "interactionCardTitle": "互動",
+      "autoCollapseProcessLabel": "自動摺疊過程步驟",
+      "autoCollapseProcessDesc": "在已確定的輪次與歷史會話中自動摺疊中間過程步驟，隨時可手動展開查看詳情。"
+    },
+    "font": {
+      "modeModernPreset": "現代預設 (Geist)",
+      "modeModernPresetHint": "內建 Geist 可變字型，離線載入並精調繁體中文回退字型。",
+      "woff2SupportedHint": "支援 .woff2、.woff、.ttf 與 .otf 字型檔案。"
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "執行環境健康狀態",
+      "expandEnv": "展開環境變數",
+      "collapseEnv": "收起環境變數"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "提交訊息生成",
+      "promptEnhancerCardTitle": "提示詞增強"
+    },
+    "library": {
+      "tabAgents": "智慧代理",
+      "tabSkills": "技能",
+      "tabPrompts": "提示詞"
     }
   },
   "permission": {
@@ -1057,7 +1100,8 @@
       "restartSuccess": "常駐進程已關閉，下一則訊息會自動啟動新實例",
       "killFailed": "終止失敗：{{error}}",
       "activeRequests": "{{count}} 個進行中"
-    }
+    },
+    "autoCollapseProcess": "自動摺疊過程"
   },
   "markdown": {
     "copyCode": "複製程式碼",
@@ -1330,7 +1374,11 @@
     "agentGroupToggle": "Toggle agent group details",
     "editLocationsSuffix": " more",
     "updatePlan": "Update Plan",
-    "applyPatch": "Apply Patch"
+    "applyPatch": "Apply Patch",
+    "status": {
+      "interrupted": "已中斷"
+    },
+    "saveMemory": "儲存記憶"
   },
   "subagent": {
     "process": {

@@ -133,7 +133,17 @@
     "loadEarlierTurns": "Load earlier turns",
     "loadEarlierTurnsFailed": "Failed to load earlier turns. Click to retry",
     "loadingEarlierTurns": "Loading earlier turns…",
-    "planModeEnabled": "Plan mode enabled"
+    "planModeEnabled": "Plan mode enabled",
+    "processSummary": {
+      "completed": "{{count}} pasos completados",
+      "thinkingCount": "Razonamiento",
+      "commandCount": "Comandos",
+      "editCount": "Ediciones",
+      "readSearchCount": "Lectura/Búsqueda",
+      "retryBadge": "Reintentar",
+      "expand": "Expandir",
+      "collapse": "Colapsar"
+    }
   },
   "settings": {
     "title": "Configuración",
@@ -956,6 +966,39 @@
       "tokensLabel": "tokens consumed",
       "updatedAt": "Updated at {{time}}",
       "versionUnknown": "not detected"
+    },
+    "nav": {
+      "general": "General",
+      "modelsRuntime": "Modelos y entorno",
+      "aiFeatures": "Funciones de IA",
+      "mcp": "MCP",
+      "library": "Biblioteca",
+      "usage": "Uso"
+    },
+    "general": {
+      "appearanceCardTitle": "Apariencia",
+      "interactionCardTitle": "Interacción",
+      "autoCollapseProcessLabel": "Colapsar automáticamente los pasos del proceso",
+      "autoCollapseProcessDesc": "Colapsa automáticamente los pasos intermedios del proceso en turnos finalizados y sesiones del historial. Puedes expandirlos manualmente en cualquier momento para ver los detalles."
+    },
+    "font": {
+      "modeModernPreset": "Preajuste moderno (Geist)",
+      "modeModernPresetHint": "Fuentes variables Geist integradas, cargadas sin conexión con alternativas CJK ajustadas.",
+      "woff2SupportedHint": "Admite archivos de fuente .woff2, .woff, .ttf y .otf."
+    },
+    "modelsRuntime": {
+      "healthBarTitle": "Salud del entorno de ejecución",
+      "expandEnv": "Mostrar variables de entorno",
+      "collapseEnv": "Ocultar variables de entorno"
+    },
+    "aiFeatures": {
+      "commitCardTitle": "Generación de mensajes de commit",
+      "promptEnhancerCardTitle": "Mejorador de prompts"
+    },
+    "library": {
+      "tabAgents": "Agentes",
+      "tabSkills": "Habilidades",
+      "tabPrompts": "Prompts"
     }
   },
   "permission": {
@@ -1057,7 +1100,8 @@
       "restartSuccess": "Daemon detenido; se iniciará automáticamente en el siguiente mensaje",
       "killFailed": "Error al terminar: {{error}}",
       "activeRequests": "{{count}} en curso"
-    }
+    },
+    "autoCollapseProcess": "Colapsar proceso automáticamente"
   },
   "markdown": {
     "copyCode": "Copiar código",
@@ -1330,7 +1374,11 @@
     "agentGroupToggle": "Toggle agent group details",
     "editLocationsSuffix": " more",
     "updatePlan": "Update Plan",
-    "applyPatch": "Apply Patch"
+    "applyPatch": "Apply Patch",
+    "status": {
+      "interrupted": "Interrumpido"
+    },
+    "saveMemory": "Guardar memoria"
   },
   "subagent": {
     "process": {
