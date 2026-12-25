@@ -142,7 +142,15 @@
       "readSearchCount": "读取/搜索",
       "retryBadge": "重试",
       "expand": "展开",
-      "collapse": "收起"
+      "collapse": "收起",
+      "running": "正在执行 {{count}} 个步骤",
+      "stopped": "已停止 · {{count}} 个步骤",
+      "failed": "执行中断 · {{count}} 个步骤",
+      "collapseBottom": "收起过程",
+      "jumpToLatest": "最新步骤"
+    },
+    "followupSuggestion": {
+      "acceptHint": "按 Tab 采纳建议"
     }
   },
   "settings": {
@@ -715,7 +723,8 @@
         "source": "数据来源：{{path}}",
         "version": "需要 Qwen Code ≥ {{min}} · 当前 {{version}}",
         "unsupported": "未检测到用量数据：{{path}} 不存在或为空。用量统计需要 Qwen Code ≥ {{min}}，当前 CLI 版本：{{version}}。请升级 Qwen Code 后重新打开本页。",
-        "liveNote": "含 {{count}} 个进行中会话（实时重建）"
+        "liveNote": "含 {{count}} 个进行中会话（实时重建）",
+        "liveOnlySource": "当前数据来自 {{count}} 个本地会话的实时转录聚合"
       },
       "error": {
         "title": "加载用量数据失败",
@@ -982,7 +991,11 @@
       "appearanceCardTitle": "外观",
       "interactionCardTitle": "交互",
       "autoCollapseProcessLabel": "自动折叠过程步骤",
-      "autoCollapseProcessDesc": "在已落定的轮次和历史会话中自动折叠中间过程步骤，随时可手动展开查看详情。"
+      "autoCollapseProcessDesc": "在已落定的轮次和历史会话中自动折叠中间过程步骤，随时可手动展开查看详情。",
+      "followupSuggestionLabel": "智能后续建议",
+      "followupSuggestionDesc": "每次回复结束后，基于上下文给出下一条输入的幽灵文本建议，按 Tab 即可采纳。",
+      "clearInputHistoryBtn": "清空输入历史",
+      "inputHistoryClearedToast": "已清空本地输入历史"
     },
     "font": {
       "modeModernPreset": "现代预设 (Geist)",
@@ -1002,6 +1015,11 @@
       "tabAgents": "智能体",
       "tabSkills": "技能",
       "tabPrompts": "提示词"
+    },
+    "appearance": {
+      "presetDefault": "默认",
+      "currentThemeSlotHint": "正在编辑{{theme}}主题配色",
+      "resetCurrentThemeColors": "恢复当前主题默认色"
     }
   },
   "history": {
@@ -1518,7 +1536,10 @@
     "discardAllFailed": "撤销失败: {{error}}",
     "keepAllSuccess": "已保存全部，改动记录已重置",
     "multiAgentBadge": "多 Agent",
-    "multiAgentEdited": "本会话有 {{count}} 个 Agent 修改过此文件，请留意合并冲突"
+    "multiAgentEdited": "本会话有 {{count}} 个 Agent 修改过此文件，请留意合并冲突",
+    "emptyTodos": "暂无待办任务",
+    "emptySubagents": "暂无运行中的子代理",
+    "emptyEdits": "暂无文件编辑"
   },
   "commands": {
     "title": "命令",

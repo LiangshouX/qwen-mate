@@ -142,7 +142,15 @@
       "readSearchCount": "읽기/검색",
       "retryBadge": "재시도",
       "expand": "펼치기",
-      "collapse": "접기"
+      "collapse": "접기",
+      "running": "{{count}}개 단계 실행 중",
+      "stopped": "중지됨 · {{count}}단계",
+      "failed": "중단됨 · {{count}}단계",
+      "collapseBottom": "프로세스 접기",
+      "jumpToLatest": "최신 단계"
+    },
+    "followupSuggestion": {
+      "acceptHint": "Tab 키로 수락"
     }
   },
   "settings": {
@@ -928,7 +936,8 @@
         "liveNote": "{{count}} live session(s) rebuilt in real time",
         "source": "Source: {{path}}",
         "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
-        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}"
+        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}",
+        "liveOnlySource": "{{count}}개 로컬 세션의 실시간 트랜스크립트 집계 사용 중"
       },
       "projects": {
         "selectLabel": "Select project"
@@ -979,7 +988,11 @@
       "appearanceCardTitle": "모양",
       "interactionCardTitle": "상호작용",
       "autoCollapseProcessLabel": "프로세스 단계 자동 접기",
-      "autoCollapseProcessDesc": "확정된 턴과 기록 세션에서 중간 프로세스 단계를 자동으로 접습니다. 언제든지 수동으로 펼쳐 자세히 확인할 수 있습니다."
+      "autoCollapseProcessDesc": "확정된 턴과 기록 세션에서 중간 프로세스 단계를 자동으로 접습니다. 언제든지 수동으로 펼쳐 자세히 확인할 수 있습니다.",
+      "followupSuggestionLabel": "스마트 후속 제안",
+      "followupSuggestionDesc": "매 응답 후 다음 입력에 대한 고스트 텍스트 제안을 표시합니다. Tab 키로 수락하세요.",
+      "clearInputHistoryBtn": "입력 기록 지우기",
+      "inputHistoryClearedToast": "로컬 입력 기록을 지웠습니다"
     },
     "font": {
       "modeModernPreset": "모던 프리셋 (Geist)",
@@ -999,6 +1012,11 @@
       "tabAgents": "에이전트",
       "tabSkills": "스킬",
       "tabPrompts": "프롬프트"
+    },
+    "appearance": {
+      "presetDefault": "기본값",
+      "currentThemeSlotHint": "{{theme}} 테마 색상 편집 중",
+      "resetCurrentThemeColors": "현재 테마 색상 초기화"
     }
   },
   "permission": {
@@ -1427,7 +1445,10 @@
     "keepAllSuccess": "모든 변경 사항이 유지되었으며, 추적이 초기화되었습니다",
     "multiAgentBadge": "다중 Agent",
     "multiAgentEdited": "이 세션에서 {{count}}개 Agent가 이 파일을 수정했습니다. 주의해서 확인하세요",
-    "blockedBy": "Blocked by: {{ids}}"
+    "blockedBy": "Blocked by: {{ids}}",
+    "emptyTodos": "아직 할 일이 없습니다",
+    "emptySubagents": "실행 중인 서브에이전트가 없습니다",
+    "emptyEdits": "아직 파일 편집이 없습니다"
   },
   "commands": {
     "title": "명령",

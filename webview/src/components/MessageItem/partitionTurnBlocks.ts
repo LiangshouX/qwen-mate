@@ -1,4 +1,6 @@
 import type { QwenMateContentBlock, ToolResultBlock } from '../../types';
+
+type ToolUseBlock = Extract<QwenMateContentBlock, { type: 'tool_use' }>;
 import {
   BASH_TOOL_NAMES,
   EDIT_TOOL_NAMES,
@@ -9,6 +11,8 @@ import {
 
 /** Event dispatched by the in-page search to reveal a collapsed process region. */
 export const PROCESS_REGION_EXPAND_EVENT = 'qm-expand-process-region';
+
+export type ProcessSummaryState = 'running' | 'completed' | 'stopped' | 'failed';
 
 export interface TurnProcessStats {
   /** Total thinking + tool_use steps in the intermediate process. */
@@ -28,6 +32,14 @@ export interface PartitionTurnBlocksOptions {
   hasPendingPermission?: boolean;
   /** Mirrors UIStateContext.autoCollapseProcessEnabled. Defaults to true. */
   autoCollapseProcessEnabled?: boolean;
+  /**
+   * Lifecycle input (R2-D3=A): true while the assistant message is still
+   * streaming. During streaming the process pod is locked expanded (never
+   * auto-collapsed), even when the tail block is a transitional text block.
+   */
+  isMessageStreaming?: boolean;
+  /** Optional explicit settle flag; when false it overrides isMessageStreaming. */
+  isTurnSettled?: boolean;
 }
 
 export interface PartitionTurnBlocksResult {
@@ -35,11 +47,13 @@ export interface PartitionTurnBlocksResult {
   processBlocks: QwenMateContentBlock[];
   /** Trailing final answer text blocks (empty when there is no split). */
   finalAnswerBlocks: QwenMateContentBlock[];
-  /** True when a final answer exists after >= 1 thinking/tool_use block. */
+  /** True when the turn contains >= 1 thinking/tool_use step and renders the process pod. */
   hasProcess: boolean;
   stats: TurnProcessStats;
   /** Whether the process region should be auto-collapsed right now. */
   shouldAutoCollapse: boolean;
+  /** Summary-bar state driving the running/completed/stopped/failed title. */
+  summaryState: ProcessSummaryState;
   hasPendingPermissionGuard: boolean;
   hasFatalErrorWithoutAnswer: boolean;
 }
@@ -59,6 +73,10 @@ function isEmptyTextBlock(block: QwenMateContentBlock): boolean {
 
 function hasNonEmptyText(blocks: QwenMateContentBlock[]): boolean {
   return blocks.some((block) => block.type === 'text' && (block.text ?? '').trim().length > 0);
+}
+
+function isProcessStep(block: QwenMateContentBlock): boolean {
+  return block.type === 'thinking' || block.type === 'tool_use';
 }
 
 function collectStats(
@@ -106,18 +124,29 @@ function collectStats(
 }
 
 /**
- * Splits an assistant turn into its intermediate process blocks and trailing
- * final answer blocks.
+ * Four-state streaming-stable partition machine (R2-D3=A / R2-D4=A):
  *
- * Rules:
- * - Only splits when the meaningful tail is a non-whitespace final text block
- *   AND at least one thinking/tool_use block precedes it.
- * - Transitional text blocks between tools stay in processBlocks so the
- *   expanded timeline preserves the original order 100%.
- * - Pending permission requests keep the turn expanded.
- * - A turn aborted with no final answer and an is_error tool stays expanded.
- * - An intermediate is_error retry with a final answer still collapses and
- *   surfaces the retry badge.
+ * Phase 1 — streaming (`isMessageStreaming === true`):
+ *   With >= 1 thinking/tool_use step, `hasProcess` is locked true for the whole
+ *   stream and `shouldAutoCollapse` is forced false — a transitional text tail
+ *   never triggers the "collapse -> re-explode" flicker. Trailing streaming
+ *   text stays in `finalAnswerBlocks`; once a new tool arrives it naturally
+ *   becomes part of `processBlocks`.
+ *
+ * Phase 2 — settled with a final text answer:
+ *   All earlier thinking, tools and transitional texts stay ordered inside
+ *   `processBlocks`; the trailing summary text is `finalAnswerBlocks`. Auto
+ *   collapse (when enabled and no permission is pending) fires once here.
+ *
+ * Phase 3 — settled without a final text answer (stop / abort / failure):
+ *   `hasProcess = true` with every block in `processBlocks`.
+ *   - last tool step is not an `is_error` (user pressed Stop) ->
+ *     `summaryState = 'stopped'`, auto-collapses to "已停止 · N 个步骤";
+ *   - last tool step failed with `is_error` -> `summaryState = 'failed'`,
+ *     stays expanded as a bounded pod and highlights the failing row;
+ *   - a pending permission dialog keeps the pod expanded.
+ *
+ * Phase 4 — no process steps at all: renders flat, no pod.
  */
 export function partitionTurnBlocks(
   blocks: QwenMateContentBlock[],
@@ -127,7 +156,11 @@ export function partitionTurnBlocks(
     findToolResult,
     hasPendingPermission = false,
     autoCollapseProcessEnabled = true,
+    isMessageStreaming = false,
+    isTurnSettled,
   } = options;
+
+  const streaming = isMessageStreaming === true && isTurnSettled !== true;
 
   let lastMeaningful = blocks.length - 1;
   while (lastMeaningful >= 0 && isEmptyTextBlock(blocks[lastMeaningful])) {
@@ -146,50 +179,86 @@ export function partitionTurnBlocks(
   const trailingBlocks = lastNonText < lastMeaningful
     ? blocks.slice(tailStart, lastMeaningful + 1)
     : [];
-  const hasFinalAnswer = trailingBlocks.length > 0 && hasNonEmptyText(trailingBlocks);
-  const candidateProcessBlocks = hasFinalAnswer ? blocks.slice(0, tailStart) : [];
-  const hasProcessCandidate = candidateProcessBlocks.some(
-    (block) => block.type === 'thinking' || block.type === 'tool_use',
+  const hasTrailingText = trailingBlocks.length > 0 && hasNonEmptyText(trailingBlocks);
+  const hasProcessCandidate = blocks.some(isProcessStep);
+
+  const hasProcess = hasProcessCandidate;
+
+  const processBlocks = hasProcess
+    ? (hasTrailingText ? blocks.slice(0, tailStart) : blocks)
+    : blocks;
+  const finalAnswerBlocks = hasProcess && hasTrailingText ? trailingBlocks : [];
+
+  const { stats: processStats, toolErrorCount } = collectStats(
+    hasProcess ? processBlocks : blocks,
+    findToolResult,
   );
-  const hasProcess = hasFinalAnswer && hasProcessCandidate;
 
-  const processBlocks = hasProcess ? candidateProcessBlocks : blocks;
-  const finalAnswerBlocks = hasProcess ? trailingBlocks : [];
-
-  const { stats: processStats, toolErrorCount: processErrorCount } = collectStats(processBlocks, findToolResult);
-  const { toolErrorCount: allErrorCount } = hasProcess
-    ? { toolErrorCount: processErrorCount }
-    : collectStats(blocks, findToolResult);
-
-  const stats: TurnProcessStats = {
-    ...processStats,
-    hasRetry: hasProcess && processErrorCount > 0,
-  };
-
-  const hasPendingPermissionGuard = hasPendingPermission && processBlocks.some((block) => {
+  const toolHasPendingResult = (block: QwenMateContentBlock): boolean => {
     if (block.type !== 'tool_use') return false;
     const result = findToolResult?.(block.id) ?? null;
     return result === null;
-  });
+  };
+  const hasPendingPermissionGuard = hasPendingPermission
+    && (hasProcess ? processBlocks : blocks).some(toolHasPendingResult);
 
-  const hasFatalErrorWithoutAnswer = !hasFinalAnswer && allErrorCount > 0;
+  // Last tool step outcome drives the stopped-vs-failed split in phase 3.
+  let lastToolBlock: ToolUseBlock | null = null;
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    if (blocks[i].type === 'tool_use') {
+      lastToolBlock = blocks[i] as ToolUseBlock;
+      break;
+    }
+  }
+  const lastToolResult = lastToolBlock ? (findToolResult?.(lastToolBlock.id) ?? null) : null;
+  const lastToolErrored = lastToolResult?.is_error === true;
 
-  const shouldAutoCollapse = hasProcess
-    && autoCollapseProcessEnabled
-    && !hasPendingPermissionGuard
-    && !hasFatalErrorWithoutAnswer;
+  let summaryState: ProcessSummaryState = 'completed';
+  let shouldAutoCollapse = false;
+  let hasFatalErrorWithoutAnswer = false;
 
   if (!hasProcess) {
     return {
       processBlocks: blocks,
       finalAnswerBlocks: [],
       hasProcess: false,
-      stats: { ...EMPTY_STATS, ...stats, hasRetry: false },
+      stats: { ...EMPTY_STATS, ...processStats, hasRetry: false },
       shouldAutoCollapse: false,
-      hasPendingPermissionGuard,
-      hasFatalErrorWithoutAnswer,
+      summaryState: 'completed',
+      hasPendingPermissionGuard: false,
+      hasFatalErrorWithoutAnswer: false,
     };
   }
+
+  if (streaming) {
+    // Phase 1: locked expanded while the assistant message is still streaming.
+    summaryState = 'running';
+    shouldAutoCollapse = false;
+  } else if (hasTrailingText) {
+    // Phase 2: settled with a final answer text tail.
+    summaryState = hasPendingPermissionGuard ? 'running' : 'completed';
+    shouldAutoCollapse = autoCollapseProcessEnabled
+      && !hasPendingPermissionGuard
+      && finalAnswerBlocks.length > 0;
+  } else {
+    // Phase 3: settled without a final answer text (Stop / abort / failure).
+    if (hasPendingPermissionGuard) {
+      summaryState = 'running';
+      shouldAutoCollapse = false;
+    } else if (lastToolErrored) {
+      summaryState = 'failed';
+      shouldAutoCollapse = false;
+      hasFatalErrorWithoutAnswer = true;
+    } else {
+      summaryState = 'stopped';
+      shouldAutoCollapse = autoCollapseProcessEnabled;
+    }
+  }
+
+  const stats: TurnProcessStats = {
+    ...processStats,
+    hasRetry: summaryState === 'completed' && toolErrorCount > 0,
+  };
 
   return {
     processBlocks,
@@ -197,6 +266,7 @@ export function partitionTurnBlocks(
     hasProcess: true,
     stats,
     shouldAutoCollapse,
+    summaryState,
     hasPendingPermissionGuard,
     hasFatalErrorWithoutAnswer,
   };

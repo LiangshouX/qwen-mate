@@ -142,7 +142,15 @@
       "readSearchCount": "読み取り/検索",
       "retryBadge": "リトライ",
       "expand": "展開",
-      "collapse": "折りたたむ"
+      "collapse": "折りたたむ",
+      "running": "{{count}} 個のステップを実行中",
+      "stopped": "停止しました · {{count}} ステップ",
+      "failed": "中断しました · {{count}} ステップ",
+      "collapseBottom": "プロセスを折りたたむ",
+      "jumpToLatest": "最新のステップ"
+    },
+    "followupSuggestion": {
+      "acceptHint": "Tab キーで採用"
     }
   },
   "settings": {
@@ -928,7 +936,8 @@
         "liveNote": "{{count}} live session(s) rebuilt in real time",
         "source": "Source: {{path}}",
         "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
-        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}"
+        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}",
+        "liveOnlySource": "{{count}} 個のローカルセッションのライブトランスクリプト集計を使用中"
       },
       "projects": {
         "selectLabel": "Select project"
@@ -979,7 +988,11 @@
       "appearanceCardTitle": "外観",
       "interactionCardTitle": "操作",
       "autoCollapseProcessLabel": "プロセス手順を自動的に折りたたむ",
-      "autoCollapseProcessDesc": "確定したターンや履歴セッションで中間プロセス手順を自動的に折りたたみます。いつでも手動で展開して詳細を確認できます。"
+      "autoCollapseProcessDesc": "確定したターンや履歴セッションで中間プロセス手順を自動的に折りたたみます。いつでも手動で展開して詳細を確認できます。",
+      "followupSuggestionLabel": "スマートな続きの提案",
+      "followupSuggestionDesc": "応答のたびに、次の入力のゴーストテキスト提案を表示します。Tab キーで採用できます。",
+      "clearInputHistoryBtn": "入力履歴をクリア",
+      "inputHistoryClearedToast": "ローカルの入力履歴をクリアしました"
     },
     "font": {
       "modeModernPreset": "モダンプリセット (Geist)",
@@ -999,6 +1012,11 @@
       "tabAgents": "エージェント",
       "tabSkills": "スキル",
       "tabPrompts": "プロンプト"
+    },
+    "appearance": {
+      "presetDefault": "デフォルト",
+      "currentThemeSlotHint": "{{theme}}テーマの配色を編集しています",
+      "resetCurrentThemeColors": "現在のテーマの配色をリセット"
     }
   },
   "permission": {
@@ -1427,7 +1445,10 @@
     "keepAllSuccess": "すべて保持しました。変更記録をリセットしました",
     "multiAgentBadge": "複数エージェント",
     "multiAgentEdited": "このセッションで {{count}} 個のエージェントがこのファイルを編集しました。ご注意ください",
-    "blockedBy": "Blocked by: {{ids}}"
+    "blockedBy": "Blocked by: {{ids}}",
+    "emptyTodos": "タスクはまだありません",
+    "emptySubagents": "実行中のサブエージェントはありません",
+    "emptyEdits": "ファイル編集はまだありません"
   },
   "commands": {
     "title": "コマンド",

@@ -142,7 +142,15 @@
       "readSearchCount": "Lecture/Recherche",
       "retryBadge": "Réessayer",
       "expand": "Développer",
-      "collapse": "Réduire"
+      "collapse": "Réduire",
+      "running": "Exécution de {{count}} étapes",
+      "stopped": "Arrêté · {{count}} étapes",
+      "failed": "Interrompu · {{count}} étapes",
+      "collapseBottom": "Réduire le processus",
+      "jumpToLatest": "Dernière étape"
+    },
+    "followupSuggestion": {
+      "acceptHint": "Appuyez sur Tab pour accepter"
     }
   },
   "settings": {
@@ -928,7 +936,8 @@
         "liveNote": "{{count}} live session(s) rebuilt in real time",
         "source": "Source: {{path}}",
         "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
-        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}"
+        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}",
+        "liveOnlySource": "Agrégation en direct des transcriptions de {{count}} sessions locales"
       },
       "projects": {
         "selectLabel": "Select project"
@@ -979,7 +988,11 @@
       "appearanceCardTitle": "Apparence",
       "interactionCardTitle": "Interaction",
       "autoCollapseProcessLabel": "Réduire automatiquement les étapes du processus",
-      "autoCollapseProcessDesc": "Réduit automatiquement les étapes intermédiaires du processus dans les tours finalisés et les sessions de l'historique. Vous pouvez les développer manuellement à tout moment pour consulter les détails."
+      "autoCollapseProcessDesc": "Réduit automatiquement les étapes intermédiaires du processus dans les tours finalisés et les sessions de l'historique. Vous pouvez les développer manuellement à tout moment pour consulter les détails.",
+      "followupSuggestionLabel": "Suggestions intelligentes",
+      "followupSuggestionDesc": "Après chaque réponse, affiche une suggestion en texte fantôme pour votre prochain message. Appuyez sur Tab pour l’accepter.",
+      "clearInputHistoryBtn": "Effacer l’historique de saisie",
+      "inputHistoryClearedToast": "Historique de saisie local effacé"
     },
     "font": {
       "modeModernPreset": "Préréglage moderne (Geist)",
@@ -999,6 +1012,11 @@
       "tabAgents": "Agents",
       "tabSkills": "Compétences",
       "tabPrompts": "Prompts"
+    },
+    "appearance": {
+      "presetDefault": "Par défaut",
+      "currentThemeSlotHint": "Modification des couleurs du thème {{theme}}",
+      "resetCurrentThemeColors": "Réinitialiser les couleurs du thème actuel"
     }
   },
   "permission": {
@@ -1427,7 +1445,10 @@
     "keepAllSuccess": "Tous les changements conservés, suivi réinitialisé",
     "multiAgentBadge": "Multi-agents",
     "multiAgentEdited": "{{count}} agents ont modifié ce fichier dans cette session — vérifiez attentivement",
-    "blockedBy": "Blocked by: {{ids}}"
+    "blockedBy": "Blocked by: {{ids}}",
+    "emptyTodos": "Aucune tâche pour l’instant",
+    "emptySubagents": "Aucun sous-agent en cours",
+    "emptyEdits": "Aucune modification de fichier"
   },
   "commands": {
     "title": "Commandes",

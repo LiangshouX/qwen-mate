@@ -219,6 +219,28 @@ export function applyResolvedFontConfig(
     return;
   }
 
+  // Data-URI fonts (R2-D1=A `data:font/woff2;base64,...`) are written verbatim:
+  // no query strings, no host rewriting, no blob round-trip.
+  if (hasUrlSource && typeof payload.fontUrl === 'string' && payload.fontUrl.startsWith('data:')) {
+    const dataUri = payload.fontUrl;
+    let fallbackFormat = normalizeFormat(payload.fontFormat, undefined);
+    if (!payload.fontFormat) {
+      const mime = /^data:([^;,]+)/i.exec(dataUri)?.[1]?.toLowerCase() ?? '';
+      if (mime.includes('woff2')) fallbackFormat = 'woff2';
+      else if (mime.includes('woff')) fallbackFormat = 'woff';
+      else if (mime.includes('otf') || mime.includes('opentype')) fallbackFormat = 'opentype';
+      else if (mime.includes('ttf') || mime.includes('truetype')) fallbackFormat = 'truetype';
+    }
+    const declaredFormat = typeof payload.fontFormat === 'string' && payload.fontFormat.trim()
+      ? payload.fontFormat.trim()
+      : fallbackFormat;
+    styleElement.textContent =
+      `@font-face { font-family: '${escapeCssFontName(familyName)}'; font-style: normal; font-weight: 100 900;` +
+      ` font-display: swap; src: url("${dataUri}") format("${declaredFormat}"); }`;
+    configuredKinds.add(kind);
+    return;
+  }
+
   const format = normalizeFormat(
     payload.fontFormat,
     hasUrlSource ? payload.fontUrl : payload.customFontPath,

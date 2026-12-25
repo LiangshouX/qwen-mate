@@ -91,6 +91,14 @@ export interface QwenMateMessage {
    * be merged. Undefined for history messages loaded from JSONL files.
    */
   __turnId?: number;
+  /**
+   * History turn isolation index (R2-W1-T1 -> R2-W1-T3 contract): every real
+   * human user prompt increments this counter (0, 1, 2, ...) and the Java
+   * transcript parser stamps it on the user row and every following
+   * assistant / tool_result row. Adjacent assistant messages whose turnIndex
+   * differs belong to different turns and must never be merged.
+   */
+  turnIndex?: number;
   [key: string]: unknown;
 }
 

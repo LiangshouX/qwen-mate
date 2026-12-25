@@ -22,6 +22,7 @@ import {
   Circle,
   CircleAlert,
   CircleCheck,
+  CircleStop,
   CircleX,
   Clock,
   Code,
@@ -85,6 +86,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  SquareSplitHorizontal,
   SquareTerminal,
   Star,
   Sun,
@@ -128,6 +130,7 @@ const ICON_MAP: Record<string, LucideIconComponent> = {
   circle: Circle,
   circlealert: CircleAlert,
   circlecheck: CircleCheck,
+  circlestop: CircleStop,
   circlex: CircleX,
   clock: Clock,
   code: Code,
@@ -194,6 +197,9 @@ const ICON_MAP: Record<string, LucideIconComponent> = {
   slidershorizontal: SlidersHorizontal,
   sparkles: Sparkles,
   square: Square,
+  squaresplithorizontal: SquareSplitHorizontal,
+  squaresplit: SquareSplitHorizontal,
+  splithorizontal: SquareSplitHorizontal,
   squareterminal: SquareTerminal,
   star: Star,
   sun: Sun,
@@ -233,6 +239,7 @@ export type AppIconName =
   | 'Circle'
   | 'CircleAlert'
   | 'CircleCheck'
+  | 'CircleStop'
   | 'CircleX'
   | 'Clock'
   | 'Code'
@@ -296,6 +303,7 @@ export type AppIconName =
   | 'SlidersHorizontal'
   | 'Sparkles'
   | 'Square'
+  | 'SquareSplitHorizontal'
   | 'SquareTerminal'
   | 'Star'
   | 'Sun'

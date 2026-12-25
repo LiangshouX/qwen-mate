@@ -677,14 +677,19 @@ ReactDOM.createRoot(document.getElementById('app') as HTMLElement).render(
  */
 setupScaleRecovery();
 
-// Once the bridge is available, initialize slash commands
-waitForBridge(() => {
-  debugLog('[Main] Bridge ready, setting up slash commands');
-  setupSlashCommandsCallback();
-  setupDollarCommandsCallback();
-  startBridgeHeartbeat();
+// R2-IV-1 readiness gate: frontend_ready is only dispatched once BOTH the
+// bridge is available AND React has committed its first screen and the browser
+// has painted it twice (double requestAnimationFrame). This keeps Java from
+// streaming history/events into a webview that has not mounted yet.
+let bridgeReady = false;
+let firstPaintSettled = false;
+let frontendReadyDispatched = false;
 
-  debugLog('[Main] Sending frontend_ready signal');
+const dispatchFrontendReadyOnce = () => {
+  if (frontendReadyDispatched || !bridgeReady || !firstPaintSettled) return;
+  frontendReadyDispatched = true;
+
+  debugLog('[Main] Sending frontend_ready signal (post double-rAF)');
   sendBridgeEvent('frontend_ready');
 
   debugLog('[Main] Sending refresh_slash_commands request');
@@ -695,4 +700,21 @@ waitForBridge(() => {
   requestDependencyStatusUntilSettled();
 
   sendBridgeEvent('get_linkify_capabilities');
+};
+
+requestAnimationFrame(() => {
+  requestAnimationFrame(() => {
+    firstPaintSettled = true;
+    dispatchFrontendReadyOnce();
+  });
+});
+
+// Once the bridge is available, initialize slash commands
+waitForBridge(() => {
+  debugLog('[Main] Bridge ready, setting up slash commands');
+  setupSlashCommandsCallback();
+  setupDollarCommandsCallback();
+  startBridgeHeartbeat();
+  bridgeReady = true;
+  dispatchFrontendReadyOnce();
 });

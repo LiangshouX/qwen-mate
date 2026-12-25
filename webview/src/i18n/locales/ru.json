@@ -142,7 +142,15 @@
       "readSearchCount": "Чтение/Поиск",
       "retryBadge": "Повторить",
       "expand": "Развернуть",
-      "collapse": "Свернуть"
+      "collapse": "Свернуть",
+      "running": "Выполняется шагов: {{count}}",
+      "stopped": "Остановлено · шагов: {{count}}",
+      "failed": "Прервано · шагов: {{count}}",
+      "collapseBottom": "Свернуть процесс",
+      "jumpToLatest": "Последний шаг"
+    },
+    "followupSuggestion": {
+      "acceptHint": "Нажмите Tab, чтобы принять"
     }
   },
   "settings": {
@@ -928,7 +936,8 @@
         "liveNote": "{{count}} live session(s) rebuilt in real time",
         "source": "Source: {{path}}",
         "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
-        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}"
+        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}",
+        "liveOnlySource": "Используется агрегация живых расшифровок из {{count}} локальных сессий"
       },
       "projects": {
         "selectLabel": "Select project"
@@ -979,7 +988,11 @@
       "appearanceCardTitle": "Внешний вид",
       "interactionCardTitle": "Взаимодействие",
       "autoCollapseProcessLabel": "Автоматически сворачивать этапы процесса",
-      "autoCollapseProcessDesc": "Автоматически сворачивать промежуточные этапы процесса в завершённых раундах и сессиях истории. Вы можете в любой момент развернуть их вручную, чтобы посмотреть подробности."
+      "autoCollapseProcessDesc": "Автоматически сворачивать промежуточные этапы процесса в завершённых раундах и сессиях истории. Вы можете в любой момент развернуть их вручную, чтобы посмотреть подробности.",
+      "followupSuggestionLabel": "Умные подсказки продолжения",
+      "followupSuggestionDesc": "После каждого ответа показывать призрачную подсказку для следующего запроса. Нажмите Tab, чтобы принять.",
+      "clearInputHistoryBtn": "Очистить историю ввода",
+      "inputHistoryClearedToast": "Локальная история ввода очищена"
     },
     "font": {
       "modeModernPreset": "Современный пресет (Geist)",
@@ -999,6 +1012,11 @@
       "tabAgents": "Агенты",
       "tabSkills": "Навыки",
       "tabPrompts": "Промпты"
+    },
+    "appearance": {
+      "presetDefault": "По умолчанию",
+      "currentThemeSlotHint": "Редактирование цветов темы {{theme}}",
+      "resetCurrentThemeColors": "Сбросить цвета текущей темы"
     }
   },
   "permission": {
@@ -1427,7 +1445,10 @@
     "keepAllSuccess": "Все изменения сохранены, отслеживание сброшено",
     "multiAgentBadge": "Несколько агентов",
     "multiAgentEdited": "{{count}} агентов изменили этот файл в сессии — проверьте внимательно",
-    "blockedBy": "Blocked by: {{ids}}"
+    "blockedBy": "Blocked by: {{ids}}",
+    "emptyTodos": "Задач пока нет",
+    "emptySubagents": "Нет запущенных субагентов",
+    "emptyEdits": "Пока нет изменений файлов"
   },
   "commands": {
     "title": "Команды",

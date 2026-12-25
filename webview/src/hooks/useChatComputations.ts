@@ -62,6 +62,60 @@ function sliceHasToolUse(
   return false;
 }
 
+/** CLI synthetic wrapper tags stripped before extracting the natural-language title. */
+const TITLE_WRAPPER_TAG_REGEX = /<\/?(?:command-name|command-args|command-message|skill-format|local-command-caveat|local-command-stdout|local-command-stderr|task-notification|status|summary|result|usage|event|task-id)[^>]*>/gi;
+
+const QUOTED_FILE_REF_REGEX = /@(?:"([^"]+)"|'([^']+)')/g;
+const BARE_FILE_REF_REGEX = /(^|\s)@([^\s]+)/g;
+
+function stripFileReferenceTokens(raw: string): string {
+  return raw
+    .replace(QUOTED_FILE_REF_REGEX, ' ')
+    .replace(BARE_FILE_REF_REGEX, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Derive a clean session title from a raw user prompt:
+ * 1. strip CLI wrapper tags and every `@<path>` / `@"path with spaces"` file
+ *    reference token;
+ * 2. take the natural-language first sentence of what remains.
+ * Returns '' when the prompt carries no natural language at all (e.g. only
+ * `@file` references).
+ */
+export function sanitizePromptForTitle(raw: string): string {
+  if (!raw) return '';
+  const withoutTags = raw.replace(TITLE_WRAPPER_TAG_REGEX, ' ');
+  const stripped = stripFileReferenceTokens(withoutTags);
+  if (!stripped) return '';
+  // First sentence: split after CJK/ASCII sentence terminators (ASCII period
+  // only when followed by whitespace so `src/a.ts` survives intact).
+  const firstSentence = stripped.split(/(?<=[。！？!?])|(?<=\.)(?=\s)/)[0]?.trim() ?? '';
+  return firstSentence || stripped;
+}
+
+/**
+ * When a prompt contains only `@file` references, fall back to the short
+ * file name (`@a.png`) of the first reference instead of an empty title.
+ */
+function extractShortFileReferenceFallback(raw: string): string {
+  QUOTED_FILE_REF_REGEX.lastIndex = 0;
+  const quoted = QUOTED_FILE_REF_REGEX.exec(raw);
+  let target = quoted ? (quoted[1] ?? quoted[2] ?? '') : '';
+  if (!target) {
+    BARE_FILE_REF_REGEX.lastIndex = 0;
+    const bare = BARE_FILE_REF_REGEX.exec(raw);
+    target = bare?.[2] ?? '';
+  }
+  if (!target) return '';
+  const cleaned = target.trim().replace(/[),;:]+$/, '');
+  if (!cleaned) return '';
+  const segments = cleaned.split(/[\\/]+/).filter(Boolean);
+  const baseName = segments[segments.length - 1] ?? cleaned;
+  return baseName ? `@${baseName}` : '';
+}
+
 /**
  * Resolve the title shown in the session header, in priority order: a
  * user-set custom title, the CLI-derived title carried by a history page,
@@ -111,7 +165,14 @@ export function deriveSessionTitle(params: {
     break;
   }
   if (!text) return fallbackTitle;
-  return text.length > 15 ? `${text.substring(0, 15)}...` : text;
+  // R2: strip `@path` file-reference tokens first, then keep the natural
+  // language first sentence. Long titles are no longer hard-cut at 15 chars —
+  // the header renders them with flexible CSS ellipsis instead.
+  const naturalTitle = sanitizePromptForTitle(text);
+  if (naturalTitle) return naturalTitle;
+  const fileOnlyFallback = extractShortFileReferenceFallback(text);
+  if (fileOnlyFallback) return fileOnlyFallback;
+  return fallbackTitle;
 }
 
 export function deriveTodosForTurn(

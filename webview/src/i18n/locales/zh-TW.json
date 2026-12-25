@@ -142,7 +142,15 @@
       "readSearchCount": "讀取/搜尋",
       "retryBadge": "重試",
       "expand": "展開",
-      "collapse": "收起"
+      "collapse": "收起",
+      "running": "正在執行 {{count}} 個步驟",
+      "stopped": "已停止 · {{count}} 個步驟",
+      "failed": "執行中斷 · {{count}} 個步驟",
+      "collapseBottom": "收起過程",
+      "jumpToLatest": "最新步驟"
+    },
+    "followupSuggestion": {
+      "acceptHint": "按 Tab 採納建議"
     }
   },
   "settings": {
@@ -928,7 +936,8 @@
         "liveNote": "{{count}} live session(s) rebuilt in real time",
         "source": "Source: {{path}}",
         "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
-        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}"
+        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}",
+        "liveOnlySource": "目前資料來自 {{count}} 個本機會話的即時轉錄聚合"
       },
       "projects": {
         "selectLabel": "Select project"
@@ -979,7 +988,11 @@
       "appearanceCardTitle": "外觀",
       "interactionCardTitle": "互動",
       "autoCollapseProcessLabel": "自動摺疊過程步驟",
-      "autoCollapseProcessDesc": "在已確定的輪次與歷史會話中自動摺疊中間過程步驟，隨時可手動展開查看詳情。"
+      "autoCollapseProcessDesc": "在已確定的輪次與歷史會話中自動摺疊中間過程步驟，隨時可手動展開查看詳情。",
+      "followupSuggestionLabel": "智慧後續建議",
+      "followupSuggestionDesc": "每次回覆結束後，根據上下文提供下一則輸入的幽靈文字建議，按 Tab 即可採納。",
+      "clearInputHistoryBtn": "清空輸入歷史",
+      "inputHistoryClearedToast": "已清空本機輸入歷史"
     },
     "font": {
       "modeModernPreset": "現代預設 (Geist)",
@@ -999,6 +1012,11 @@
       "tabAgents": "智慧代理",
       "tabSkills": "技能",
       "tabPrompts": "提示詞"
+    },
+    "appearance": {
+      "presetDefault": "預設",
+      "currentThemeSlotHint": "正在編輯{{theme}}主題配色",
+      "resetCurrentThemeColors": "恢復目前主題預設色"
     }
   },
   "permission": {
@@ -1427,7 +1445,10 @@
     "keepAllSuccess": "已保存全部，改動記錄已重置",
     "multiAgentBadge": "多 Agent",
     "multiAgentEdited": "本會話有 {{count}} 個 Agent 修改過此檔案，請留意合併衝突",
-    "blockedBy": "Blocked by: {{ids}}"
+    "blockedBy": "Blocked by: {{ids}}",
+    "emptyTodos": "暫無待辦任務",
+    "emptySubagents": "暫無執行中的子代理",
+    "emptyEdits": "暫無檔案編輯"
   },
   "commands": {
     "title": "命令",

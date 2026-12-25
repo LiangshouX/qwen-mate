@@ -142,7 +142,15 @@
       "readSearchCount": "पठन/खोज",
       "retryBadge": "पुनः प्रयास",
       "expand": "विस्तार करें",
-      "collapse": "संक्षिप्त करें"
+      "collapse": "संक्षिप्त करें",
+      "running": "{{count}} चरण निष्पादित हो रहे हैं",
+      "stopped": "रुका हुआ · {{count}} चरण",
+      "failed": "बाधित · {{count}} चरण",
+      "collapseBottom": "प्रक्रिया संकुचित करें",
+      "jumpToLatest": "नवीनतम चरण"
+    },
+    "followupSuggestion": {
+      "acceptHint": "स्वीकार करने के लिए Tab दबाएँ"
     }
   },
   "settings": {
@@ -928,7 +936,8 @@
         "liveNote": "{{count}} live session(s) rebuilt in real time",
         "source": "Source: {{path}}",
         "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
-        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}"
+        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}",
+        "liveOnlySource": "{{count}} स्थानीय सत्रों के लाइव ट्रांसक्रिप्ट से डेटा लिया जा रहा है"
       },
       "projects": {
         "selectLabel": "Select project"
@@ -979,7 +988,11 @@
       "appearanceCardTitle": "दिखावट",
       "interactionCardTitle": "इंटरैक्शन",
       "autoCollapseProcessLabel": "प्रक्रिया चरणों को स्वतः संक्षिप्त करें",
-      "autoCollapseProcessDesc": "तय हो चुके टर्न और इतिहास सत्रों में मध्यवर्ती प्रक्रिया चरणों को स्वतः संक्षिप्त करें। विवरण देखने के लिए किसी भी समय मैन्युअल रूप से विस्तार करें।"
+      "autoCollapseProcessDesc": "तय हो चुके टर्न और इतिहास सत्रों में मध्यवर्ती प्रक्रिया चरणों को स्वतः संक्षिप्त करें। विवरण देखने के लिए किसी भी समय मैन्युअल रूप से विस्तार करें।",
+      "followupSuggestionLabel": "स्मार्ट फ़ॉलो-अप सुझाव",
+      "followupSuggestionDesc": "हर उत्तर के बाद अगले प्रॉम्प्ट के लिए घोस्ट-टेक्स्ट सुझाव दिखाएँ। स्वीकार करने के लिए Tab दबाएँ।",
+      "clearInputHistoryBtn": "इनपुट इतिहास साफ़ करें",
+      "inputHistoryClearedToast": "स्थानीय इनपुट इतिहास साफ़ किया गया"
     },
     "font": {
       "modeModernPreset": "आधुनिक प्रीसेट (Geist)",
@@ -999,6 +1012,11 @@
       "tabAgents": "एजेंट",
       "tabSkills": "कौशल",
       "tabPrompts": "प्रॉम्प्ट"
+    },
+    "appearance": {
+      "presetDefault": "डिफ़ॉल्ट",
+      "currentThemeSlotHint": "{{theme}} थीम के रंग संपादित किए जा रहे हैं",
+      "resetCurrentThemeColors": "वर्तमान थीम के रंग रीसेट करें"
     }
   },
   "permission": {
@@ -1427,7 +1445,10 @@
     "keepAllSuccess": "सभी परिवर्तन रखे गए, ट्रैकिंग रीसेट",
     "multiAgentBadge": "मल्टी-एजेंट",
     "multiAgentEdited": "इस सत्र में {{count}} एजेंटों ने इस फ़ाइल को संपादित किया — सावधानी से देखें",
-    "blockedBy": "Blocked by: {{ids}}"
+    "blockedBy": "Blocked by: {{ids}}",
+    "emptyTodos": "अभी कोई कार्य नहीं",
+    "emptySubagents": "कोई सक्रिय सबएजेंट नहीं",
+    "emptyEdits": "अभी कोई फ़ाइल संपादन नहीं"
   },
   "commands": {
     "title": "कमांड",

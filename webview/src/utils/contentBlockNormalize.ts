@@ -65,6 +65,32 @@ export function containsAnyTag(text: string, tags: readonly string[]): boolean {
 }
 
 /**
+ * CLI synthetic command-echo frame tags. A message is only treated as a
+ * command echo when its ENTIRE trimmed content consists of one or more
+ * `<tag>...</tag>` wrapper blocks from this set — natural-language prompts
+ * that merely mention `<command-args>` / `<local-command-stdout>` are kept.
+ */
+const COMMAND_ECHO_FRAME_REGEX = /^<(command-name|command-args|skill-format|local-command-caveat|local-command-stdout|local-command-stderr)(?:\s[^>]*)?>[\s\S]*?<\/\1>/;
+
+/**
+ * Exact wrapper-structure match for CLI command echo frames (R2 III-2):
+ * true only when the whole trimmed text is built exclusively from closed
+ * synthetic frame tags, with nothing but whitespace between them.
+ */
+export function isCommandEchoFrame(text: string | undefined | null): boolean {
+  let rest = (text ?? '').trim();
+  if (!rest) return false;
+  let matchedAny = false;
+  while (rest.length > 0) {
+    const match = COMMAND_ECHO_FRAME_REGEX.exec(rest);
+    if (!match) return false;
+    matchedAny = true;
+    rest = rest.slice(match[0].length).trimStart();
+  }
+  return matchedAny;
+}
+
+/**
  * Check if text contains a <command-message> tag
  */
 export function hasCommandMessageTag(text: string): boolean {
@@ -320,9 +346,10 @@ export function normalizeBlocks(
           }
         }
 
-        // Filter out messages that only contain command tags without command-message
-        // But only for user messages - assistant messages may have these in code examples
-        if (isUserMessage && containsAnyTag(rawText, FILTERED_NORMALIZE_TAGS)) {
+        // Filter out pure CLI command-echo frames (exact wrapper structure only;
+        // natural-language prompts mentioning a tag in prose stay visible).
+        // Only for user messages - assistant messages may have these in code examples.
+        if (isUserMessage && isCommandEchoFrame(rawText)) {
           return;
         }
 
@@ -411,9 +438,10 @@ export function normalizeBlocks(
         return [{ type: 'text' as const, text: localizeMessage(processedContent) }];
       }
 
-      // Filter empty strings and command tags (without <command-message>)
-      // But only for user messages - assistant messages with these tags should pass through
-      if (!hasVisibleMessageText(content) || (isUserMessage && containsAnyTag(content, FILTERED_NORMALIZE_TAGS))) {
+      // Filter empty strings and pure CLI command-echo frames (exact wrapper
+      // structure match only). Only for user messages - assistant messages
+      // with these tags should pass through.
+      if (!hasVisibleMessageText(content) || (isUserMessage && isCommandEchoFrame(content))) {
         return null;
       }
       return [{ type: 'text' as const, text: localizeMessage(content) }];

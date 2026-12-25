@@ -244,7 +244,7 @@ export const ConfigSelect = ({
         style={TOGGLE_BUTTON_STYLE}
         title={t('settings.configure', 'Configure')}
       >
-        <span className="codicon codicon-settings" />
+        <AppIcon name="Settings" size={14} strokeWidth={1.75} />
       </button>
 
       {isOpen && (
@@ -288,7 +288,7 @@ export const ConfigSelect = ({
 
           {/* Streaming Switch Item */}
           <ConfigSwitchOption
-            icon="codicon-sync"
+            icon="RefreshCw"
             label={t('settings.basic.streaming.label')}
             value={streamingEnabled}
             defaultChecked
@@ -301,7 +301,7 @@ export const ConfigSelect = ({
 
           {/* Managed auto-memory Switch Item (off = end-of-turn stays responsive) */}
           <ConfigSwitchOption
-            icon="codicon-database"
+            icon="Database"
             label={t('settings.basic.managedMemory.label')}
             value={managedMemoryEnabled}
             defaultChecked={false}
@@ -314,7 +314,7 @@ export const ConfigSelect = ({
 
           {/* Thinking Switch Item */}
           <ConfigSwitchOption
-            icon="codicon-lightbulb"
+            icon="Lightbulb"
             label={t('common.thinking')}
             value={alwaysThinkingEnabled}
             defaultChecked={false}

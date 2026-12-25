@@ -2,7 +2,6 @@ import type { TFunction } from 'i18next';
 import type { QwenMateContentBlock, QwenMateMessage, QwenMateRawMessage, CompactSummaryMetadata } from '../types';
 import { isCompactSummaryMetadata } from '../types';
 import {
-  containsAnyTag,
   createTaskNotificationBlock,
   extractCommandMessageContent,
   formatCommandForDisplay,
@@ -10,9 +9,8 @@ import {
   hasCommandMessageTag,
   hasTaskNotificationTag,
   hasVisibleMessageText,
+  isCommandEchoFrame,
   isSyntheticToolMessageContent,
-  HIDDEN_OUTPUT_TAGS,
-  INTERNAL_METADATA_TAGS,
   MESSAGE_TYPES,
   ORIGIN_KINDS,
   type LocalizeMessageFn,
@@ -41,6 +39,7 @@ export {
   formatTaskNotificationForDisplay,
   createTaskNotificationBlock,
   extractCommandMessageContent,
+  isCommandEchoFrame,
   isSyntheticToolMessageContent,
   normalizeBlocks,
 } from './contentBlockNormalize';
@@ -526,18 +525,12 @@ export function shouldShowMessage(
     return true;
   }
 
-  // Messages with <local-command-stdout> or <local-command-stderr> should be shown
-  // CLI renders them with UserLocalCommandOutputMessage component
-  // But for GUI, we filter these as they are internal terminal output
-  // Only filter for user messages - assistant messages may contain these tags in code examples
-  if (message.type === 'user' && rawText && containsAnyTag(rawText, HIDDEN_OUTPUT_TAGS)) {
-    return false;
-  }
-
-  // Filter messages with command tags (internal metadata, not user input)
-  // BUT keep "Unknown skill: xxx" messages which are plain text user-visible messages
-  // Only filter for user messages - assistant messages may contain these tags in code examples
-  if (message.type === 'user' && rawText && containsAnyTag(rawText, INTERNAL_METADATA_TAGS)) {
+  // Hide ONLY pure CLI command-echo frames (entire message wrapped in
+  // synthetic frame tags such as <local-command-stdout> / <command-name>).
+  // Natural-language prompts that merely mention a tag in prose (e.g.
+  // "检查 <command-args> 解析逻辑") must stay visible. Assistant messages may
+  // contain these tags in code examples, so only user messages are filtered.
+  if (message.type === 'user' && rawText && isCommandEchoFrame(rawText)) {
     return false;
   }
 
@@ -685,6 +678,25 @@ export function getContentBlocks(
 }
 
 /**
+ * Read the turn index stamped on a history message: either directly on the
+ * front-end message (`message.turnIndex`) or on its raw JSON payload
+ * (`raw.turnIndex`, written by the Java transcript parser).
+ */
+function readMessageTurnIndex(message: QwenMateMessage): number | undefined {
+  if (typeof message.turnIndex === 'number' && Number.isFinite(message.turnIndex)) {
+    return message.turnIndex;
+  }
+  const raw = message.raw;
+  if (raw && typeof raw === 'object') {
+    const rawTurnIndex = (raw as Record<string, unknown>).turnIndex;
+    if (typeof rawTurnIndex === 'number' && Number.isFinite(rawTurnIndex)) {
+      return rawTurnIndex;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Merge consecutive assistant messages to fix style inconsistencies in history
  * where Thinking and ToolUse are separated.
  */
@@ -733,6 +745,15 @@ export function mergeConsecutiveAssistantMessages(
     // Block merge when either side has a __turnId and they differ
     if ((prevTurnId !== undefined || nextTurnId !== undefined) &&
         prevTurnId !== nextTurnId) {
+      return false;
+    }
+
+    // History turnIndex isolation (R2-W1-T1 -> R2-W1-T3): adjacent assistant
+    // messages stamped with different human-turn indices are distinct turns
+    // even when no user row sits between them — never merge them.
+    const prevTurnIndex = readMessageTurnIndex(previous);
+    const nextTurnIndex = readMessageTurnIndex(next);
+    if (prevTurnIndex !== undefined && nextTurnIndex !== undefined && prevTurnIndex !== nextTurnIndex) {
       return false;
     }
 

@@ -153,4 +153,24 @@ html {
     margin-bottom: 10px;
 }
 
+/* ==================== Indigo Antd Switch (R2-D1=A) ====================
+ * Override Ant Design's default #1677ff checked blue with the Precision Studio
+ * indigo accent so every Switch matches the composer focus ring. */
+.ant-switch.ant-switch-checked,
+.ant-switch.ant-switch-checked:focus {
+    background: var(--accent-primary) !important;
+}
+
+.ant-switch.ant-switch-checked:hover {
+    background: var(--accent-primary-hover) !important;
+}
+
+.ant-switch.ant-switch-checked:active {
+    background: var(--accent-primary-active, var(--accent-primary)) !important;
+}
+
+.ant-switch:focus-visible {
+    box-shadow: 0 0 0 3px var(--accent-focus-ring, rgba(99, 102, 241, 0.45));
+}
+
 /* vConsole 调试工具 - 初始位置由 main.tsx 设置，支持拖动 */

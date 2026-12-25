@@ -1,4 +1,5 @@
 import Switch from 'antd/es/switch';
+import { AppIcon } from '../../common/AppIcon';
 
 const SWITCH_OPTION_STYLE: React.CSSProperties = {
   justifyContent: 'space-between',
@@ -12,6 +13,7 @@ const SWITCH_LABEL_STYLE: React.CSSProperties = {
 };
 
 interface ConfigSwitchOptionProps {
+  /** Semantic AppIcon name (e.g. "RefreshCw", "Database", "Lightbulb"). */
   icon: string;
   label: string;
   value?: boolean;
@@ -52,7 +54,7 @@ export const ConfigSwitchOption = ({
     style={SWITCH_OPTION_STYLE}
   >
     <div style={SWITCH_LABEL_STYLE}>
-      <span className={`codicon ${icon}`} />
+      <AppIcon name={icon} size={14} strokeWidth={1.75} />
       <span>{label}</span>
     </div>
     <Switch

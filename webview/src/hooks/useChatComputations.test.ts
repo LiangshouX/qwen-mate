@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { QwenMateContentBlock, QwenMateMessage } from '../types';
 import { sliceLatestConversationTurn } from '../utils/turnScope';
+import {
+  isCommandEchoFrame,
+  mergeConsecutiveAssistantMessages,
+  normalizeBlocks,
+  shouldShowMessage,
+} from '../utils/messageUtils';
 import { deriveSessionTitle, deriveTodosForTurn } from './useChatComputations';
 
 interface TestMessage extends QwenMateMessage {
@@ -192,7 +198,101 @@ describe('deriveSessionTitle', () => {
     })).toBe('real prompt');
   });
 
-  it('truncates a long prompt to the header budget', () => {
-    expect(derive({ messages: [user('abcdefghijklmnopqrstuvwxyz')] })).toBe('abcdefghijklmno...');
+  it('keeps a long single-sentence prompt intact for flexible CSS ellipsis', () => {
+    expect(derive({ messages: [user('abcdefghijklmnopqrstuvwxyz')] })).toBe('abcdefghijklmnopqrstuvwxyz');
+  });
+
+  it('strips @path file reference tokens before taking the natural-language title', () => {
+    expect(derive({
+      messages: [user('@D:\\Code\\Java\\app\\src\\Main.java 请帮我检查这段代码的线程安全问题')],
+    })).toBe('请帮我检查这段代码的线程安全问题');
+    expect(derive({
+      messages: [user('@/repo/src/index.ts fix the build error please')],
+    })).toBe('fix the build error please');
+    expect(derive({
+      messages: [user('@"C:\\My Docs\\design notes.md" 总结一下这份设计文档')],
+    })).toBe('总结一下这份设计文档');
+  });
+
+  it('takes only the first sentence of the cleaned natural language', () => {
+    expect(derive({
+      messages: [user('@a.png 请修复登录问题。另外顺便看看注册流程')],
+    })).toBe('请修复登录问题。');
+  });
+
+  it('falls back to the short file name when the prompt contains only @file references', () => {
+    expect(derive({
+      messages: [user('@D:\\Assets\\Screenshots\\a.png')],
+    })).toBe('@a.png');
+    expect(derive({
+      messages: [user('@a.png')],
+    })).toBe('@a.png');
+  });
+});
+
+describe('R2 cross-turn assistant merge guard (turnIndex)', () => {
+  const normalize = () => [{ type: 'text', text: 'x' }] as QwenMateContentBlock[];
+
+  it('never merges adjacent assistant messages carrying different turnIndex values (no user row between)', () => {
+    const messages = [
+      { type: 'assistant', turnIndex: 0, content: 'first turn answer' },
+      { type: 'assistant', turnIndex: 1, content: 'second turn answer' },
+    ] as QwenMateMessage[];
+
+    const merged = mergeConsecutiveAssistantMessages(messages, normalize);
+    expect(merged).toHaveLength(2);
+    expect(merged[0].content).toBe('first turn answer');
+    expect(merged[1].content).toBe('second turn answer');
+  });
+
+  it('reads turnIndex from the raw payload written by the Java transcript parser', () => {
+    const messages = [
+      { type: 'assistant', content: 'raw first', raw: { content: [], turnIndex: 3 } },
+      { type: 'assistant', content: 'raw second', raw: { content: [], turnIndex: 4 } },
+    ] as QwenMateMessage[];
+
+    expect(mergeConsecutiveAssistantMessages(messages, normalize)).toHaveLength(2);
+  });
+
+  it('still merges adjacent assistant fragments that share the same turnIndex', () => {
+    const messages = [
+      { type: 'assistant', turnIndex: 2, content: 'part one' },
+      { type: 'assistant', turnIndex: 2, content: 'part two' },
+    ] as QwenMateMessage[];
+
+    const merged = mergeConsecutiveAssistantMessages(messages, normalize);
+    expect(merged).toHaveLength(1);
+  });
+});
+
+describe('R2 command echo frame filter (exact wrapper structure)', () => {
+  const t = ((key: string) => key) as any;
+
+  it('keeps natural-language prompts that merely mention a CLI frame tag in prose', () => {
+    expect(isCommandEchoFrame('请检查 <command-args> 解析逻辑')).toBe(false);
+    expect(isCommandEchoFrame('why does <local-command-stdout> show up in history?')).toBe(false);
+    expect(isCommandEchoFrame('<command-args> 开头但不闭合的自然语言')).toBe(false);
+
+    const blocks = normalizeBlocks('请检查 <command-args> 解析逻辑', (text) => text, t);
+    expect(blocks).toHaveLength(1);
+    expect(blocks?.[0]).toEqual({ type: 'text', text: '请检查 <command-args> 解析逻辑' });
+  });
+
+  it('still filters pure wrapped CLI command echo frames', () => {
+    expect(isCommandEchoFrame('<command-name>/compress</command-name>')).toBe(true);
+    expect(isCommandEchoFrame('<local-command-stdout>hello</local-command-stdout>')).toBe(true);
+    expect(isCommandEchoFrame('<command-name>/compress</command-name>\n<command-args></command-args>')).toBe(true);
+    expect(isCommandEchoFrame('<local-command-stderr>oops</local-command-stderr>')).toBe(true);
+
+    expect(normalizeBlocks(
+      { type: 'user', content: '<command-name>/compress</command-name>' },
+      (text) => text,
+      t,
+    )).toBeNull();
+  });
+
+  it('keeps shouldShowMessage visible for human prompts containing frame-tag substrings', () => {
+    const humanPrompt: QwenMateMessage = { type: 'user', content: '检查 <command-args> 解析逻辑' };
+    expect(shouldShowMessage(humanPrompt, (m) => m.content ?? '', () => null, t)).toBe(true);
   });
 });

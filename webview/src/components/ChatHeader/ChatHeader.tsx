@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 
 import { BackIcon } from '../Icons';
+import { AppIcon } from '../common/AppIcon';
 
 export interface ChatHeaderProps {
   currentView: 'chat' | 'history' | 'settings';
@@ -114,20 +115,24 @@ export function ChatHeader({
               aria-label="Session title"
             />
             <button className="session-title-save-btn" onClick={commitEdit} aria-label="Save title">
-              <span className="codicon codicon-check" />
+              <AppIcon name="Check" size={14} strokeWidth={1.75} />
             </button>
             <button className="session-title-cancel-btn" onClick={cancelEdit} aria-label="Cancel editing">
-              <span className="codicon codicon-close" />
+              <AppIcon name="X" size={14} strokeWidth={1.75} />
             </button>
           </div>
         ) : (
-          <div className="session-title-wrapper">
-            <div className="session-title">
+          <div className="session-title-wrapper" style={{ flex: '1 1 auto', maxWidth: '100%' }}>
+            <div
+              className="session-title"
+              title={sessionTitle}
+              style={{ flex: '1 1 auto', minWidth: 0, maxWidth: '100%' }}
+            >
               {sessionTitle}
             </div>
             {titleEditable && (
               <button className="session-title-edit-btn" onClick={startEditing} aria-label="Edit session title">
-                <span className="codicon codicon-edit" />
+                <AppIcon name="Pencil" size={14} strokeWidth={1.75} />
               </button>
             )}
           </div>
@@ -137,7 +142,7 @@ export function ChatHeader({
         {currentView === 'chat' && (
           <>
             <button className="icon-button" onClick={onNewSession} data-tooltip={t('common.newSession')} aria-label={t('common.newSession')}>
-              <span className="codicon codicon-plus" />
+              <AppIcon name="Plus" size={16} strokeWidth={1.75} />
             </button>
             <button
               className="icon-button"
@@ -145,7 +150,7 @@ export function ChatHeader({
               data-tooltip={t('common.newTab')}
               aria-label={t('common.newTab')}
             >
-              <span className="codicon codicon-split-horizontal" />
+              <AppIcon name="SquareSplitHorizontal" size={16} strokeWidth={1.75} />
             </button>
             {onOpenSearch && (
               <button
@@ -154,7 +159,7 @@ export function ChatHeader({
                 data-tooltip={t('chat.search.openTooltip', { defaultValue: 'Search in conversation' })}
                 aria-label={t('chat.search.openTooltip', { defaultValue: 'Search in conversation' })}
               >
-                <span className="codicon codicon-search" />
+                <AppIcon name="Search" size={16} strokeWidth={1.75} />
               </button>
             )}
             <button
@@ -163,7 +168,7 @@ export function ChatHeader({
               data-tooltip={t('common.history')}
               aria-label={t('common.history')}
             >
-              <span className="codicon codicon-history" />
+              <AppIcon name="History" size={16} strokeWidth={1.75} />
             </button>
             <button
               className="icon-button"
@@ -171,7 +176,7 @@ export function ChatHeader({
               data-tooltip={t('common.settings')}
               aria-label={t('common.settings')}
             >
-              <span className="codicon codicon-settings-gear" />
+              <AppIcon name="Settings" size={16} strokeWidth={1.75} />
             </button>
           </>
         )}

@@ -1,12 +1,33 @@
 import { useEffect, useState } from 'react';
 import {
-  applyChatBarThemeColor,
-  CHAT_BAR_COLOR_STORAGE_KEY,
-  isValidHexColor,
-} from '../utils/chatBarTheme';
-import { applyDocumentTheme, clearInjectedPageBackground } from '../utils/documentTheme';
+  applyAppearanceColorsToDom,
+  loadAppearanceColorsV2,
+} from '../utils/appearanceColors';
+import { applyDocumentTheme, clearInjectedPageBackground, type UiTheme } from '../utils/documentTheme';
 import { ensureModernPresetFontConfig } from '../utils/fontConfigCss';
 import { FONT_SIZE_LEVEL_STORAGE_KEY, fontSizeLevelToScale, parseFontSizeLevel } from '../utils/fontScale';
+
+/** Resolve the theme currently in force on <html> (R2-D5=A dual-slot bootstrap). */
+function resolveResolvedTheme(): UiTheme {
+  const attr = typeof document !== 'undefined' ? document.documentElement.getAttribute('data-theme') : null;
+  if (attr === 'light' || attr === 'dark') return attr;
+  const injectedTheme = typeof window !== 'undefined' ? window.__INITIAL_IDE_THEME__ : undefined;
+  if (injectedTheme === 'light' || injectedTheme === 'dark') return injectedTheme;
+  try {
+    const savedTheme = localStorage.getItem('theme');
+    if (savedTheme === 'light') return 'light';
+    if (savedTheme === 'dark') return 'dark';
+  } catch {
+    // localStorage unavailable — fall back to dark
+  }
+  return 'dark';
+}
+
+/** Re-apply the active theme slot from `appearanceColors.v2` to the DOM. */
+export function syncAppearanceColorsForCurrentTheme(theme: UiTheme = resolveResolvedTheme()): void {
+  if (typeof document === 'undefined') return;
+  applyAppearanceColorsToDom(loadAppearanceColorsV2(), theme);
+}
 
 /**
  * Manages IDE theme initialization and synchronization.
@@ -58,24 +79,23 @@ export function useThemeInit() {
     // fallback stacks unless an explicit config was already applied by Java.
     ensureModernPresetFontConfig();
 
-    // Initialize chat background color (validate hex format before applying)
-    const savedChatBgColor = localStorage.getItem('chatBgColor');
-    if (savedChatBgColor && isValidHexColor(savedChatBgColor)) {
-      document.documentElement.style.setProperty('--bg-chat', savedChatBgColor);
-    }
-
-    // Initialize user message bubble color
-    const savedUserMsgColor = localStorage.getItem('userMsgColor');
-    if (savedUserMsgColor && isValidHexColor(savedUserMsgColor)) {
-      document.documentElement.style.setProperty('--color-message-user-bg', savedUserMsgColor);
-    }
-
-    // Initialize the shared chat header and status bar theme color
-    const savedChatBarColor = localStorage.getItem(CHAT_BAR_COLOR_STORAGE_KEY) || '';
-    applyChatBarThemeColor(savedChatBarColor);
-
     // Apply the user's explicit theme choice (light/dark) first
     const savedTheme = localStorage.getItem('theme');
+
+    // First-paint dual-slot appearance colors (R2-D5=A): migrates legacy
+    // single-slot keys once, removes inline overrides for empty slots and
+    // derives WCAG-compliant bubble text/code tokens for the active theme.
+    syncAppearanceColorsForCurrentTheme();
+
+    // Watch data-theme mutations so explicit theme switches (settings page)
+    // always re-run the slot application + brightness guard.
+    const themeObserver = new MutationObserver(() => {
+      syncAppearanceColorsForCurrentTheme();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
 
     // Check if there's an initial theme injected by Java
     const injectedTheme = window.__INITIAL_IDE_THEME__;
@@ -107,6 +127,7 @@ export function useThemeInit() {
 
     return () => {
       clearTimeout(retryTimer);
+      themeObserver.disconnect();
       window.onIdeThemeReceived = undefined;
       window.onIdeThemeChanged = undefined;
     };
@@ -124,6 +145,7 @@ export function useThemeInit() {
     // If user selected "Follow IDE" mode
     if (savedTheme === null || savedTheme === 'system') {
       applyDocumentTheme(ideTheme);
+      syncAppearanceColorsForCurrentTheme(ideTheme);
     }
   }, [ideTheme]);
 

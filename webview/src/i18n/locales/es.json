@@ -142,7 +142,15 @@
       "readSearchCount": "Lectura/Búsqueda",
       "retryBadge": "Reintentar",
       "expand": "Expandir",
-      "collapse": "Colapsar"
+      "collapse": "Colapsar",
+      "running": "Ejecutando {{count}} pasos",
+      "stopped": "Detenido · {{count}} pasos",
+      "failed": "Interrumpido · {{count}} pasos",
+      "collapseBottom": "Contraer proceso",
+      "jumpToLatest": "Último paso"
+    },
+    "followupSuggestion": {
+      "acceptHint": "Pulsa Tab para aceptar"
     }
   },
   "settings": {
@@ -928,7 +936,8 @@
         "liveNote": "{{count}} live session(s) rebuilt in real time",
         "source": "Source: {{path}}",
         "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
-        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}"
+        "version": "Requires Qwen Code ≥ {{min}} · current {{version}}",
+        "liveOnlySource": "Usando la agregación de transcripciones en vivo de {{count}} sesiones locales"
       },
       "projects": {
         "selectLabel": "Select project"
@@ -979,7 +988,11 @@
       "appearanceCardTitle": "Apariencia",
       "interactionCardTitle": "Interacción",
       "autoCollapseProcessLabel": "Colapsar automáticamente los pasos del proceso",
-      "autoCollapseProcessDesc": "Colapsa automáticamente los pasos intermedios del proceso en turnos finalizados y sesiones del historial. Puedes expandirlos manualmente en cualquier momento para ver los detalles."
+      "autoCollapseProcessDesc": "Colapsa automáticamente los pasos intermedios del proceso en turnos finalizados y sesiones del historial. Puedes expandirlos manualmente en cualquier momento para ver los detalles.",
+      "followupSuggestionLabel": "Sugerencias inteligentes",
+      "followupSuggestionDesc": "Tras cada respuesta, muestra una sugerencia fantasma para tu próxima indicación. Pulsa Tab para aceptarla.",
+      "clearInputHistoryBtn": "Borrar historial de entrada",
+      "inputHistoryClearedToast": "Historial de entrada local borrado"
     },
     "font": {
       "modeModernPreset": "Preajuste moderno (Geist)",
@@ -999,6 +1012,11 @@
       "tabAgents": "Agentes",
       "tabSkills": "Habilidades",
       "tabPrompts": "Prompts"
+    },
+    "appearance": {
+      "presetDefault": "Predeterminado",
+      "currentThemeSlotHint": "Editando los colores del tema {{theme}}",
+      "resetCurrentThemeColors": "Restablecer colores del tema actual"
     }
   },
   "permission": {
@@ -1427,7 +1445,10 @@
     "keepAllSuccess": "Todos los cambios mantenidos, seguimiento reiniciado",
     "multiAgentBadge": "Multi-agente",
     "multiAgentEdited": "{{count}} agentes editaron este archivo en esta sesión — revísalo con cuidado",
-    "blockedBy": "Blocked by: {{ids}}"
+    "blockedBy": "Blocked by: {{ids}}",
+    "emptyTodos": "Aún no hay tareas",
+    "emptySubagents": "No hay subagentes en ejecución",
+    "emptyEdits": "Aún no hay ediciones de archivos"
   },
   "commands": {
     "title": "Comandos",

@@ -84,7 +84,10 @@
     /* 代码块颜色 */
     --color-code-block-bg: #1e1e1e;
     --color-code-block-border: #333;
-    --color-code-inline-bg: rgba(255, 255, 255, 0.1);
+    /* Inline `code` capsule (R2-D1=A, dark): indigo tint + 10:1+ contrast */
+    --color-code-inline-bg: rgba(99, 102, 241, 0.13);
+    --color-code-inline-border: rgba(129, 140, 248, 0.22);
+    --color-code-inline-text: #C7D2FE;
 
     /* 思考块颜色 */
     --color-thinking-border: #333;
@@ -127,7 +130,9 @@
     /* 消息颜色 */
     --color-message-user-bg: var(--bg-user-bubble);
     --color-message-user-text: #F3F5FA;
+    --color-message-user-border: rgba(255, 255, 255, 0.1);
     --color-message-user-code-bg: rgba(0, 0, 0, 0.2);
+    --color-message-user-code-text: #F3F5FA;
     --color-message-user-code-border: rgba(255, 255, 255, 0.1);
     --color-message-error-border: #d32f2f;
     --color-message-role-user: #4a90e2;
@@ -334,7 +339,10 @@
     /* 代码块颜色 */
     --color-code-block-bg: #f5f5f5;
     --color-code-block-border: #d0d0d0;
-    --color-code-inline-bg: rgba(0, 0, 0, 0.06);
+    /* Inline `code` capsule (R2-D1=A, light): indigo tint + 8.5:1+ contrast */
+    --color-code-inline-bg: rgba(79, 70, 229, 0.08);
+    --color-code-inline-border: rgba(79, 70, 229, 0.18);
+    --color-code-inline-text: #3730A3;
 
     /* 思考块颜色 */
     --color-thinking-border: #d0d0d0;
@@ -377,7 +385,9 @@
     /* 消息颜色 */
     --color-message-user-bg: var(--bg-user-bubble);
     --color-message-user-text: #312E81;
+    --color-message-user-border: rgba(15, 23, 42, 0.1);
     --color-message-user-code-bg: rgba(0, 0, 0, 0.15);
+    --color-message-user-code-text: #312E81;
     --color-message-user-code-border: rgba(255, 255, 255, 0.2);
     --color-message-error-border: #c50f1f;
     --color-message-role-user: #0066cc;

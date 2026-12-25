@@ -106,6 +106,39 @@ describe('fontConfigCss', () => {
     expect(updated?.textContent).not.toContain('first.woff2');
   });
 
+  it('passes data:font/woff2;base64 URI through to @font-face verbatim (no query string / host rewrite)', () => {
+    const dataUri = 'data:font/woff2;base64,d09GMgABAAAAAAQ0AA8AAAAAC0wAAAQdAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    applyResolvedFontConfig('ui', {
+      mode: 'modernPreset',
+      effectiveMode: 'modernPreset',
+      fontFamily: 'QwenMate Geist Sans',
+      fontUrl: dataUri,
+      fontFormat: 'woff2',
+    });
+
+    const styleEl = getStyleElement('ui');
+    expect(styleEl?.textContent).toContain('@font-face');
+    expect(styleEl?.textContent).toContain(`url("${dataUri}")`);
+    expect(styleEl?.textContent).toContain('format("woff2")');
+    expect(styleEl?.textContent).not.toContain('?v=');
+    expect(styleEl?.textContent).not.toContain('qwen-mate-font.local');
+    expect(styleEl?.textContent).not.toContain('blob:');
+  });
+
+  it('keeps the base64 payload byte-identical and derives format from the data: mime when fontFormat is absent', () => {
+    const dataUri = 'data:font/woff2;base64,d09GMgABAAAA+CWl/+==';
+    applyResolvedFontConfig('code', {
+      mode: 'customFile',
+      fontFamily: 'Custom Mono',
+      fontUrl: dataUri,
+    });
+
+    const styleEl = getStyleElement('code');
+    expect(styleEl?.textContent).toContain(`url("${dataUri}")`);
+    expect(styleEl?.textContent).toContain('format("woff2")');
+    expect(styleEl?.textContent).not.toContain('?v=');
+  });
+
   it('clears the @font-face rule when payload has no webfont source but keeps the font stack', () => {
     applyResolvedFontConfig('ui', {
       mode: 'followEditor',

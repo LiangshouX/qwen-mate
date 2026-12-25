@@ -9,6 +9,7 @@ import { MessageDurationFooter } from './MessageDurationFooter';
 import { GroupedBlocksRenderer } from './GroupedBlocksRenderer';
 import { ProcessSummaryBar } from './ProcessSummaryBar';
 import { CollapsibleRegion } from '../common/CollapsibleRegion';
+import { AppIcon } from '../common/AppIcon';
 import { UIStateContext } from '../../contexts/UIStateContext';
 import { DialogContext } from '../../contexts/DialogContext';
 import { copyToClipboard } from '../../utils/copyUtils';
@@ -85,7 +86,12 @@ export const MessageItem = memo(function MessageItem({
 
   const contentRef = useRef<HTMLDivElement>(null);
   const prevContentHeightRef = useRef<number | null>(null);
-  const prevCollapseActiveRef = useRef(false);
+  const prevPodExpandedRef = useRef(false);
+  // Bounded Process Pod: inner scroll viewport, stick-to-bottom lock and overflow state.
+  const podScrollRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
+  const [podStickPaused, setPodStickPaused] = useState(false);
+  const [podHasOverflow, setPodHasOverflow] = useState(false);
 
   // Manage thinking expansion state locally to avoid prop drilling and unnecessary re-renders
   const [expandedThinking, setExpandedThinking] = useState<Record<number, boolean>>({});
@@ -245,28 +251,139 @@ export const MessageItem = memo(function MessageItem({
       findToolResult: (toolId) => findToolResult(toolId, messageIndex),
       hasPendingPermission,
       autoCollapseProcessEnabled,
+      isMessageStreaming,
     }),
-    [renderedBlocks, findToolResult, messageIndex, hasPendingPermission, autoCollapseProcessEnabled],
+    [renderedBlocks, findToolResult, messageIndex, hasPendingPermission, autoCollapseProcessEnabled, isMessageStreaming],
   );
-  const collapseEligible = partition.shouldAutoCollapse;
+  // R2-D3=A: the process pod is mounted whenever the turn has >= 1 process
+  // step. Streaming locks it expanded; settled frames may auto-collapse; a
+  // manual click during streaming (or after) overrides until the setting flips.
+  const showProcessPod = partition.hasProcess;
   const processRegionId = `${messageKey}-process`;
-  const effectiveProcessExpanded = collapseEligible && manualProcessOverride === 'expanded';
+  const effectiveProcessExpanded = manualProcessOverride !== null
+    ? manualProcessOverride === 'expanded'
+    : !partition.shouldAutoCollapse;
 
   const handleToggleProcess = useCallback(() => {
     setManualProcessOverride(effectiveProcessExpanded ? 'collapsed' : 'expanded');
   }, [effectiveProcessExpanded]);
 
+  const handleCollapseProcessBottom = useCallback(() => {
+    setManualProcessOverride('collapsed');
+  }, []);
+
+  const updatePodOverflow = useCallback(() => {
+    const el = podScrollRef.current;
+    if (!el) return;
+    setPodHasOverflow(el.scrollHeight > el.clientHeight + 2);
+  }, []);
+
+  const handlePodScroll = useCallback(() => {
+    const el = podScrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distance <= 24) {
+      stickToBottomRef.current = true;
+      setPodStickPaused(false);
+    } else if (isMessageStreaming) {
+      // User scrolled up (> 24px) while streaming: pause auto-follow and surface
+      // the lightweight "jump to latest" pill.
+      stickToBottomRef.current = false;
+      setPodStickPaused(true);
+    }
+    setPodHasOverflow(el.scrollHeight > el.clientHeight + 2);
+  }, [isMessageStreaming]);
+
+  const handleJumpToLatest = useCallback(() => {
+    const el = podScrollRef.current;
+    stickToBottomRef.current = true;
+    setPodStickPaused(false);
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    if (typeof el.scrollTo === 'function') {
+      try {
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      } catch {
+        // Older engines / jsdom may not accept options — direct scrollTop wins.
+      }
+    }
+  }, []);
+
+  // Track overflow so the 24px "collapse process" footer only appears when
+  // the pod inner viewport actually overflows (scrollHeight > clientHeight + 2).
+  useEffect(() => {
+    if (!showProcessPod || !effectiveProcessExpanded) {
+      setPodHasOverflow(false);
+      return;
+    }
+    updatePodOverflow();
+    const el = podScrollRef.current;
+    if (!el) return;
+    const raf = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(updatePodOverflow)
+      : null;
+    window.addEventListener('resize', updatePodOverflow);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updatePodOverflow);
+      observer.observe(el);
+    }
+    return () => {
+      if (raf !== null) cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updatePodOverflow);
+      observer?.disconnect();
+    };
+  }, [showProcessPod, effectiveProcessExpanded, partition.processBlocks, updatePodOverflow]);
+
+  // Smart stick-to-bottom inside the pod while streaming (only when the user
+  // has not scrolled up > 24px).
+  useEffect(() => {
+    if (!showProcessPod || !effectiveProcessExpanded || !isMessageStreaming) return;
+    if (!stickToBottomRef.current) return;
+    const el = podScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+    updatePodOverflow();
+  }, [showProcessPod, effectiveProcessExpanded, isMessageStreaming, partition.processBlocks, updatePodOverflow]);
+
+  // Reset the follow lock as soon as the stream settles.
+  useEffect(() => {
+    if (!isMessageStreaming) {
+      stickToBottomRef.current = true;
+      setPodStickPaused(false);
+    }
+  }, [isMessageStreaming]);
+
   // In-page search (Ctrl/Cmd+F) emits this event when a query matches text
-  // hidden inside a collapsed process region, forcing that region open.
+  // hidden inside a collapsed process region, forcing that region open and
+  // centering the matched step inside the pod.
   useEffect(() => {
     const handleExpandRequest = (event: Event) => {
-      const detail = (event as CustomEvent<{ regionId?: string }>).detail;
-      if (!collapseEligible || detail?.regionId !== processRegionId) return;
+      const detail = (event as CustomEvent<{ regionId?: string; query?: string }>).detail;
+      if (!showProcessPod || detail?.regionId !== processRegionId) return;
       setManualProcessOverride('expanded');
+      const centerMatch = (attempt: number) => {
+        if (typeof document === 'undefined') return;
+        const regions = Array.from(document.querySelectorAll<HTMLElement>('[data-process-region-id]'));
+        const region = regions.find(
+          (candidate) => candidate.getAttribute('data-process-region-id') === processRegionId,
+        );
+        if (!region) return;
+        const target = region.querySelector<HTMLElement>(
+          'mark.cc-search-match, .cc-search-block-match, .cc-search-current-match',
+        ) ?? region.querySelector<HTMLElement>('.process-region-content');
+        if (target && typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ block: 'center' });
+          return;
+        }
+        if (attempt < 4) window.setTimeout(() => centerMatch(attempt + 1), 30);
+      };
+      window.setTimeout(() => centerMatch(0), 0);
     };
     window.addEventListener(PROCESS_REGION_EXPAND_EVENT, handleExpandRequest);
     return () => window.removeEventListener(PROCESS_REGION_EXPAND_EVENT, handleExpandRequest);
-  }, [collapseEligible, processRegionId]);
+  }, [showProcessPod, processRegionId]);
 
   // Compensate the scroll container on the auto-collapse trigger frame so the
   // message content below does not visually jump upward.
@@ -274,10 +391,11 @@ export const MessageItem = memo(function MessageItem({
     const content = contentRef.current;
     const height = content ? content.getBoundingClientRect().height : 0;
     const prevHeight = prevContentHeightRef.current;
-    const wasCollapseActive = prevCollapseActiveRef.current;
+    const wasPodExpanded = prevPodExpandedRef.current;
     if (
-      !wasCollapseActive
-      && collapseEligible
+      showProcessPod
+      && wasPodExpanded
+      && !effectiveProcessExpanded
       && content
       && prevHeight !== null
       && height > 0
@@ -289,7 +407,7 @@ export const MessageItem = memo(function MessageItem({
       }
     }
     prevContentHeightRef.current = height;
-    prevCollapseActiveRef.current = collapseEligible;
+    prevPodExpandedRef.current = showProcessPod && effectiveProcessExpanded;
   });
 
   const groupedBlocks = useMemo(() => groupBlocks(renderedBlocks), [renderedBlocks]);
@@ -380,30 +498,69 @@ export const MessageItem = memo(function MessageItem({
         className={`message-content${isUserImageOnly ? ' image-only' : ''}`}
         ref={contentRef}
       >
-        {collapseEligible ? (
+        {showProcessPod ? (
           <>
             <div
               className="process-region"
               data-process-region-id={processRegionId}
               data-process-collapsed={effectiveProcessExpanded ? 'false' : 'true'}
+              data-process-state={partition.summaryState}
             >
-              <ProcessSummaryBar
-                stats={partition.stats}
-                expanded={effectiveProcessExpanded}
-                onToggle={handleToggleProcess}
-                t={t}
-              />
-              <CollapsibleRegion
-                expanded={effectiveProcessExpanded}
-                durationMs={220}
-                className="process-region-body"
+              <div
+                className={`process-pod process-pod--${partition.summaryState}`}
+                data-process-pod="true"
+                data-pod-state={partition.summaryState}
+                data-expanded={effectiveProcessExpanded ? 'true' : 'false'}
               >
-                <div className="process-region-content">
-                  {renderGroupedBlocks(groupedProcessBlocks, partition.processBlocks.length)}
+                <div className="process-pod-header">
+                  <ProcessSummaryBar
+                    stats={partition.stats}
+                    expanded={effectiveProcessExpanded}
+                    onToggle={handleToggleProcess}
+                    summaryState={partition.summaryState}
+                    t={t}
+                  />
                 </div>
-              </CollapsibleRegion>
+                <CollapsibleRegion
+                  expanded={effectiveProcessExpanded}
+                  durationMs={220}
+                  className="process-region-body"
+                >
+                  <div
+                    className="process-pod-scroll"
+                    ref={podScrollRef}
+                    onScroll={handlePodScroll}
+                    data-pod-scroll="true"
+                  >
+                    <div className="process-region-content">
+                      {renderGroupedBlocks(groupedProcessBlocks, partition.processBlocks.length)}
+                    </div>
+                  </div>
+                  {effectiveProcessExpanded && podHasOverflow && (
+                    <button
+                      type="button"
+                      className="process-pod-collapse-bottom"
+                      onClick={handleCollapseProcessBottom}
+                    >
+                      <span>{t('chat.processSummary.collapseBottom')}</span>
+                      <AppIcon name="ChevronUp" size={12} />
+                    </button>
+                  )}
+                </CollapsibleRegion>
+                {effectiveProcessExpanded && isMessageStreaming && podStickPaused && (
+                  <button
+                    type="button"
+                    className="process-pod-jump-latest"
+                    onClick={handleJumpToLatest}
+                  >
+                    <AppIcon name="ArrowDown" size={12} />
+                    <span>{t('chat.processSummary.jumpToLatest')}</span>
+                  </button>
+                )}
+              </div>
             </div>
-            {renderGroupedBlocks(groupedFinalBlocks, partition.finalAnswerBlocks.length)}
+            {partition.finalAnswerBlocks.length > 0
+              && renderGroupedBlocks(groupedFinalBlocks, partition.finalAnswerBlocks.length)}
           </>
         ) : (
           renderGroupedBlocks(groupedBlocks, renderedBlocks.length)

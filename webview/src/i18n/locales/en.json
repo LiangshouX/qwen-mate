@@ -142,7 +142,15 @@
       "readSearchCount": "Read/Search",
       "retryBadge": "Retry",
       "expand": "Expand",
-      "collapse": "Collapse"
+      "collapse": "Collapse",
+      "running": "Running {{count}} steps",
+      "stopped": "Stopped · {{count}} steps",
+      "failed": "Interrupted · {{count}} steps",
+      "collapseBottom": "Collapse process",
+      "jumpToLatest": "Latest step"
+    },
+    "followupSuggestion": {
+      "acceptHint": "Press Tab to accept"
     }
   },
   "settings": {
@@ -715,7 +723,8 @@
         "source": "Source: {{path}}",
         "version": "Requires Qwen Code ≥ {{min}} · current {{version}}",
         "unsupported": "No usage data found: {{path}} is missing or empty. Usage statistics require Qwen Code ≥ {{min}}; detected CLI version: {{version}}. Upgrade Qwen Code and reopen this page.",
-        "liveNote": "{{count}} live session(s) rebuilt in real time"
+        "liveNote": "{{count}} live session(s) rebuilt in real time",
+        "liveOnlySource": "Using live transcript aggregation from {{count}} local sessions"
       },
       "error": {
         "title": "Failed to load usage data",
@@ -982,7 +991,11 @@
       "appearanceCardTitle": "Appearance",
       "interactionCardTitle": "Interaction",
       "autoCollapseProcessLabel": "Auto-collapse process steps",
-      "autoCollapseProcessDesc": "Automatically collapse intermediate process steps in settled turns and history sessions. Expand them at any time to inspect details."
+      "autoCollapseProcessDesc": "Automatically collapse intermediate process steps in settled turns and history sessions. Expand them at any time to inspect details.",
+      "followupSuggestionLabel": "Smart follow-up suggestions",
+      "followupSuggestionDesc": "After each reply, show a ghost-text suggestion for your next prompt. Press Tab to accept it.",
+      "clearInputHistoryBtn": "Clear input history",
+      "inputHistoryClearedToast": "Local input history cleared"
     },
     "font": {
       "modeModernPreset": "Modern Preset (Geist)",
@@ -1002,6 +1015,11 @@
       "tabAgents": "Agents",
       "tabSkills": "Skills",
       "tabPrompts": "Prompts"
+    },
+    "appearance": {
+      "presetDefault": "Default",
+      "currentThemeSlotHint": "Editing {{theme}} theme colors",
+      "resetCurrentThemeColors": "Reset current theme colors"
     }
   },
   "history": {
@@ -1518,7 +1536,10 @@
     "discardAllFailed": "Discard failed: {{error}}",
     "keepAllSuccess": "All changes kept, tracking reset",
     "multiAgentBadge": "Multi-agent",
-    "multiAgentEdited": "{{count}} agents edited this file in this session — review carefully"
+    "multiAgentEdited": "{{count}} agents edited this file in this session — review carefully",
+    "emptyTodos": "No tasks yet",
+    "emptySubagents": "No running subagents",
+    "emptyEdits": "No file edits yet"
   },
   "commands": {
     "title": "Commands",
