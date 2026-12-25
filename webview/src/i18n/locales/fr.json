@@ -388,7 +388,7 @@
     },
     "pm": {
       "envKeyGroupHint": "Le regroupement suit la clé d'environnement : les entrées dont la variable commence par QWEN_CUSTOM_API_KEY_ relèvent du Fournisseur personnalisé ; renommer la clé peut déplacer une entrée vers les Modèles autonomes.",
-      "pageDesc": "Configurez visuellement les fournisseurs de modèles et les modèles (écrit dans ~/.qwen/settings.json avec un format identique au CLI). Les clés API sont en écriture seule : les clés enregistrées ne sont jamais affichées.",
+      "pageDesc": "Configurez visuellement les fournisseurs et les modèles",
       "reload": "Recharger",
       "loading": "Chargement de la configuration des fournisseurs…",
       "parseError": "settings.json ne peut pas être analysé ; toutes les écritures sont verrouillées pour éviter de corrompre le fichier. Corrigez d'abord la syntaxe :",
@@ -514,7 +514,11 @@
       "errImageHttps": "Les routes image/temps réel nécessitent une https Base URL.",
       "errEnvKeyRequired": "Les routes image/temps réel nécessitent un nom de variable d'environnement.",
       "errEnvKeyFormat": "Les noms de variables d'environnement peuvent contenir lettres, chiffres et caractères de soulignement, et ne peuvent pas commencer par un chiffre.",
-      "errVoiceChatOnly": "Les modèles de transcription vocale ne prennent pas en charge la route responses."
+      "errVoiceChatOnly": "Les modèles de transcription vocale ne prennent pas en charge la route responses.",
+      "securityHint": "Synchronisé avec ~/.qwen/settings.json · Clés API en écriture seule",
+      "groupConfiguredSummary": "{{configured}} / {{total}} configurés",
+      "groupTotalSummary": "{{total}} éléments",
+      "groupInUse": "Utilisé"
     },
     "pluginModels": {
       "title": "Modèles personnalisés",

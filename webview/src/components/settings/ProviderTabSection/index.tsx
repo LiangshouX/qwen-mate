@@ -87,7 +87,7 @@ const ProviderTabSection = ({
   const nodeVersionLabel = nodeVersion || '-';
   const workingDirSummary = workingDirectory
     ? workingDirectory.split(/[\\/]/).filter(Boolean).pop() || workingDirectory
-    : '-';
+    : '';
 
   return (
     <div className={styles.providerTabSection}>
@@ -119,21 +119,32 @@ const ProviderTabSection = ({
             <span className={styles.statusBadge} data-testid="runtime-sdk-status">
               {t('settings.dependency.title')}
             </span>
-            <span
-              className={styles.healthDir}
-              title={workingDirectory || undefined}
-              data-testid="runtime-working-dir"
-            >
-              {workingDirSummary}
+            {workingDirSummary && (
+              <span
+                className={styles.healthDir}
+                title={workingDirectory || undefined}
+                data-testid="runtime-working-dir"
+              >
+                <AppIcon name="Folder" size={11} />
+                <span className={styles.healthDirName}>{workingDirSummary}</span>
+              </span>
+            )}
+          </span>
+          <span
+            className={`${styles.healthTogglePill} ${
+              isExpanded ? styles.healthTogglePillActive : ''
+            }`}
+            data-testid="runtime-health-pill"
+          >
+            <AppIcon name="SlidersHorizontal" size={13} />
+            <span className={styles.healthToggleText}>
+              {isExpanded
+                ? t('settings.modelsRuntime.collapseEnv')
+                : t('settings.modelsRuntime.expandEnv')}
             </span>
-          </span>
-          <span className={styles.healthToggleText}>
-            {isExpanded
-              ? t('settings.modelsRuntime.collapseEnv')
-              : t('settings.modelsRuntime.expandEnv')}
-          </span>
-          <span className={styles.healthChevron} aria-hidden="true">
-            <AppIcon name={isExpanded ? 'ChevronUp' : 'ChevronDown'} size={16} />
+            <span className={styles.healthChevron} aria-hidden="true">
+              <AppIcon name={isExpanded ? 'ChevronUp' : 'ChevronDown'} size={14} />
+            </span>
           </span>
         </button>
 
@@ -175,12 +186,8 @@ const ProviderTabSection = ({
         </CollapsibleRegion>
       </section>
 
-      {/* Primary provider management surface */}
+      {/* Primary provider management surface (owns its compact merged header) */}
       <section className={styles.providerManageArea}>
-        <header className={styles.manageHeader}>
-          <h2 className={styles.sectionTitle}>{t('settings.providers')}</h2>
-          <p className={styles.sectionDesc}>{t('settings.providersDesc')}</p>
-        </header>
         <ProviderManageSection addToast={addToast} />
       </section>
     </div>

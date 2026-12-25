@@ -388,7 +388,7 @@
     },
     "pm": {
       "envKeyGroupHint": "分組依環境變數名判定：以 QWEN_CUSTOM_API_KEY_ 開頭的條目歸入「自定義接入」；修改環境變數名可能使條目移至「獨立模型」。",
-      "pageDesc": "以視覺化方式設定模型供應商與模型（寫入 ~/.qwen/settings.json，格式與 CLI 完全一致）；API Key 只寫不讀，介面永不顯示已儲存的金鑰。",
+      "pageDesc": "以視覺化方式設定模型供應商與模型",
       "reload": "重新讀取",
       "loading": "正在讀取供應商設定…",
       "parseError": "settings.json 無法解析，已鎖定所有寫入以免損壞檔案。請先修正語法：",
@@ -514,7 +514,11 @@
       "errImageHttps": "影像/即時路由必須使用 https Base URL。",
       "errEnvKeyRequired": "影像/即時路由必須填寫環境變數名。",
       "errEnvKeyFormat": "環境變數名只能包含字母、數字和底線，且不能以數字開頭。",
-      "errVoiceChatOnly": "語音轉寫模型不支援 responses 路由。"
+      "errVoiceChatOnly": "語音轉寫模型不支援 responses 路由。",
+      "securityHint": "同步 ~/.qwen/settings.json · API Key 只寫不讀",
+      "groupConfiguredSummary": "已設定 {{configured}} / {{total}}",
+      "groupTotalSummary": "共 {{total}} 項",
+      "groupInUse": "目前使用"
     },
     "pluginModels": {
       "title": "自訂模型",

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import frameStyles from '../ImportExportDialog/style.module.less';
 import styles from './style.module.less';
+import { AppIcon } from '../../common/AppIcon';
 import type { GenerationConfig, ModelEntry, ProviderConfigOp, ProviderConfigResult } from '../../../types/providerConfig';
 
 interface ModelEditorDialogProps {
@@ -232,7 +233,7 @@ export default function ModelEditorDialog({
         <div className={frameStyles.dialogHeader}>
           <h3>{entry ? t('settings.pm.editModel') : t('settings.pm.addModelTitle')}</h3>
           <button className={frameStyles.closeBtn} onClick={onCancel} disabled={busy}>
-            <span className="codicon codicon-close" />
+            <AppIcon name="X" size={16} />
           </button>
         </div>
 

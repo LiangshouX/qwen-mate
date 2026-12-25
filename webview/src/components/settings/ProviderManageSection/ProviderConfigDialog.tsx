@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import frameStyles from '../ImportExportDialog/style.module.less';
 import styles from './style.module.less';
+import { AppIcon } from '../../common/AppIcon';
 import type {
   CatalogBaseUrlOption,
   KeyStatus,
@@ -297,7 +298,7 @@ export default function ProviderConfigDialog({
               : t('settings.pm.connectTitle', { name: entry.label })}
           </h3>
           <button className={frameStyles.closeBtn} onClick={onCancel} disabled={busy}>
-            <span className="codicon codicon-close" />
+            <AppIcon name="X" size={16} />
           </button>
         </div>
 

@@ -392,7 +392,7 @@
     },
     "pm": {
       "envKeyGroupHint": "Grouping follows the env key: entries whose environment variable starts with QWEN_CUSTOM_API_KEY_ belong to Custom Provider — renaming the key can move an entry to Standalone Models.",
-      "pageDesc": "Visually configure model providers and models (written to ~/.qwen/settings.json with CLI-identical formatting). API keys are write-only — saved keys are never displayed.",
+      "pageDesc": "Visually configure model providers and models",
       "reload": "Reload",
       "loading": "Loading provider configuration…",
       "parseError": "settings.json cannot be parsed; all writes are locked to avoid corrupting the file. Fix the syntax first:",
@@ -518,7 +518,11 @@
       "errImageHttps": "Image/realtime routes require an https Base URL.",
       "errEnvKeyRequired": "Image/realtime routes require an environment variable name.",
       "errEnvKeyFormat": "Environment variable names may contain letters, digits and underscores, and cannot start with a digit.",
-      "errVoiceChatOnly": "Voice transcription models do not support the responses route."
+      "errVoiceChatOnly": "Voice transcription models do not support the responses route.",
+      "securityHint": "Syncs ~/.qwen/settings.json · API keys are write-only",
+      "groupConfiguredSummary": "{{configured}} / {{total}} configured",
+      "groupTotalSummary": "{{total}} items",
+      "groupInUse": "In use"
     },
     "qwenConfig": {
       "cliModelsTitle": "From CLI config",

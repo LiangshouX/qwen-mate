@@ -6,7 +6,9 @@ import styles from './style.module.less';
 import { useProviderConfig } from './useProviderConfig';
 import ProviderConfigDialog from './ProviderConfigDialog';
 import ModelEditorDialog from './ModelEditorDialog';
+import { AppIcon } from '../../common/AppIcon';
 import type {
+  CustomBucketState,
   KeyStatus,
   ModelEntry,
   PresetProviderState,
@@ -43,6 +45,12 @@ type PendingDelete =
   | { mode: 'preset'; presetId: string; label: string }
   | { mode: 'bucket'; bucketId: string; label: string }
   | null;
+
+interface GroupStats {
+  configuredCount: number;
+  totalCount: number;
+  inUse: boolean;
+}
 
 function keyChipClass(status: KeyStatus): string {
   if (status === 'set') return styles.chipOk!;
@@ -96,6 +104,37 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
         candidate.id === model.id && (candidate.baseUrl ?? '') === (model.baseUrl ?? ''),
     );
 
+  const selectionName = snapshot?.selection?.name ?? '';
+
+  const matchesSelection = (model: { id: string; baseUrl?: string }): boolean => {
+    const selection = snapshot?.selection;
+    if (!selection?.name) return false;
+    return (
+      selection.name === model.id &&
+      (!selection.baseUrl || selection.baseUrl === (model.baseUrl ?? ''))
+    );
+  };
+
+  const presetGroupStats = (providers: PresetProviderState[]): GroupStats => ({
+    configuredCount: providers.filter((provider) => provider.configured).length,
+    totalCount: providers.length,
+    inUse: providers.some(
+      (provider) =>
+        (selectionName !== '' && provider.id === selectionName) ||
+        provider.owned.some((model) => matchesSelection(model)),
+    ),
+  });
+
+  const customBucketGroupStats = (buckets: CustomBucketState[]): GroupStats => ({
+    configuredCount: buckets.length,
+    totalCount: buckets.length,
+    inUse: buckets.some(
+      (bucket) =>
+        (selectionName !== '' && bucket.bucketId === selectionName) ||
+        (snapshot?.buckets?.[bucket.bucketId] ?? []).some((model) => matchesSelection(model)),
+    ),
+  });
+
   const toggleExpanded = (key: string) =>
     setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -116,6 +155,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
     title: ReactNode,
     defaultOpen: boolean,
     body: ReactNode,
+    stats: GroupStats,
     extra?: ReactNode,
   ) => {
     const open = isGroupOpen(groupKey, defaultOpen);
@@ -127,14 +167,42 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
           aria-expanded={open}
           onClick={() => toggleGroup(groupKey, defaultOpen)}
         >
-          <span className={styles.groupChevron}>
-            <span className="codicon codicon-chevron-down" />
+          <span className={styles.groupChevron} aria-hidden="true">
+            <AppIcon name="ChevronDown" size={14} />
           </span>
           <span className={styles.groupTitle}>{title}</span>
           {extra}
-          <span className={styles.groupHairline} />
+          <span className={styles.groupSummary}>
+            {stats.configuredCount > 0 ? (
+              <span
+                className={`${styles.groupStatPill} ${styles.groupStatPillConfigured}`}
+                data-testid={`group-progress-${groupKey}`}
+              >
+                {t('settings.pm.groupConfiguredSummary', {
+                  configured: stats.configuredCount,
+                  total: stats.totalCount,
+                })}
+              </span>
+            ) : (
+              <span
+                className={`${styles.groupStatPill} ${styles.groupStatPillMuted}`}
+                data-testid={`group-progress-${groupKey}`}
+              >
+                {t('settings.pm.groupTotalSummary', { total: stats.totalCount })}
+              </span>
+            )}
+            {stats.inUse && (
+              <span
+                className={`${styles.groupStatPill} ${styles.groupStatPillInUse}`}
+                data-testid={`group-active-${groupKey}`}
+              >
+                <span className={styles.groupInUseDot} aria-hidden="true" />
+                {t('settings.pm.groupInUse')}
+              </span>
+            )}
+          </span>
         </button>
-        {open && body}
+        {open && <div className={styles.groupBody}>{body}</div>}
       </section>
     );
   };
@@ -172,9 +240,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
     const protocol = bucketProtocol(bucketId);
     return models.map((model) => {
       const entry = fullEntry(bucketId, model) ?? ({ id: model.id } as ModelEntry);
-      const isActive =
-        snapshot?.selection.name === entry.id &&
-        (!snapshot?.selection.baseUrl || snapshot.selection.baseUrl === (entry.baseUrl ?? ''));
+      const isActive = matchesSelection(entry);
       return (
         <div className={styles.modelRow} key={`${bucketId}::${entry.id}::${entry.baseUrl ?? ''}`}>
           <div className={styles.modelRowMain}>
@@ -227,7 +293,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                 })
               }
             >
-              <span className="codicon codicon-edit" />
+              <AppIcon name="Pencil" size={14} />
             </button>
             <button
               type="button"
@@ -243,7 +309,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                 if (result?.ok) addToast(t('settings.pm.modelDeleted'), 'success');
               }}
             >
-              <span className="codicon codicon-trash" />
+              <AppIcon name="Trash2" size={14} />
             </button>
           </div>
         </div>
@@ -279,7 +345,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                 })
               }
             >
-              <span className="codicon codicon-add" />
+              <AppIcon name="Plus" size={14} />
               {t('settings.pm.addModel')}
             </button>
           )}
@@ -348,7 +414,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                 className={styles.btn}
                 onClick={() => toggleExpanded(groupKey)}
               >
-                <span className="codicon codicon-list-flat" />
+                <AppIcon name="List" size={14} />
                 {expanded[groupKey]
                   ? t('settings.pm.collapseModels')
                   : t('settings.pm.expandModels')}
@@ -359,7 +425,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
               className={`${styles.btn} ${styles.btnPrimary}`}
               onClick={() => setDialog({ kind: 'provider', entry, presetState: state })}
             >
-              <span className="codicon codicon-settings-gear" />
+              <AppIcon name="Settings" size={14} />
               {state.configured ? t('settings.pm.configure') : t('settings.pm.connect')}
             </button>
             {state.configured && (
@@ -371,7 +437,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                   setPendingDelete({ mode: 'preset', presetId: state.id, label: entry.label })
                 }
               >
-                <span className="codicon codicon-trash" />
+                <AppIcon name="Trash2" size={14} />
               </button>
             )}
           </div>
@@ -423,7 +489,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
           </div>
           <div className={styles.cardActions}>
             <button type="button" className={styles.btn} onClick={() => toggleExpanded(groupKey)}>
-              <span className="codicon codicon-list-flat" />
+              <AppIcon name="List" size={14} />
               {expanded[groupKey] ? t('settings.pm.collapseModels') : t('settings.pm.expandModels')}
             </button>
             <button
@@ -437,7 +503,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                 })
               }
             >
-              <span className="codicon codicon-trash" />
+              <AppIcon name="Trash2" size={14} />
             </button>
           </div>
         </div>
@@ -463,17 +529,34 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
 
   return (
     <div className={styles.page}>
-      <div className={styles.toolbar}>
-        <span className={styles.toolbarDesc}>{t('settings.pm.pageDesc')}</span>
-        <button type="button" className={styles.reloadBtn} onClick={reload} disabled={loading}>
-          <span className="codicon codicon-refresh" />
+      <header className={styles.pageHeader}>
+        <div className={styles.pageHeaderMain}>
+          <h2 className={styles.pageTitle}>{t('settings.providers')}</h2>
+          <div className={styles.pageHeaderMeta}>
+            <p className={styles.pageSubtitle}>{t('settings.pm.pageDesc')}</p>
+            <span className={styles.securityTag}>
+              <AppIcon name="Shield" size={12} className={styles.securityTagIcon} />
+              <span>{t('settings.pm.securityHint')}</span>
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          className={styles.reloadBtn}
+          onClick={reload}
+          disabled={loading}
+          aria-busy={loading}
+        >
+          <AppIcon name="RefreshCw" size={13} className={loading ? styles.reloadSpin : undefined} />
           {t('settings.pm.reload')}
         </button>
-      </div>
+      </header>
 
       {snapshot?.parseError && (
         <div className={`${styles.banner} ${styles.bannerError}`}>
-          <span className={`codicon codicon-error ${styles.bannerIcon}`} />
+          <span className={styles.bannerIcon} aria-hidden="true">
+            <AppIcon name="AlertCircle" size={14} />
+          </span>
           <span className={styles.bannerBody}>
             {t('settings.pm.parseError')}
             <br />
@@ -484,7 +567,9 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
 
       {snapshot?.projectOverride?.ownsModelProviders && (
         <div className={`${styles.banner} ${styles.bannerWarn}`}>
-          <span className={`codicon codicon-warning ${styles.bannerIcon}`} />
+          <span className={styles.bannerIcon} aria-hidden="true">
+            <AppIcon name="TriangleAlert" size={14} />
+          </span>
           <span className={styles.bannerBody}>
             {t('settings.pm.projectOverride')}
             <br />
@@ -495,7 +580,9 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
 
       {loadError && (
         <div className={`${styles.banner} ${styles.bannerError}`}>
-          <span className={`codicon codicon-error ${styles.bannerIcon}`} />
+          <span className={styles.bannerIcon} aria-hidden="true">
+            <AppIcon name="AlertCircle" size={14} />
+          </span>
           <span className={styles.bannerBody}>{loadError}</span>
         </div>
       )}
@@ -515,6 +602,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
               t('settings.pm.groupAlibaba'),
               groups.alibaba.some((p) => p.configured),
               groups.alibaba.map(renderPresetCard),
+              presetGroupStats(groups.alibaba),
             )}
 
           {groups.thirdParty.length > 0 &&
@@ -523,6 +611,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
               t('settings.pm.groupThirdParty'),
               groups.thirdParty.some((p) => p.configured),
               groups.thirdParty.map(renderPresetCard),
+              presetGroupStats(groups.thirdParty),
             )}
 
           {groups.customPreset.length > 0 &&
@@ -534,6 +623,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                 <p className={styles.groupNote}>{t('settings.pm.envKeyGroupHint')}</p>
                 {groups.customPreset.map(renderPresetCard)}
               </>,
+              presetGroupStats(groups.customPreset),
             )}
 
           {groups.customBuckets.length > 0 &&
@@ -542,6 +632,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
               t('settings.pm.groupCustomBuckets'),
               groups.customBuckets.length > 0,
               groups.customBuckets.map(renderCustomBucketCard),
+              customBucketGroupStats(groups.customBuckets),
             )}
 
           {unassignedCount > 0 &&
@@ -573,7 +664,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                         className={styles.btn}
                         onClick={() => toggleExpanded(`unassigned:${bucketId}`)}
                       >
-                        <span className="codicon codicon-list-flat" />
+                        <AppIcon name="List" size={14} />
                         {expanded[`unassigned:${bucketId}`]
                           ? t('settings.pm.collapseModels')
                           : t('settings.pm.expandModels')}
@@ -589,7 +680,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                           })
                         }
                       >
-                        <span className="codicon codicon-add" />
+                        <AppIcon name="Plus" size={14} />
                         {t('settings.pm.addModel')}
                       </button>
                     </div>
@@ -598,6 +689,15 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                 </div>
                 ))}
               </>,
+              {
+                configuredCount: unassignedCount,
+                totalCount: unassignedCount,
+                inUse: Object.entries(groups.unassignedEntries).some(
+                  ([bucketId, entries]) =>
+                    (selectionName !== '' && bucketId === selectionName) ||
+                    entries.some((model) => matchesSelection(model)),
+                ),
+              },
             )}
         </>
       )}
@@ -646,7 +746,7 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
               <div className={frameStyles.dialogHeader}>
                 <h3>{t('settings.pm.confirmDeleteTitle')}</h3>
                 <button className={frameStyles.closeBtn} onClick={() => setPendingDelete(null)}>
-                  <span className="codicon codicon-close" />
+                  <AppIcon name="X" size={16} />
                 </button>
               </div>
               <div className={frameStyles.dialogContent}>
@@ -657,7 +757,9 @@ export default function ProviderManageSection({ addToast }: ProviderManageSectio
                   className={styles.fieldHint}
                   style={{ marginTop: 10, display: 'flex', gap: 6, alignItems: 'flex-start' }}
                 >
-                  <span className="codicon codicon-warning" style={{ color: '#e2a03f' }} />
+                  <span style={{ color: '#e2a03f', display: 'inline-flex', marginTop: 2 }}>
+                    <AppIcon name="TriangleAlert" size={14} />
+                  </span>
                   {t('settings.pm.confirmDeleteKeyNote')}
                 </p>
               </div>

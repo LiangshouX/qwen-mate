@@ -5,8 +5,12 @@ import type { ProviderConfigSnapshot, ProviderStep } from '../../../types/provid
 
 const translations: Record<string, string> = {
   'settings.pm.pageDesc': 'Visually configure model providers',
+  'settings.pm.securityHint': 'Syncs ~/.qwen/settings.json · API keys are write-only',
   'settings.pm.reload': 'Reload',
   'settings.pm.loading': 'Loading provider configuration…',
+  'settings.pm.groupConfiguredSummary': '{{configured}} / {{total}} configured',
+  'settings.pm.groupTotalSummary': '{{total}} items',
+  'settings.pm.groupInUse': 'In use',
   'settings.pm.parseError': 'settings.json cannot be parsed:',
   'settings.pm.projectOverride': 'project override',
   'settings.pm.groupAlibaba': 'Alibaba ModelStudio',
@@ -264,6 +268,49 @@ describe('ProviderManageSection', () => {
     await waitFor(() => {
       expect(window.sendToJava).toHaveBeenCalledWith('get_provider_config:');
     });
+  });
+
+  it('renders the compact merged header with security hint and reload action', async () => {
+    render(<ProviderManageSection addToast={vi.fn()} />);
+    pushSnapshot(buildSnapshot());
+
+    expect(screen.getByText('Model Providers')).toBeTruthy();
+    expect(screen.getByText('Visually configure model providers')).toBeTruthy();
+    expect(
+      screen.getByText('Syncs ~/.qwen/settings.json · API keys are write-only'),
+    ).toBeTruthy();
+
+    const reloadBtn = screen.getByText('Reload').closest('button');
+    expect(reloadBtn).toBeTruthy();
+    expect(reloadBtn?.disabled).toBe(false);
+    fireEvent.click(reloadBtn!);
+
+    await waitFor(() => {
+      const calls = (window.sendToJava as ReturnType<typeof vi.fn>).mock.calls.filter(
+        (call) => String(call[0]) === 'get_provider_config:',
+      );
+      expect(calls.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it('shows per-group configuration progress and in-use badge on group headers', async () => {
+    render(<ProviderManageSection addToast={vi.fn()} />);
+    pushSnapshot(buildSnapshot());
+
+    // Third-party group: one configured provider and the selected model belongs to it.
+    const thirdParty = screen.getByTestId('group-thirdParty');
+    expect(within(thirdParty).getByText('1 / 1 configured')).toBeTruthy();
+    expect(within(thirdParty).getByText('In use')).toBeTruthy();
+
+    // Unconfigured group: soft total-count pill, no in-use badge.
+    const alibaba = screen.getByTestId('group-alibaba');
+    expect(within(alibaba).getByText('1 items')).toBeTruthy();
+    expect(within(alibaba).queryByText('In use')).toBeNull();
+
+    // Custom bucket group counts as configured but selection is elsewhere.
+    const buckets = screen.getByTestId('group-customBuckets');
+    expect(within(buckets).getByText('1 / 1 configured')).toBeTruthy();
+    expect(within(buckets).queryByText('In use')).toBeNull();
   });
 
   it('renders grouped provider cards with key status chips and endpoint', async () => {

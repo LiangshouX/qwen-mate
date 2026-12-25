@@ -22,7 +22,8 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 12px 14px;
+  min-height: 52px;
+  padding: 10px 14px;
   border: none;
   background: transparent;
   color: var(--text-primary);
@@ -34,6 +35,17 @@
 
   &:hover {
     background: var(--bg-hover);
+
+    .healthTogglePill {
+      border-color: var(--border-secondary);
+      color: var(--text-primary);
+    }
+
+    .healthTogglePillActive {
+      border-color: var(--accent-primary);
+      color: var(--accent-primary);
+      background: color-mix(in srgb, var(--accent-primary) 16%, var(--bg-primary));
+    }
   }
 
   &:focus-visible {
@@ -88,18 +100,69 @@
 }
 
 .healthDir {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   max-width: 220px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-primary);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--font-scale, 1));
+  line-height: 1.5;
+  font-family: var(--font-code, var(--idea-editor-font-family, monospace));
+  overflow: hidden;
+  white-space: nowrap;
+  box-sizing: border-box;
+
+  > span:first-child {
+    color: var(--text-tertiary);
+  }
+}
+
+.healthDirName {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.healthTogglePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-primary);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
   font-size: calc(12px * var(--font-scale, 1));
-  color: var(--text-tertiary);
-  font-family: var(--font-code, var(--idea-editor-font-family, monospace));
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+
+  &:hover {
+    border-color: var(--border-secondary);
+    color: var(--text-primary);
+  }
+}
+
+.healthTogglePillActive {
+  background: color-mix(in srgb, var(--accent-primary) 12%, var(--bg-primary));
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-primary) 14%, transparent);
 }
 
 .healthToggleText {
-  font-size: calc(12px * var(--font-scale, 1));
-  color: var(--text-tertiary);
+  color: inherit;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -108,8 +171,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary);
+  color: inherit;
+  opacity: 0.85;
   flex-shrink: 0;
+  transition: transform 0.16s ease;
 }
 
 .runtimeCollapsible {
@@ -139,27 +204,7 @@
 .providerManageArea {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   min-width: 0;
-}
-
-.manageHeader {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.sectionTitle {
-  margin: 0;
-  font-size: calc(20px * var(--font-scale, 1));
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.sectionDesc {
-  margin: 0;
-  font-size: calc(13px * var(--font-scale, 1));
-  color: var(--text-tertiary);
 }
 
 @media (max-width: 480px) {
@@ -169,13 +214,5 @@
 
   .healthToggleText {
     display: none;
-  }
-
-  .sectionTitle {
-    font-size: calc(16px * var(--font-scale, 1));
-  }
-
-  .sectionDesc {
-    font-size: calc(12px * var(--font-scale, 1));
   }
 }

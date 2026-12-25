@@ -392,7 +392,7 @@
     },
     "pm": {
       "envKeyGroupHint": "O agrupamento segue a chave de ambiente: entradas cuja variável começa com QWEN_CUSTOM_API_KEY_ pertencem ao Provedor personalizado; renomear a chave pode mover uma entrada para Modelos independentes.",
-      "pageDesc": "Configure visualmente os provedores de modelos e os modelos (gravado em ~/.qwen/settings.json com formato idêntico ao CLI). As chaves API são somente gravação: chaves salvas nunca são exibidas.",
+      "pageDesc": "Configure visualmente provedores e modelos",
       "reload": "Recarregar",
       "loading": "Carregando a configuração dos provedores…",
       "parseError": "Não foi possível analisar settings.json; todas as gravações estão bloqueadas para evitar corromper o arquivo. Corrija a sintaxe primeiro:",
@@ -518,7 +518,11 @@
       "errImageHttps": "As rotas de imagem/tempo real exigem uma https Base URL.",
       "errEnvKeyRequired": "As rotas de imagem/tempo real exigem um nome de variável de ambiente.",
       "errEnvKeyFormat": "Nomes de variáveis de ambiente podem conter letras, dígitos e sublinhados, e não podem começar com um dígito.",
-      "errVoiceChatOnly": "Modelos de transcrição de voz não suportam a rota responses."
+      "errVoiceChatOnly": "Modelos de transcrição de voz não suportam a rota responses.",
+      "securityHint": "Sincroniza ~/.qwen/settings.json · Chaves API somente gravação",
+      "groupConfiguredSummary": "{{configured}} / {{total}} configurados",
+      "groupTotalSummary": "{{total}} itens",
+      "groupInUse": "Em uso"
     },
     "pluginModels": {
       "title": "Modelos Personalizados",
