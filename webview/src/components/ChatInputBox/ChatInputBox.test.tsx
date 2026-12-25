@@ -450,4 +450,39 @@ describe('ChatInputBox event wiring', () => {
     await act(() => vi.advanceTimersByTimeAsync(200));
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith('你好', undefined);
   });
+
+  it('renders the follow-up ghost as a DOM overlay and fills it from the pill without submitting', async () => {
+    const onSubmit = vi.fn();
+    const onInput = vi.fn();
+    render(<ChatInputBox onSubmit={onSubmit} onInput={onInput} />);
+    const editable = screen.getByRole('textbox');
+    expect(screen.queryByTestId('followup-ghost-overlay')).toBeNull();
+
+    act(() => {
+      const handler = (window as unknown as {
+        onFollowupSuggestion?: (json: string) => void;
+      }).onFollowupSuggestion;
+      handler?.(JSON.stringify({ suggestion: 'npm run build', promptId: 'p1' }));
+    });
+
+    const overlay = screen.getByTestId('followup-ghost-overlay');
+    expect(overlay.parentElement?.className).toContain('input-editable-wrapper');
+    expect(overlay.getAttribute('aria-hidden')).toBe('true');
+    expect(overlay.querySelector('.followup-ghost-text')?.textContent).toBe('npm run build');
+    expect(editable.getAttribute('data-followup-ghost')).toBe('true');
+
+    const pill = screen.getByTestId('followup-ghost-accept-pill');
+    expect(pill.tagName).toBe('BUTTON');
+    expect(pill.getAttribute('tabindex')).toBe('-1');
+    expect(pill.textContent).toBe('chat.followupSuggestion.acceptHint');
+
+    fireEvent.mouseDown(pill);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+
+    expect(editable.textContent).toBe('npm run build');
+    expect(editable.getAttribute('data-followup-ghost')).toBeNull();
+    expect(screen.queryByTestId('followup-ghost-overlay')).toBeNull();
+    expect(onInput).toHaveBeenLastCalledWith('npm run build');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

@@ -1,11 +1,16 @@
 import { createElement, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forceWebviewRepaint } from '../../../utils/forceWebviewRepaint.js';
 import {
   clearFollowupSuggestion,
   useFollowupSuggestion,
   type UseFollowupSuggestionOptions,
 } from './useFollowupSuggestion.js';
+
+vi.mock('../../../utils/forceWebviewRepaint.js', () => ({
+  forceWebviewRepaint: vi.fn(),
+}));
 
 interface FollowupWindow extends Window {
   onFollowupSuggestion?: (json: string) => void;
@@ -99,12 +104,14 @@ function pushSuggestion(payload: Record<string, unknown>): void {
 describe('useFollowupSuggestion', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    vi.mocked(forceWebviewRepaint).mockClear();
     delete (window as unknown as FollowupWindow).__pendingFollowupSuggestion;
     delete (window as unknown as FollowupWindow).onFollowupSuggestion;
   });
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     delete (window as unknown as FollowupWindow).__pendingFollowupSuggestion;
     delete (window as unknown as FollowupWindow).onFollowupSuggestion;
   });
@@ -201,5 +208,86 @@ describe('useFollowupSuggestion', () => {
 
     expect(screen.getByTestId('ghost').textContent).toBe('run the test suite');
     expect((window as unknown as FollowupWindow).__pendingFollowupSuggestion).toBeUndefined();
+  });
+
+  it('accepts an unnamed push when the active session is known', () => {
+    render(createElement(Harness, { sessionId: 's1' }));
+
+    pushSuggestion({ suggestion: 'explain this diff', promptId: 'p-unnamed' });
+
+    expect(screen.getByTestId('ghost').textContent).toBe('explain this diff');
+  });
+
+  it('rejects a named push on an idle input with no active session and no recent turn', () => {
+    render(createElement(Harness, { sessionId: null, isStreaming: false }));
+
+    pushSuggestion({ sessionId: 'idle-tab', suggestion: 'npm test', promptId: 'p-idle' });
+
+    expect(screen.getByTestId('ghost').textContent).toBe('');
+  });
+
+  it('accepts a named push within 25s of this input box turn ending when activeSessionId is null', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+
+    const { rerender } = render(createElement(Harness, { sessionId: null, isStreaming: true }));
+    rerender(createElement(Harness, { sessionId: null, isStreaming: false }));
+
+    vi.setSystemTime(new Date('2026-01-01T00:00:10.000Z'));
+    pushSuggestion({ sessionId: 'late-hydration-session', suggestion: 'npm run build', promptId: 'p-race' });
+
+    expect(screen.getByTestId('ghost').textContent).toBe('npm run build');
+  });
+
+  it('rejects a named push once the 25s grace window has elapsed', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+
+    const { rerender } = render(createElement(Harness, { sessionId: null, isStreaming: true }));
+    rerender(createElement(Harness, { sessionId: null, isStreaming: false }));
+
+    vi.setSystemTime(new Date('2026-01-01T00:00:25.000Z'));
+    pushSuggestion({ sessionId: 'stale-session', suggestion: 'too late', promptId: 'p-late' });
+
+    expect(screen.getByTestId('ghost').textContent).toBe('');
+  });
+
+  it('keeps the ghost when the session id hydrates from null right after the turn', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+
+    const { rerender } = render(createElement(Harness, { sessionId: null, isStreaming: true }));
+    rerender(createElement(Harness, { sessionId: null, isStreaming: false }));
+
+    pushSuggestion({ sessionId: 'new-session', suggestion: 'inspect the failure', promptId: 'p-hydrate' });
+    expect(screen.getByTestId('ghost').textContent).toBe('inspect the failure');
+
+    rerender(createElement(Harness, { sessionId: 'new-session', isStreaming: false }));
+    expect(screen.getByTestId('ghost').textContent).toBe('inspect the failure');
+  });
+
+  it('resets the local turn-end timestamp when switching sessions', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+
+    const { rerender } = render(createElement(Harness, { sessionId: 's1', isStreaming: true }));
+    rerender(createElement(Harness, { sessionId: 's1', isStreaming: false }));
+
+    rerender(createElement(Harness, { sessionId: null, isStreaming: false }));
+    pushSuggestion({ sessionId: 'late-session', suggestion: 'should not show', promptId: 'p-switch' });
+
+    expect(screen.getByTestId('ghost').textContent).toBe('');
+  });
+
+  it('requests an OSR repaint pulse whenever the visible ghost flips between empty and non-empty', () => {
+    render(createElement(Harness, { sessionId: 's1' }));
+    expect(forceWebviewRepaint).not.toHaveBeenCalled();
+
+    pushSuggestion({ sessionId: 's1', suggestion: 'npm test', promptId: 'p1' });
+    expect(forceWebviewRepaint).toHaveBeenCalledWith('followup-ghost-change');
+
+    vi.mocked(forceWebviewRepaint).mockClear();
+    act(() => clearFollowupSuggestion());
+    expect(forceWebviewRepaint).toHaveBeenCalledWith('followup-ghost-change');
   });
 });

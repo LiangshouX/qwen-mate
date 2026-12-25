@@ -16,6 +16,7 @@ import { useUIState } from './contexts/UIStateContext';
 import { useSession } from './contexts/SessionContext';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from './utils/permissionDialogTimeout';
 import { forceWebviewRepaint } from './utils/forceWebviewRepaint';
+import { useOsrPortalRepaintGuard } from './utils/osrPortalRepaintGuard';
 import { createApplyHistoryModel } from './applyHistoryModel';
 import { useAppGlobalEffects } from './useAppGlobalEffects';
 import { useAppChatController } from './useAppChatController';
@@ -78,6 +79,11 @@ const App = () => {
   // ── Theme & context actions ──
   useThemeInit();
   useContextActions();
+
+  // ── OSR portal repaint guard: any modal scrim / floating layer that unmounts
+  // triggers a coalesced repaint pulse so JCEF OSR drops stale framebuffer
+  // regions (prevents ghosting/tearing after full-screen overlays close) ──
+  useOsrPortalRepaintGuard();
 
   // ── Model/Provider state ──
   const model = useModelProviderState({ addToast, t });

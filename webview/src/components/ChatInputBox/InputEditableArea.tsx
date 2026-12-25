@@ -31,6 +31,14 @@ interface InputEditableAreaProps {
   disabled: boolean;
   placeholder: string;
   completionSuffix: string;
+  /** True while the empty-input ghost follow-up overlay is visible. */
+  showFollowupGhost: boolean;
+  /** Ghost follow-up text rendered by the DOM overlay (empty when hidden). */
+  followupGhostText: string;
+  /** Short acceptance hint shown inside the overlay pill (e.g. "Tab"). */
+  followupAcceptHint: string;
+  /** One-click fill: writes the ghost text into the editable without sending. */
+  onAcceptFollowupGhost: () => void;
   handleInput: (inputType?: string) => void;
   handleKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
   handleKeyUp: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
@@ -60,6 +68,10 @@ export function InputEditableArea({
   disabled,
   placeholder,
   completionSuffix,
+  showFollowupGhost,
+  followupGhostText,
+  followupAcceptHint,
+  onAcceptFollowupGhost,
   handleInput,
   handleKeyDown,
   handleKeyUp,
@@ -107,6 +119,29 @@ export function InputEditableArea({
         onContextMenu={ctxMenu.open}
         suppressContentEditableWarning
       />
+      {showFollowupGhost && followupGhostText && (
+        <div
+          className="followup-ghost-overlay"
+          data-testid="followup-ghost-overlay"
+          aria-hidden="true"
+        >
+          <span className="followup-ghost-text">{followupGhostText}</span>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="followup-ghost-pill"
+            data-testid="followup-ghost-accept-pill"
+            onMouseDown={(e) => {
+              // Keep the editable focused and fill the suggestion without submitting.
+              e.preventDefault();
+              e.stopPropagation();
+              onAcceptFollowupGhost();
+            }}
+          >
+            {followupAcceptHint}
+          </button>
+        </div>
+      )}
       {ctxMenu.visible && (
         <ContextMenu
           x={ctxMenu.x}

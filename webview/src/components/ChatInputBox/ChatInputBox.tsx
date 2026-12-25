@@ -159,25 +159,53 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
       setComposerPodSlot(element);
     }, []);
 
-    // Empty-input ghost follow-up suggestion marker + Tab hint capsule text
-    // consumed by the `.input-editable[data-followup-ghost]` styles.
+    // Empty-input ghost follow-up suggestion: rendered as a real lightweight
+    // DOM overlay (`FollowupGhostOverlay` inside InputEditableArea) instead of
+    // fragile `:empty::before/::after` pseudo-elements. The data attribute is
+    // kept on the editable so the CSS suppresses its own placeholder/suffix
+    // pseudo-elements while the overlay is visible (no double rendering).
     const showFollowupGhost = Boolean(inlineCompletion.isFollowup && inlineCompletion.suffix);
+    const followupGhostText = showFollowupGhost ? (inlineCompletion.suffix || '') : '';
     const followupAcceptHint = t('chat.followupSuggestion.acceptHint');
     useLayoutEffect(() => {
       const editable = editableRef.current;
       if (!editable) return;
       if (showFollowupGhost) {
         editable.setAttribute('data-followup-ghost', 'true');
-        editable.setAttribute('data-followup-hint', followupAcceptHint);
       } else {
         editable.removeAttribute('data-followup-ghost');
-        editable.removeAttribute('data-followup-hint');
       }
       return () => {
         editable.removeAttribute('data-followup-ghost');
-        editable.removeAttribute('data-followup-hint');
       };
-    }, [showFollowupGhost, followupAcceptHint, editableRef]);
+    }, [showFollowupGhost, editableRef]);
+
+    // One-click fill from the ghost pill: write the suggestion into the
+    // editable, put the caret at the end, sync state and focus — never submit.
+    const handleAcceptFollowupGhost = useCallback(() => {
+      const accepted = inlineCompletion.applySuggestion();
+      const editable = editableRef.current;
+      if (!accepted || !editable) return;
+      try {
+        editable.innerText = accepted;
+      } catch {
+        editable.textContent = accepted;
+      }
+      try {
+        const range = document.createRange();
+        const selection = window.getSelection();
+        if (selection) {
+          range.selectNodeContents(editable);
+          range.collapse(false);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      } catch {
+        // JCEF/IME edge cases can throw on DOM selection APIs; the text is already filled.
+      }
+      handleInput();
+      focusInput();
+    }, [editableRef, focusInput, handleInput, inlineCompletion]);
 
     return (
       <div
@@ -246,6 +274,10 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
           disabled={disabled}
           placeholder={placeholder}
           completionSuffix={inlineCompletion.suffix || ''}
+          showFollowupGhost={showFollowupGhost}
+          followupGhostText={followupGhostText}
+          followupAcceptHint={followupAcceptHint}
+          onAcceptFollowupGhost={handleAcceptFollowupGhost}
           handleInput={handleInput}
           handleKeyDown={handleKeyDown}
           handleKeyUp={handleKeyUp}

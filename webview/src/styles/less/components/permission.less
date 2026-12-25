@@ -366,10 +366,9 @@
 /* Permission Dialog V3 Styles - 底部固定栏设计 */
 .permission-dialog-v3 {
     position: relative;
+    /* R3-D1: opaque/high-contrast surface — avoids JCEF OSR framebuffer
+       ghosting/tearing when the dialog unmounts. */
     background: var(--bg-elevated);
-    /* 毛玻璃效果 */
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
     /* 只有顶部圆角 */
     border-radius: 12px 12px 0 0;
     /* 顶部边框强调分隔 */

@@ -13,6 +13,7 @@ import {
   FOLLOWUP_SUGGESTION_STORAGE_KEY,
   UIStateContext,
 } from '../../../contexts/UIStateContext.js';
+import { forceWebviewRepaint } from '../../../utils/forceWebviewRepaint.js';
 
 /** DOM CustomEvent used to fan out backend follow-up pushes to mounted inputs. */
 export const FOLLOWUP_SUGGESTION_EVENT = 'qwenmate:followup-suggestion';
@@ -21,6 +22,36 @@ export const FOLLOWUP_SUGGESTION_CLEAR_EVENT = 'qwenmate:followup-suggestion-cle
 
 const INVISIBLE_CHARS_RE = /[\u200B-\u200D\uFEFF]/g;
 const FALLBACK_STORAGE_KEY = 'followupSuggestionEnabled';
+/**
+ * Grace window after this input box's own stream ends during which a push
+ * carrying a session id is still accepted while `activeSessionId` is null
+ * (covers the first-turn late `setSessionId` hydration race).
+ */
+const LOCAL_TURN_END_GRACE_MS = 25_000;
+
+/**
+ * Session-id admission rule for both consuming payloads and rendering the
+ * visible ghost:
+ * - Active session known: accept unnamed pushes or pushes for that session.
+ * - Active session unknown (null): accept unnamed pushes, or named pushes
+ *   only within 25s of this input box's own turn ending. This fixes the
+ *   first-turn hydration race without letting idle tabs accept pushes.
+ */
+function isSessionIdAcceptable(
+  payloadSessionId: string | undefined,
+  activeSessionId: string | null,
+  lastLocalTurnEndedAt: number,
+  now: number,
+): boolean {
+  if (activeSessionId) {
+    return !payloadSessionId || payloadSessionId === activeSessionId;
+  }
+  if (!payloadSessionId) return true;
+  return (
+    lastLocalTurnEndedAt > 0
+    && now - lastLocalTurnEndedAt < LOCAL_TURN_END_GRACE_MS
+  );
+}
 
 export interface FollowupSuggestionPayload {
   sessionId?: string;
@@ -203,6 +234,8 @@ export function useFollowupSuggestion({
 
   const [suggestion, setSuggestion] = useState<FollowupSuggestionPayload | null>(null);
   const visibleSuggestionRef = useRef('');
+  /** Timestamp (ms) of this input box's own most recent stream end. */
+  const lastLocalTurnEndedAtRef = useRef(0);
   const handleInputRef = useRef(handleInput);
   handleInputRef.current = handleInput;
 
@@ -230,7 +263,12 @@ export function useFollowupSuggestion({
     if (!payload) return;
     const latest = latestRef.current;
     if (!latest.followupEnabled || latest.streaming) return;
-    if (!latest.activeSessionId || payload.sessionId !== latest.activeSessionId) return;
+    if (!isSessionIdAcceptable(
+      payload.sessionId,
+      latest.activeSessionId,
+      lastLocalTurnEndedAtRef.current,
+      Date.now(),
+    )) return;
     if (latest.hasOpenCompletionMenu?.()) return;
     if (!isVisuallyEmpty(latest.getTextContent())) return;
     setSuggestion(payload);
@@ -277,13 +315,31 @@ export function useFollowupSuggestion({
     };
   }, [consumePayload]);
 
-  // Clear when the active session changes.
+  // Track this input box's own stream end (for the null-activeSession grace
+  // window) and clear state when the active session really changes.
+  // A `null -> id` transition right after a turn is the backend's late
+  // `setSessionId` hydration, not a session switch: keep the recent turn-end
+  // timestamp and any ghost already accepted for that new session.
   const previousSessionIdRef = useRef(activeSessionId);
+  const previousStreamingRef = useRef(streaming);
   useEffect(() => {
-    if (previousSessionIdRef.current === activeSessionId) return;
-    previousSessionIdRef.current = activeSessionId;
-    clearFollowupSuggestion();
-  }, [activeSessionId]);
+    const sessionChanged = previousSessionIdRef.current !== activeSessionId;
+    const wasStreaming = previousStreamingRef.current;
+    previousStreamingRef.current = streaming;
+
+    if (sessionChanged) {
+      const isLateHydration = previousSessionIdRef.current === null && activeSessionId !== null;
+      previousSessionIdRef.current = activeSessionId;
+      if (isLateHydration) return;
+      lastLocalTurnEndedAtRef.current = 0;
+      clearFollowupSuggestion();
+      return;
+    }
+
+    if (wasStreaming && !streaming) {
+      lastLocalTurnEndedAtRef.current = Date.now();
+    }
+  }, [activeSessionId, streaming]);
 
   // Clear when the feature is disabled or a new stream starts.
   useEffect(() => {
@@ -340,7 +396,12 @@ export function useFollowupSuggestion({
   const menuOpen = hasOpenCompletionMenu ? hasOpenCompletionMenu() : false;
   const ghostSuggestion = (
     suggestion !== null
-    && suggestion.sessionId === activeSessionId
+    && isSessionIdAcceptable(
+      suggestion.sessionId,
+      activeSessionId,
+      lastLocalTurnEndedAtRef.current,
+      Date.now(),
+    )
     && followupEnabled
     && !streaming
     && inputEmpty
@@ -349,6 +410,16 @@ export function useFollowupSuggestion({
     ? suggestion.suggestion ?? ''
     : '';
   visibleSuggestionRef.current = ghostSuggestion;
+
+  // JCEF OSR can stay idle when keyboard/mouse are still; nudge a repaint
+  // whenever the visible ghost flips between empty and non-empty so the
+  // suggestion appears/disappears on screen immediately.
+  const previousGhostSuggestionRef = useRef('');
+  useEffect(() => {
+    if (previousGhostSuggestionRef.current === ghostSuggestion) return;
+    previousGhostSuggestionRef.current = ghostSuggestion;
+    forceWebviewRepaint('followup-ghost-change');
+  }, [ghostSuggestion]);
 
   return {
     ghostSuggestion,

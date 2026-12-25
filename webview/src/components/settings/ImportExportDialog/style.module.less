@@ -11,13 +11,17 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  /* R3-D1: solid translucent scrim — avoids JCEF OSR framebuffer
+     ghosting/tearing when the full-screen overlay unmounts. */
+  background: rgba(0, 0, 0, 0.58);
   display: flex;
   justify-content: center;
   align-items: center;
   z-index: 1000;
+
+  :global([data-theme="light"]) & {
+    background: rgba(15, 23, 42, 0.36);
+  }
 }
 
 .dialog {

@@ -141,20 +141,54 @@
 }
 
 /* ============================================================
-   Empty-input ghost follow-up suggestion (R2-D6=A)
-   - The faded ghost text is rendered through data-completion-suffix.
-   - While a ghost is active the normal placeholder is replaced by the
-     micro capsule showing the Tab acceptance hint (data-followup-hint).
+   Empty-input ghost follow-up suggestion (R3-D4)
+   - Rendered as a real lightweight DOM overlay (`FollowupGhostOverlay`)
+     above the editable area — no `:empty::before/::after` pseudo-elements.
+   - While `data-followup-ghost="true"` is present, the editable's own
+     placeholder and completion-suffix pseudo-elements are suppressed so the
+     ghost text never double-renders. When the user is typing (no
+     `data-followup-ghost`), the normal `[data-completion-suffix]::after`
+     inline history completion keeps working unchanged.
    ============================================================ */
-.input-editable[data-followup-ghost="true"] {
-  position: relative;
+.input-editable[data-followup-ghost="true"]:empty::before,
+.input-editable[data-followup-ghost="true"][data-completion-suffix]::after {
+  content: none !important;
 }
 
-.input-editable[data-followup-ghost="true"]:empty::before {
-  content: attr(data-followup-hint);
+.followup-ghost-overlay {
   position: absolute;
-  right: 2px;
-  bottom: 0;
+  inset: 6px 8px;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  font-size: calc(14px * var(--font-scale, 1));
+  font-family: inherit;
+  line-height: 1.5;
+  color: var(--text-secondary, var(--input-placeholder));
+  user-select: none;
+}
+
+.followup-ghost-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  opacity: 0.55;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  text-overflow: ellipsis;
+}
+
+.followup-ghost-pill {
+  pointer-events: auto;
+  cursor: pointer;
+  flex: none;
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
@@ -167,23 +201,24 @@
   line-height: 1.6;
   letter-spacing: 0.01em;
   opacity: 0.78;
-  pointer-events: none;
   user-select: none;
   white-space: nowrap;
+  transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.input-editable[data-followup-ghost="true"]:empty::after {
-  color: var(--text-secondary, var(--input-placeholder));
-  opacity: 0.55;
-  transition: opacity 0.15s ease;
+.followup-ghost-pill:hover {
+  opacity: 1;
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
 }
 
-.input-editable[data-followup-ghost="true"]:focus:empty::after {
-  opacity: 0.68;
+.followup-ghost-pill:focus-visible {
+  outline: 1px solid var(--accent-primary, currentColor);
+  outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .input-editable[data-followup-ghost="true"]:empty::after {
+  .followup-ghost-pill {
     transition: none;
   }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { AppIcon, type AppIconName } from './common/AppIcon';
 
 export type AlertType = 'error' | 'warning' | 'info' | 'success';
 
@@ -56,16 +57,17 @@ const AlertDialog = ({
     return null;
   }
 
-  const getIconClass = () => {
+  const getIconName = (): AppIconName => {
     switch (type) {
       case 'error':
-        return 'codicon-error';
+        return 'AlertCircle';
       case 'warning':
-        return 'codicon-warning';
+        // Lucide's current name for AlertTriangle.
+        return 'TriangleAlert';
       case 'success':
-        return 'codicon-pass';
+        return 'CheckCircle2';
       default:
-        return 'codicon-info';
+        return 'Info';
     }
   };
 
@@ -85,8 +87,8 @@ const AlertDialog = ({
   const iconStyle: React.CSSProperties = {
     color: getIconColor(),
     marginRight: '8px',
-    fontSize: '16px',
     lineHeight: 1,
+    flexShrink: 0,
   };
 
   // Portal to body: .button-area container-type makes position:fixed
@@ -95,9 +97,11 @@ const AlertDialog = ({
     <div className="confirm-dialog-overlay" onClick={onClose}>
       <div className="confirm-dialog alert-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="confirm-dialog-header" style={DIALOG_HEADER_STYLE}>
-          <span
-            className={`codicon ${getIconClass()}`}
+          <AppIcon
+            name={getIconName()}
+            size={16}
             style={iconStyle}
+            aria-hidden="true"
           />
           <h3 className="confirm-dialog-title" style={DIALOG_TITLE_STYLE}>{title}</h3>
         </div>
