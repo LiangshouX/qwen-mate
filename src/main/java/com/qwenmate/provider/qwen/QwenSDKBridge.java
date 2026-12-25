@@ -217,6 +217,15 @@ public class QwenSDKBridge extends BaseSDKBridge {
             }
             return;
         }
+        if (line.startsWith("[FOLLOWUP_SUGGESTION]")) {
+            // Ghost follow-up suggestion emitted by ai-bridge after a clean turn end
+            // (or by the daemon command response). Forward the raw JSON payload.
+            String payload = line.substring("[FOLLOWUP_SUGGESTION]".length()).trim();
+            if (!payload.isEmpty()) {
+                callback.onMessage("followup_suggestion", payload);
+            }
+            return;
+        }
         if (line.startsWith("[MESSAGE]")) {
             String jsonStr = line.substring("[MESSAGE]".length()).trim();
             try {
@@ -820,6 +829,131 @@ public class QwenSDKBridge extends BaseSDKBridge {
                     }
                     return out;
                 });
+    }
+
+    /** Whether the empty-input ghost follow-up suggestion is enabled (default true). */
+    public boolean isFollowupSuggestionEnabled() {
+        try {
+            return settingsService.getFollowupSuggestionEnabled();
+        } catch (Exception e) {
+            LOG.debug("[Qwen] Failed to read followupSuggestionEnabled: " + e.getMessage());
+            return true;
+        }
+    }
+
+    /**
+     * Asynchronously ask the daemon-side ai-bridge for a ghost follow-up suggestion after
+     * a clean turn end. Best-effort: any failure (daemon absent, command unsupported)
+     * is swallowed so the main conversation flow is never blocked or broken.
+     *
+     * @param sessionId current session id (may be null for a brand-new session)
+     * @param cwd       working directory
+     * @param model     current model id
+     * @param callback  callback whose {@code onMessage("followup_suggestion", json)} is
+     *                  invoked with the {@code {sessionId, suggestion, promptId}} payload
+     */
+    public void requestFollowupSuggestion(String sessionId, String cwd, String model, MessageCallback callback) {
+        requestFollowupSuggestion(sessionId, cwd, model, null, null, callback);
+    }
+
+    /**
+     * Same as {@link #requestFollowupSuggestion(String, String, String, MessageCallback)}
+     * but also forwards the latest user/assistant turn text so the daemon can ground the
+     * suggestion in the current conversation.
+     *
+     * @param lastUserPrompt      latest non-blank user message text (optional)
+     * @param lastAssistantText   latest non-blank assistant message text (optional)
+     */
+    public void requestFollowupSuggestion(String sessionId, String cwd, String model,
+                                          String lastUserPrompt, String lastAssistantText,
+                                          MessageCallback callback) {
+        if (callback == null || !isFollowupSuggestionEnabled()) {
+            return;
+        }
+        DaemonBridge db = getCurrentDaemonBridge();
+        if (db == null || !db.isAlive()) {
+            return;
+        }
+        JsonObject params = new JsonObject();
+        if (sessionId != null && !sessionId.isEmpty()) {
+            params.addProperty("sessionId", sessionId);
+        }
+        if (cwd != null && !cwd.isEmpty()) {
+            params.addProperty("cwd", cwd);
+        }
+        if (model != null && !model.isEmpty()) {
+            params.addProperty("model", model);
+        }
+        if (lastUserPrompt != null && !lastUserPrompt.isEmpty()) {
+            params.addProperty("lastUserPrompt", lastUserPrompt);
+        }
+        if (lastAssistantText != null && !lastAssistantText.isEmpty()) {
+            params.addProperty("lastAssistantText", lastAssistantText);
+        }
+        try {
+            db.sendCommand("qwen.generate_followup_suggestion", params,
+                    new DaemonBridge.DaemonOutputCallback() {
+                        private final StringBuilder lineBuffer = new StringBuilder();
+                        private boolean delivered = false;
+
+                        @Override
+                        public void onLine(String line) {
+                            if (line == null || line.isBlank()) {
+                                return;
+                            }
+                            String trimmed = line.trim();
+                            if (trimmed.startsWith("[FOLLOWUP_SUGGESTION]")) {
+                                String payload = trimmed.substring("[FOLLOWUP_SUGGESTION]".length()).trim();
+                                if (!payload.isEmpty()) {
+                                    delivered = true;
+                                    callback.onMessage("followup_suggestion", payload);
+                                }
+                                return;
+                            }
+                            lineBuffer.append(line);
+                        }
+
+                        @Override
+                        public void onStderr(String text) {
+                            // diagnostics only
+                        }
+
+                        @Override
+                        public void onError(String error) {
+                            LOG.debug("[Qwen] generateFollowupSuggestion failed: " + error);
+                        }
+
+                        @Override
+                        public void onComplete(boolean success) {
+                            if (delivered || !success || lineBuffer.length() == 0) {
+                                return;
+                            }
+                            try {
+                                JsonObject obj = gson.fromJson(lineBuffer.toString().trim(), JsonObject.class);
+                                if (obj == null || !obj.has("suggestion") || obj.get("suggestion").isJsonNull()) {
+                                    return;
+                                }
+                                String suggestion = obj.get("suggestion").getAsString();
+                                if (suggestion == null || suggestion.isBlank()) {
+                                    return;
+                                }
+                                JsonObject payload = new JsonObject();
+                                if (sessionId != null && !sessionId.isEmpty()) {
+                                    payload.addProperty("sessionId", sessionId);
+                                }
+                                payload.addProperty("suggestion", suggestion);
+                                if (obj.has("promptId") && !obj.get("promptId").isJsonNull()) {
+                                    payload.add("promptId", obj.get("promptId"));
+                                }
+                                callback.onMessage("followup_suggestion", gson.toJson(payload));
+                            } catch (Exception ignored) {
+                                // Non-JSON command output — nothing to forward.
+                            }
+                        }
+                    });
+        } catch (Exception e) {
+            LOG.debug("[Qwen] generateFollowupSuggestion dispatch skipped: " + e.getMessage());
+        }
     }
 
     /**

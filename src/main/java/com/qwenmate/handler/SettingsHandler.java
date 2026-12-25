@@ -31,7 +31,6 @@ public class SettingsHandler extends BaseMessageHandler {
     // Kept so it can be cleanly unregistered when the owning window is disposed,
     // preventing notifications to disposed webviews (issue #1586).
     private ThemeConfigService.RegisteredCallback themeCallbackHandle;
-    private final TokenTrackerHandler tokenTrackerHandler;
     private final QwenConfigHandler qwenConfigHandler;
     private final ProviderConfigHandler providerConfigHandler;
 
@@ -52,11 +51,6 @@ public class SettingsHandler extends BaseMessageHandler {
         // Visual provider/model configuration (Settings → 供应商管理)
         "get_provider_config",
         "provider_config_op",
-        // TokenTracker local usage dashboard (vendored tokentracker-cli server)
-        "tt_detect_cli",
-        "tt_install_cli",
-        "tt_ensure_server",
-        "tt_proxy",
         "get_working_directory",
         "set_working_directory",
         "get_editor_font_config",
@@ -82,6 +76,9 @@ public class SettingsHandler extends BaseMessageHandler {
         "set_managed_memory_enabled",
         "get_auto_collapse_process_enabled",
         "set_auto_collapse_process_enabled",
+        // Empty-input ghost follow-up suggestion toggle
+        "get_followup_suggestion_enabled",
+        "set_followup_suggestion_enabled",
 
         "get_task_completion_notification_enabled",
         "set_task_completion_notification_enabled",
@@ -127,7 +124,6 @@ public class SettingsHandler extends BaseMessageHandler {
         this.modelProviderHandler = new ModelProviderHandler(context, usagePushService);
         this.nodePathHandler = new NodePathHandler(context);
         this.projectConfigHandler = new ProjectConfigHandler(context);
-        this.tokenTrackerHandler = new TokenTrackerHandler(context);
         this.qwenConfigHandler = new QwenConfigHandler(context);
         this.providerConfigHandler = new ProviderConfigHandler(context);
         // Register theme change listener to automatically notify frontend when IDE theme changes
@@ -210,19 +206,6 @@ public class SettingsHandler extends BaseMessageHandler {
                 return true;
             case "provider_config_op":
                 providerConfigHandler.handleProviderConfigOp(content);
-                return true;
-            // TokenTracker local usage dashboard
-            case "tt_detect_cli":
-                tokenTrackerHandler.handleDetectCli(content);
-                return true;
-            case "tt_install_cli":
-                tokenTrackerHandler.handleInstallCli(content);
-                return true;
-            case "tt_ensure_server":
-                tokenTrackerHandler.handleEnsureServer(content);
-                return true;
-            case "tt_proxy":
-                tokenTrackerHandler.handleProxy(content);
                 return true;
             case "get_working_directory":
                 projectConfigHandler.handleGetWorkingDirectory();
@@ -329,6 +312,12 @@ public class SettingsHandler extends BaseMessageHandler {
                 return true;
             case "set_auto_collapse_process_enabled":
                 projectConfigHandler.handleSetAutoCollapseProcessEnabled(content);
+                return true;
+            case "get_followup_suggestion_enabled":
+                projectConfigHandler.handleGetFollowupSuggestionEnabled();
+                return true;
+            case "set_followup_suggestion_enabled":
+                projectConfigHandler.handleSetFollowupSuggestionEnabled(content);
                 return true;
             case "get_ide_theme":
                 projectConfigHandler.handleGetIdeTheme();

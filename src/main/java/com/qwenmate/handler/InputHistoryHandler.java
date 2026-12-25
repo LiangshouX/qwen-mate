@@ -1,32 +1,28 @@
 package com.qwenmate.handler;
 
-import com.qwenmate.bridge.NodeDetector;
-import com.qwenmate.bridge.ProcessManager;
 import com.qwenmate.handler.core.HandlerContext;
-import com.qwenmate.util.PlatformUtils;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-
 /**
- * Handles input history management messages.
- * Delegates to Node.js input-history-service.cjs for actual storage.
+ * Legacy input-history message compatibility stub.
+ *
+ * <p>The old implementation cold-started a Node.js child process
+ * ({@code input-history-service.cjs}) through {@link ProcessBuilder} on every
+ * message send/record. That service has been retired (the CLI-backed history
+ * engine replaces it and the ghost follow-up suggestion flow now lives in
+ * ai-bridge), so this handler is a pure in-memory, side-effect-free stub: it
+ * never spawns a process and always returns a safe empty JSON response so
+ * stale frontend messages keep getting a well-formed callback instead of
+ * hanging or throwing.</p>
  */
 public class InputHistoryHandler {
 
     private static final Logger LOG = Logger.getInstance(InputHistoryHandler.class);
 
-    /** Hard wall-clock timeout for the input-history Node.js child process. */
-    private static final long PROCESS_TIMEOUT_SECONDS = 30;
+    private static final String EMPTY_HISTORY_JSON = "{\"items\":[],\"counts\":{}}";
+    private static final String EMPTY_RESULT_JSON = "{\"success\":true}";
 
     private final HandlerContext context;
 
@@ -34,210 +30,62 @@ public class InputHistoryHandler {
         this.context = context;
     }
 
-    /**
-     * Get input history records.
-     */
+    /** Get input history records (empty compatibility response). */
     public void handleGetInputHistory() {
-        CompletableFuture.runAsync(() -> {
-            try {
-                String result = callInputHistoryService("getAllHistoryData", null);
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    context.callJavaScript("window.onInputHistoryLoaded", context.escapeJs(result));
-                });
-            } catch (Exception e) {
-                LOG.error("[InputHistoryHandler] Failed to get input history: " + e.getMessage(), e);
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    context.callJavaScript("window.onInputHistoryLoaded", context.escapeJs("{\"items\":[],\"counts\":{}}"));
-                });
-            }
-        });
+        callBack("window.onInputHistoryLoaded", EMPTY_HISTORY_JSON);
     }
 
-    /**
-     * Record input history.
-     * @param content JSON array of fragments
-     */
+    /** Record input history (no-op compatibility response). */
     public void handleRecordInputHistory(String content) {
-        CompletableFuture.runAsync(() -> {
-            try {
-                String result = callInputHistoryServiceWithArray("recordHistory", content);
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    context.callJavaScript("window.onInputHistoryRecorded", context.escapeJs(result));
-                });
-            } catch (Exception e) {
-                LOG.error("[InputHistoryHandler] Failed to record input history: " + e.getMessage(), e);
-            }
-        });
+        callBack("window.onInputHistoryRecorded", EMPTY_RESULT_JSON);
     }
 
-    /**
-     * Delete a single input history item.
-     * @param content the history item to delete
-     */
+    /** Delete a single input history item (no-op compatibility response). */
     public void handleDeleteInputHistoryItem(String content) {
-        CompletableFuture.runAsync(() -> {
-            try {
-                String result = callInputHistoryService("deleteHistoryItem", content);
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    context.callJavaScript("window.onInputHistoryDeleted", context.escapeJs(result));
-                });
-            } catch (Exception e) {
-                LOG.error("[InputHistoryHandler] Failed to delete input history item: " + e.getMessage(), e);
-            }
-        });
+        callBack("window.onInputHistoryDeleted", EMPTY_RESULT_JSON);
     }
 
-    /**
-     * Clear all input history.
-     */
+    /** Clear all input history (no-op compatibility response). */
     public void handleClearInputHistory() {
-        CompletableFuture.runAsync(() -> {
-            try {
-                String result = callInputHistoryService("clearAllHistory", null);
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    context.callJavaScript("window.onInputHistoryCleared", context.escapeJs(result));
-                });
-            } catch (Exception e) {
-                LOG.error("[InputHistoryHandler] Failed to clear input history: " + e.getMessage(), e);
-            }
-        });
+        callBack("window.onInputHistoryCleared", EMPTY_RESULT_JSON);
     }
 
     /**
-     * Call Node.js input-history-service (single parameter version).
+     * Pure in-memory replacement for the retired Node.js input-history service call.
+     * Never starts a child process; always returns a valid empty JSON payload.
+     *
+     * @param functionName legacy service function name (ignored)
+     * @param param        legacy parameter (ignored)
+     * @return safe empty JSON string
      */
     public String callInputHistoryService(String functionName, String param) throws Exception {
-        String bridgePath = context.getQwenSDKBridge().getSdkTestDir().getAbsolutePath();
-        String nodePath = context.getQwenSDKBridge().getNodeExecutable();
-
-        String servicePath = NodeJsServiceCaller.resolveServicePath(
-                nodePath, bridgePath, "input-history-service.cjs");
-        String nodeScript;
-        if (param == null || param.isEmpty()) {
-            // Call without parameters
-            nodeScript = String.format(
-                "const { %s } = require(process.argv[1]); " +
-                "const result = %s(); " +
-                "console.log(JSON.stringify(result));",
-                functionName,
-                functionName
-            );
-            return executeNodeScript(nodePath, nodeScript, null, servicePath);
-        } else {
-            // Single parameter call (passed via stdin to avoid escaping issues)
-            nodeScript = String.format(
-                "const { %s } = require(process.argv[1]); " +
-                "let input = ''; " +
-                "process.stdin.on('data', chunk => input += chunk); " +
-                "process.stdin.on('end', () => { " +
-                "  try { " +
-                "    const param = input.trim(); " +
-                "    const result = %s(param); " +
-                "    console.log(JSON.stringify(result)); " +
-                "  } catch (err) { " +
-                "    console.error(JSON.stringify({ error: err.message })); " +
-                "    process.exit(1); " +
-                "  } " +
-                "});",
-                functionName,
-                functionName
-            );
-            return executeNodeScript(nodePath, nodeScript, param, servicePath);
-        }
+        return responseFor(functionName);
     }
 
     /**
-     * Call Node.js input-history-service (array parameter version, used for recordHistory).
+     * Array-parameter variant kept for source compatibility with old call sites.
+     * Pure in-memory no-op; never starts a child process.
      */
     public String callInputHistoryServiceWithArray(String functionName, String jsonArrayParam) throws Exception {
-        String bridgePath = context.getQwenSDKBridge().getSdkTestDir().getAbsolutePath();
-        String nodePath = context.getQwenSDKBridge().getNodeExecutable();
-
-        String servicePath = NodeJsServiceCaller.resolveServicePath(
-                nodePath, bridgePath, "input-history-service.cjs");
-        // Use stdin to pass JSON data, avoiding shell escaping issues with special characters
-        String nodeScript = String.format(
-            "const { %s } = require(process.argv[1]); " +
-            "let input = ''; " +
-            "process.stdin.on('data', chunk => input += chunk); " +
-            "process.stdin.on('end', () => { " +
-            "  try { " +
-            "    const data = JSON.parse(input); " +
-            "    const result = %s(data); " +
-            "    console.log(JSON.stringify(result)); " +
-            "  } catch (err) { " +
-            "    console.error(JSON.stringify({ error: err.message })); " +
-            "    process.exit(1); " +
-            "  } " +
-            "});",
-            functionName,
-            functionName
-        );
-
-        return executeNodeScript(nodePath, nodeScript, jsonArrayParam, servicePath);
+        return responseFor(functionName);
     }
 
-    /**
-     * Execute a Node.js script, optionally writing stdinData to the process stdin.
-     * Handles process creation, stdin write, stdout read, 30s timeout, and exit code check.
-     *
-     * @param nodePath   path to the node executable
-     * @param nodeScript the JavaScript code to run via node -e
-     * @param stdinData  data to write to stdin, or null to skip stdin write
-     * @return the last non-empty line of stdout
-     */
-    private String executeNodeScript(
-            String nodePath, String nodeScript, String stdinData, String servicePath) throws Exception {
-        List<String> command = NodeDetector.buildNodeInlineCommand(nodePath, nodeScript);
-        command.add(servicePath);
-        ProcessBuilder pb = new ProcessBuilder(command);
-        pb.redirectErrorStream(true);
+    private static String responseFor(String functionName) {
+        if (functionName != null && functionName.toLowerCase(java.util.Locale.ROOT).contains("get")) {
+            return EMPTY_HISTORY_JSON;
+        }
+        return EMPTY_RESULT_JSON;
+    }
 
-        // L7 fix: register with ProcessManager so cleanupAllProcesses sees this child.
-        ProcessManager processManager = context.getQwenSDKBridge().getProcessManager();
-        String channelId = ProcessManager.newChannelId("input-history");
-        Process process = null;
+    private void callBack(String functionName, String json) {
         try {
-            process = pb.start();
-            processManager.registerProcess(channelId, process);
-
-            if (stdinData != null) {
-                try (BufferedWriter writer = new BufferedWriter(
-                        new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8))) {
-                    writer.write(stdinData);
-                    writer.flush();
-                }
+            if (context == null) {
+                return;
             }
-
-            StringBuilder output = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append("\n");
-                }
-            }
-
-            boolean finished = process.waitFor(PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            if (!finished) {
-                PlatformUtils.terminateProcess(process);
-                throw new Exception("Node.js process timeout after " + PROCESS_TIMEOUT_SECONDS + " seconds");
-            }
-
-            int exitCode = process.exitValue();
-            if (exitCode != 0) {
-                throw new Exception("Node.js process exited with code " + exitCode + ": " + output);
-            }
-
-            String[] lines = output.toString().split("\n");
-            return lines.length > 0 ? lines[lines.length - 1] : "{}";
-        } finally {
-            if (process != null) {
-                if (process.isAlive()) {
-                    PlatformUtils.terminateProcess(process);
-                }
-                processManager.unregisterProcess(channelId, process);
-            }
+            ApplicationManager.getApplication().invokeLater(() ->
+                context.callJavaScript(functionName, context.escapeJs(json)));
+        } catch (Exception e) {
+            LOG.debug("[InputHistoryHandler] Compatibility callback skipped: " + e.getMessage());
         }
     }
 }

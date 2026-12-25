@@ -108,7 +108,9 @@ public final class UsageStatsAggregator {
 
         JsonObject payload = new JsonObject();
         payload.addProperty("generatedAtMs", nowMs);
-        payload.addProperty("supported", snapshot.dataFileExists && !records.isEmpty());
+        // Pure-GUI users have no usage_record.jsonl but still have live transcript
+        // sessions rebuilt from chats/*.jsonl — those count as supported data.
+        payload.addProperty("supported", snapshot.dataFileExists || !records.isEmpty());
         payload.addProperty("dataFileExists", snapshot.dataFileExists);
         payload.addProperty("dataFile", snapshot.dataFile);
         payload.addProperty("recordCount", snapshot.rawRecordCount);

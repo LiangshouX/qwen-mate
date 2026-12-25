@@ -127,21 +127,71 @@ public class MessageParser {
             }
         }
 
-        // Filter content with command tags (allow user input containing <command-message>)
-        if (contentStr != null) {
-            boolean hasCommandMessage = contentStr.contains("<command-message>") &&
-                contentStr.contains("</command-message>");
-            if (!hasCommandMessage && (
-                contentStr.contains("<command-name>") ||
-                contentStr.contains("<local-command-stdout>") ||
-                contentStr.contains("<local-command-stderr>") ||
-                contentStr.contains("<command-args>")
-            )) {
-                return true;
-            }
-        }
+        // Only a message that is ENTIRELY a CLI-synthesized command frame is filtered.
+        // A human prompt that merely mentions or quotes <command-args> / <local-command-stdout>
+        // inside its prose (e.g. "检查 <command-args> 解析逻辑") must be preserved 100%.
+        return contentStr != null && isCliSyntheticCommandFrame(contentStr);
+    }
 
-        return false;
+    /** CLI wrapper tags that only ever appear in synthesized command echo frames. */
+    private static final java.util.Set<String> CLI_COMMAND_FRAME_TAGS = java.util.Set.of(
+            "command-name",
+            "command-args",
+            "local-command-stdout",
+            "local-command-stderr",
+            "local-command-caveat"
+    );
+
+    /**
+     * True only when the trimmed content consists exclusively of one or more closed
+     * CLI synthetic frame elements (e.g. {@code <command-name>/clear</command-name>} or
+     * a concatenated sequence of such frames). Free text before/after/between frame
+     * tags means the message is human prose and must not be filtered.
+     */
+    static boolean isCliSyntheticCommandFrame(String rawContent) {
+        if (rawContent == null) {
+            return false;
+        }
+        String s = rawContent.trim();
+        if (s.isEmpty() || s.charAt(0) != '<') {
+            return false;
+        }
+        int i = 0;
+        int n = s.length();
+        int elements = 0;
+        while (i < n) {
+            while (i < n && Character.isWhitespace(s.charAt(i))) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            if (s.charAt(i) != '<') {
+                // Trailing or interleaved natural-language prose -> not a pure CLI frame.
+                return false;
+            }
+            int openEnd = s.indexOf('>', i);
+            if (openEnd < 0) {
+                return false;
+            }
+            String openTag = s.substring(i + 1, openEnd).trim();
+            if (openTag.isEmpty() || openTag.startsWith("/") || openTag.endsWith("/")) {
+                return false;
+            }
+            String tagName = openTag.split("\\s+", 2)[0];
+            if (!CLI_COMMAND_FRAME_TAGS.contains(tagName)) {
+                return false;
+            }
+            String closeTag = "</" + tagName + ">";
+            int closeIdx = s.indexOf(closeTag, openEnd + 1);
+            if (closeIdx < 0) {
+                // Opened CLI wrapper without its own closing tag -> not a closed frame.
+                return false;
+            }
+            i = closeIdx + closeTag.length();
+            elements++;
+        }
+        return elements > 0;
     }
 
     /**

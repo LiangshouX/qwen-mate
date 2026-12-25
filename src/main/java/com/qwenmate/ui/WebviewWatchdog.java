@@ -31,6 +31,16 @@ public class WebviewWatchdog {
     private static final long STARTUP_READY_TIMEOUT_MS = 30_000L;
     private static final long STARTUP_RECOVERY_COOLDOWN_MS = 15_000L;
     private static final int MAX_STARTUP_RECOVERY_ATTEMPTS = 2;
+    /**
+     * Grace period after {@code frontendReady == true} while the window stays visible
+     * before a still-unpublished first OSR frame is treated as stalled and self-healed.
+     */
+    static final long FIRST_FRAME_READY_VISIBLE_TIMEOUT_MS = 8_000L;
+
+    private volatile boolean hasPublishedFirstFrame = false;
+    private volatile long frontendReadyAtMs = 0L;
+    private final AtomicBoolean firstFrameSelfHealTriggered = new AtomicBoolean();
+    private volatile Runnable onFirstFrameSelfHeal = () -> { };
 
     private volatile long lastHeartbeatAtMs;
     private volatile long lastRafAtMs;
@@ -212,8 +222,32 @@ public class WebviewWatchdog {
     }
 
     public void markFrontendReady() {
+        hasPublishedFirstFrame = false;
+        frontendReadyAtMs = currentTimeMillis.getAsLong();
+        firstFrameSelfHealTriggered.set(false);
         resetTimestamps();
         resetRecoveryState();
+    }
+
+    /** Record that the first full OSR frame has been published for the current page. */
+    public void markFirstFramePublished() {
+        hasPublishedFirstFrame = true;
+        firstFrameSelfHealTriggered.set(false);
+    }
+
+    /** Whether the current frontend page has published at least one full first frame. */
+    public boolean hasPublishedFirstFrame() {
+        return hasPublishedFirstFrame;
+    }
+
+    /** Install the one-shot surface refresh used when the first frame is overdue. */
+    public void setFirstFrameSelfHeal(Runnable onFirstFrameSelfHeal) {
+        this.onFirstFrameSelfHeal = onFirstFrameSelfHeal != null ? onFirstFrameSelfHeal : () -> { };
+    }
+
+    /** Visible-duration threshold used by the first-frame self-heal monitor (test seam). */
+    static long firstFrameReadyVisibleTimeoutMs() {
+        return FIRST_FRAME_READY_VISIBLE_TIMEOUT_MS;
     }
 
     /** Give an activated tab one heartbeat window before evaluating stale metadata. */
@@ -230,6 +264,8 @@ public class WebviewWatchdog {
      * restart would fall straight back into an unmonitored white page.
      */
     public void resetForManualRestart() {
+        hasPublishedFirstFrame = false;
+        firstFrameSelfHealTriggered.set(false);
         resetRecoveryState();
         resetTimestamps();
     }
@@ -246,6 +282,23 @@ public class WebviewWatchdog {
         boolean focused = lastHasFocus == null || lastHasFocus;
         if (!shouldMonitor(frontendReady, mainPanel.isShowing(), visible, focused)) {
             return;
+        }
+
+        // First-frame monitor: frontend is ready and the window has been visible for 8s
+        // without any published OSR frame -> log a WARN and trigger one surface refresh.
+        if (frontendReady && !hasPublishedFirstFrame && frontendReadyAtMs > 0) {
+            long readyAgeMs = now - frontendReadyAtMs;
+            if (readyAgeMs >= FIRST_FRAME_READY_VISIBLE_TIMEOUT_MS
+                    && firstFrameSelfHealTriggered.compareAndSet(false, true)) {
+                LOG.warn("[WebviewWatchdog] frontendReady for " + readyAgeMs
+                        + "ms (visible=" + mainPanel.isShowing()
+                        + ") but no first frame has been published; triggering one surface refresh self-heal");
+                try {
+                    onFirstFrameSelfHeal.run();
+                } catch (RuntimeException e) {
+                    LOG.debug("[WebviewWatchdog] First-frame self-heal trigger failed: " + e.getMessage(), e);
+                }
+            }
         }
 
         long recoveryCooldownMs = recoveryCooldownMs(frontendReady);

@@ -198,6 +198,7 @@ public final class QwenTranscriptParser {
                     parentByUuid.putIfAbsent(uuid, getString(record, "parentUuid"));
                 }
                 String type = getString(record, "type");
+                String effectiveType = effectiveRecordType(record);
                 if ("system".equals(type)) {
                     String payloadTitle = extractCustomTitle(record);
                     if (payloadTitle != null && !payloadTitle.isBlank()) {
@@ -213,7 +214,10 @@ public final class QwenTranscriptParser {
                     }
                     continue;
                 }
-                if (!"user".equals(type) && !"assistant".equals(type) && !"tool_result".equals(type)) {
+                // Legacy transcripts use type:"human", or omit the top-level type while
+                // message.role carries "user"/"assistant"; normalize both through effectiveType.
+                if (!"user".equals(effectiveType) && !"assistant".equals(effectiveType)
+                        && !"tool_result".equals(effectiveType)) {
                     continue;
                 }
                 if (cwd == null) {
@@ -238,6 +242,20 @@ public final class QwenTranscriptParser {
         Map<String, Deque<String>> pendingToolCallIdsByName = new HashMap<>();
         for (JsonObject record : ordered) {
             messages.addAll(convertRecord(record, pendingToolCallIdsByName));
+        }
+
+        // Stamp each message with the human-turn ordinal it belongs to. Every real human
+        // user message (not a bare tool_result carrier) starts the next turn (0, 1, 2 ...);
+        // that message and every following assistant/tool_result row in the turn carry the
+        // same integer turnIndex so adjacent assistant rows from different turns never merge.
+        int turnIndex = -1;
+        for (JsonObject message : messages) {
+            if (isHumanUserMessage(message)) {
+                turnIndex++;
+            }
+            if (turnIndex >= 0) {
+                message.addProperty("turnIndex", turnIndex);
+            }
         }
 
         long firstTimestamp = 0L;
@@ -374,7 +392,7 @@ public final class QwenTranscriptParser {
         if (record == null) {
             return out;
         }
-        String type = getString(record, "type");
+        String type = effectiveRecordType(record);
         JsonObject message = getObject(record, "message");
         if ("assistant".equals(type)) {
             JsonObject raw = buildAssistantRaw(record, message, pendingToolCallIdsByName);
@@ -535,19 +553,29 @@ public final class QwenTranscriptParser {
             Map<String, Deque<String>> pendingToolCallIdsByName
     ) {
         JsonArray blocks = new JsonArray();
-        if (message != null && message.has("parts") && message.get("parts").isJsonArray()) {
+        boolean hasParts = message != null && message.has("parts") && message.get("parts").isJsonArray();
+        if (hasParts) {
             JsonArray parts = message.getAsJsonArray("parts");
-            if (record != null && "user".equals(getString(record, "type"))) {
+            if (record != null && isUserLikeRecord(record)) {
                 parts = projectUserParts(record, parts);
             }
             for (int i = 0; i < parts.size(); i++) {
                 convertPart(parts.get(i), i, record, blocks, pendingToolCallIdsByName);
             }
-            return blocks;
+            if (!blocks.isEmpty()) {
+                return blocks;
+            }
         }
-        JsonElement content = message != null && message.has("content")
-                ? message.get("content")
-                : (record != null && record.has("content") ? record.get("content") : null);
+        // Fallback for legacy records whose parts array is empty or yields no visible block:
+        // read message.content, then record.content, then record.text.
+        JsonElement content = null;
+        if (message != null && message.has("content") && !message.get("content").isJsonNull()) {
+            content = message.get("content");
+        } else if (record != null && record.has("content") && !record.get("content").isJsonNull()) {
+            content = record.get("content");
+        } else if (record != null && record.has("text") && !record.get("text").isJsonNull()) {
+            content = record.get("text");
+        }
         if (content == null || content.isJsonNull()) {
             return blocks;
         }
@@ -586,7 +614,9 @@ public final class QwenTranscriptParser {
         if (isUserPromptPayload && payload.has("displayText") && payload.get("displayText").isJsonPrimitive()) {
             displayText = payload.get("displayText").getAsString();
         }
-        if (displayText != null) {
+        // Only a non-blank displayText may replace the original parts. A blank string
+        // (legacy hookContext records carry displayText:"") must never erase the real prompt.
+        if (displayText != null && !displayText.isBlank()) {
             JsonArray projected = new JsonArray();
             JsonObject textPart = new JsonObject();
             textPart.addProperty("text", displayText);
@@ -641,11 +671,68 @@ public final class QwenTranscriptParser {
             }
         }
         JsonArray cleaned = stripAtExpansion(visible);
-        if ("user".equals(getString(record, "type"))) {
+        if (isUserLikeRecord(record)) {
             cleaned = dropImagesWithVisibleText(cleaned);
             cleaned = stripRedundantTempRefs(cleaned);
         }
         return cleaned;
+    }
+
+    /**
+     * Normalized record type: legacy {@code "human"} maps to {@code "user"}; a missing
+     * top-level {@code type} falls back to {@code message.role}. Everything else passes
+     * through unchanged.
+     */
+    static String effectiveRecordType(JsonObject record) {
+        if (record == null) {
+            return null;
+        }
+        String type = getString(record, "type");
+        if ("human".equals(type)) {
+            return "user";
+        }
+        if (type != null && !type.isBlank()) {
+            return type;
+        }
+        JsonObject message = getObject(record, "message");
+        String role = message != null ? getString(message, "role") : null;
+        if ("user".equals(role) || "human".equals(role)) {
+            return "user";
+        }
+        if ("assistant".equals(role) || "model".equals(role)) {
+            return "assistant";
+        }
+        return type;
+    }
+
+    private static boolean isUserLikeRecord(JsonObject record) {
+        return "user".equals(effectiveRecordType(record));
+    }
+
+    /**
+     * Whether a converted message is a real human user prompt (text or image content),
+     * as opposed to a bare tool_result carrier. Mirrors QwenHistoryReader turn paging.
+     */
+    static boolean isHumanUserMessage(JsonObject message) {
+        if (message == null || !"user".equals(getString(message, "type"))) {
+            return false;
+        }
+        JsonObject inner = message.has("message") && message.get("message").isJsonObject()
+                ? message.getAsJsonObject("message")
+                : message;
+        if (!inner.has("content") || !inner.get("content").isJsonArray()) {
+            return false;
+        }
+        for (JsonElement element : inner.getAsJsonArray("content")) {
+            if (!element.isJsonObject()) {
+                continue;
+            }
+            String blockType = getString(element.getAsJsonObject(), "type");
+            if ("text".equals(blockType) || "image".equals(blockType)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

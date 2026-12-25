@@ -226,6 +226,59 @@ public class WebviewWatchdogTest {
         }
     }
 
+    /** Verifies that 8s without a published first frame triggers one surface-refresh self-heal. */
+    @Test
+    public void firstFrameOverdueTriggersSingleSelfHealSurfaceRefresh() {
+        AtomicLong now = new AtomicLong(1_000L);
+        AtomicInteger reloads = new AtomicInteger();
+        AtomicInteger recreates = new AtomicInteger();
+        AtomicInteger selfHeals = new AtomicInteger();
+        ShowingPanel panel = new ShowingPanel(true);
+        WebviewWatchdog watchdog = createReadyWatchdog(panel, now, reloads, recreates);
+        watchdog.setFirstFrameSelfHeal(selfHeals::incrementAndGet);
+        watchdog.markFrontendReady();
+
+        now.addAndGet(WebviewWatchdog.firstFrameReadyVisibleTimeoutMs() - 1);
+        watchdog.checkHealth();
+        assertEquals(0, selfHeals.get());
+
+        now.addAndGet(1);
+        watchdog.checkHealth();
+        assertEquals(1, selfHeals.get());
+
+        // The self-heal is one-shot for the current page.
+        now.addAndGet(5_000L);
+        watchdog.checkHealth();
+        assertEquals(1, selfHeals.get());
+
+        watchdog.markFirstFramePublished();
+        assertTrue(watchdog.hasPublishedFirstFrame());
+        now.addAndGet(10_000L);
+        watchdog.checkHealth();
+        assertEquals(1, selfHeals.get());
+    }
+
+    /** Verifies that a published first frame suppresses the self-heal entirely. */
+    @Test
+    public void publishedFirstFrameSuppressesFirstFrameSelfHeal() {
+        assertEquals(8_000L, WebviewWatchdog.firstFrameReadyVisibleTimeoutMs());
+        AtomicLong now = new AtomicLong(1_000L);
+        AtomicInteger reloads = new AtomicInteger();
+        AtomicInteger recreates = new AtomicInteger();
+        AtomicInteger selfHeals = new AtomicInteger();
+        ShowingPanel panel = new ShowingPanel(true);
+        WebviewWatchdog watchdog = createReadyWatchdog(panel, now, reloads, recreates);
+        watchdog.setFirstFrameSelfHeal(selfHeals::incrementAndGet);
+        watchdog.markFrontendReady();
+        watchdog.markFirstFramePublished();
+
+        now.addAndGet(WebviewWatchdog.firstFrameReadyVisibleTimeoutMs() + 100L);
+        watchdog.checkHealth();
+
+        assertEquals(0, selfHeals.get());
+        assertTrue(watchdog.hasPublishedFirstFrame());
+    }
+
     private static WebviewWatchdog exhaustedWatchdog() {
         WebviewWatchdog watchdog = createWatchdog();
         assertTrue(watchdog.tryAcquireRecoveryPermit(false));
@@ -276,6 +329,26 @@ public class WebviewWatchdogTest {
                 now::get,
                 recoveryExecutor,
                 onStartupRecoveryExhausted
+        );
+    }
+
+    private static WebviewWatchdog createReadyWatchdog(
+            JPanel panel,
+            AtomicLong now,
+            AtomicInteger reloads,
+            AtomicInteger recreates
+    ) {
+        return new WebviewWatchdog(
+                panel,
+                () -> true,
+                reloads::incrementAndGet,
+                recreates::incrementAndGet,
+                () -> false,
+                () -> false,
+                () -> true,
+                now::get,
+                Runnable::run,
+                () -> { }
         );
     }
 

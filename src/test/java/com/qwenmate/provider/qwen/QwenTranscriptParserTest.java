@@ -1,17 +1,28 @@
 package com.qwenmate.provider.qwen;
 
+import com.qwenmate.provider.common.DaemonBridge;
+import com.qwenmate.provider.common.MessageCallback;
+import com.qwenmate.provider.common.SDKResult;
+import com.qwenmate.session.CallbackHandler;
+import com.qwenmate.session.QwenMateSession;
+import com.qwenmate.session.QwenMessageHandler;
+import com.qwenmate.session.SessionState;
 import com.qwenmate.util.UsageCostCalculator;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.Test;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -62,13 +73,13 @@ public class QwenTranscriptParserTest {
 
         JsonObject expectedUser = JsonParser.parseString(
                 "{\"type\":\"user\",\"uuid\":\"u0\",\"timestamp\":\"2026-09-28T09:20:00.684Z\","
-                        + "\"session_id\":\"s1\",\"parent_tool_use_id\":null,"
+                        + "\"session_id\":\"s1\",\"parent_tool_use_id\":null,\"turnIndex\":0,"
                         + "\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}}"
         ).getAsJsonObject();
         assertEquals(expectedUser, messageAt(session, 0));
 
         JsonObject expectedAssistant = JsonParser.parseString(
-                "{\"type\":\"assistant\",\"uuid\":\"u1\",\"timestamp\":\"2026-09-28T09:20:03.723Z\","
+                "{\"type\":\"assistant\",\"uuid\":\"u1\",\"timestamp\":\"2026-09-28T09:20:03.723Z\",\"turnIndex\":0,"
                         + "\"message\":{\"role\":\"assistant\",\"content\":["
                         + "{\"type\":\"thinking\",\"thinking\":\"think hard\"},"
                         + "{\"type\":\"text\",\"text\":\"the answer\"},"
@@ -90,7 +101,7 @@ public class QwenTranscriptParserTest {
                 1e-9);
 
         JsonObject expectedToolResult = JsonParser.parseString(
-                "{\"type\":\"user\",\"uuid\":\"u2\",\"timestamp\":\"2026-09-28T09:20:04.000Z\","
+                "{\"type\":\"user\",\"uuid\":\"u2\",\"timestamp\":\"2026-09-28T09:20:04.000Z\",\"turnIndex\":0,"
                         + "\"message\":{\"content\":["
                         + "{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\","
                         + "\"content\":\"{\\\"output\\\":\\\"file text\\\"}\",\"is_error\":false}]},"
@@ -577,5 +588,291 @@ public class QwenTranscriptParserTest {
                 .getAsJsonArray("content").get(0).getAsJsonObject();
         assertEquals(firstId, firstResult.get("tool_use_id").getAsString());
         assertEquals(secondId, secondResult.get("tool_use_id").getAsString());
+    }
+
+    // ===== R2 Wave 1: III-2 zero-loss history hardening =====
+
+    @Test
+    public void blankDisplayTextWithHookContextKeepsOriginalUserParts() {
+        // Structure sampled read-only from legacy ~/.qwen transcripts: a user record carrying
+        // hookContext provenance with an EMPTY displayText must NOT erase message.parts.
+        String record = "{\"uuid\":\"h0\",\"parentUuid\":null,\"sessionId\":\"s-hook\","
+                + "\"timestamp\":\"2026-10-01T08:00:00.000Z\",\"type\":\"user\",\"cwd\":\"D:/proj\","
+                + "\"systemPayload\":{\"hookContext\":{\"hookProvider\":\"UserPromptSubmit\"},\"displayText\":\"\"},"
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"text\":\"真实的人类提问：请修复构建脚本\"}]}}";
+
+        QwenTranscriptParser.ParsedSession session = parse(record);
+
+        assertEquals(1, session.messages.size());
+        JsonArray blocks = messageAt(session, 0).getAsJsonObject("message").getAsJsonArray("content");
+        assertEquals(1, blocks.size());
+        assertEquals("真实的人类提问：请修复构建脚本",
+                blocks.get(0).getAsJsonObject().get("text").getAsString());
+        assertEquals(0, messageAt(session, 0).get("turnIndex").getAsInt());
+    }
+
+    @Test
+    public void nonBlankDisplayTextStillProjectsHookProvenance() {
+        String record = "{\"uuid\":\"h1\",\"sessionId\":\"s-hook\","
+                + "\"type\":\"user\",\"cwd\":\"D:/proj\","
+                + "\"systemPayload\":{\"hookContext\":{},\"displayText\":\"displayed question\"},"
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"text\":\"raw model-facing text\"}]}}";
+
+        QwenTranscriptParser.ParsedSession session = parse(record);
+
+        JsonArray blocks = messageAt(session, 0).getAsJsonObject("message").getAsJsonArray("content");
+        assertEquals("displayed question", blocks.get(0).getAsJsonObject().get("text").getAsString());
+    }
+
+    @Test
+    public void emptyPartsFallsBackToMessageContentRecordContentAndRecordText() {
+        String messageContent = "{\"uuid\":\"f1\",\"parentUuid\":null,\"type\":\"user\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[],\"content\":\"from message.content\"}}";
+        String recordContent = "{\"uuid\":\"f2\",\"parentUuid\":\"f1\",\"type\":\"user\","
+                + "\"content\":\"from record.content\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[]}}";
+        String recordText = "{\"uuid\":\"f3\",\"parentUuid\":\"f2\",\"type\":\"human\","
+                + "\"text\":\"from record.text\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[]}}";
+
+        QwenTranscriptParser.ParsedSession session = parse(messageContent, recordContent, recordText);
+
+        assertEquals(3, session.messages.size());
+        assertEquals("from message.content", firstText(messageAt(session, 0)));
+        assertEquals("from record.content", firstText(messageAt(session, 1)));
+        assertEquals("from record.text", firstText(messageAt(session, 2)));
+    }
+
+    @Test
+    public void acceptsHumanTypeAndOmittedTypeWithUserRole() {
+        String human = "{\"uuid\":\"t1\",\"parentUuid\":null,\"type\":\"human\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"text\":\"typed as human\"}]}}";
+        String noType = "{\"uuid\":\"t2\",\"parentUuid\":\"t1\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"text\":\"omitted type, role user\"}]}}";
+
+        QwenTranscriptParser.ParsedSession session = parse(human, noType);
+
+        assertEquals(2, session.messages.size());
+        assertEquals("typed as human", firstText(messageAt(session, 0)));
+        assertEquals("omitted type, role user", firstText(messageAt(session, 1)));
+        assertEquals(0, messageAt(session, 0).get("turnIndex").getAsInt());
+        assertEquals(1, messageAt(session, 1).get("turnIndex").getAsInt());
+    }
+
+    @Test
+    public void stampsTurnIndexAcrossFourConsecutiveTurns() {
+        String u0 = "{\"uuid\":\"q0\",\"parentUuid\":null,\"type\":\"user\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"text\":\"turn zero\"}]}}";
+        String a0 = "{\"uuid\":\"p0\",\"parentUuid\":\"q0\",\"type\":\"assistant\","
+                + "\"message\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c0\",\"name\":\"Read\",\"args\":{}}}]}}";
+        String r0 = "{\"uuid\":\"r0\",\"parentUuid\":\"p0\",\"type\":\"tool_result\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c0\",\"name\":\"Read\",\"response\":\"ok\"}}]}}";
+        String u1 = "{\"uuid\":\"q1\",\"parentUuid\":\"r0\",\"type\":\"user\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"text\":\"turn one\"}]}}";
+        String a1 = "{\"uuid\":\"p1\",\"parentUuid\":\"q1\",\"type\":\"assistant\","
+                + "\"message\":{\"role\":\"model\",\"parts\":[{\"text\":\"answer one\"}]}}";
+        String u2 = "{\"uuid\":\"q2\",\"parentUuid\":\"p1\",\"type\":\"user\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"text\":\"turn two\"}]}}";
+        String a2 = "{\"uuid\":\"p2\",\"parentUuid\":\"q2\",\"type\":\"assistant\","
+                + "\"message\":{\"role\":\"model\",\"parts\":[{\"text\":\"answer two\"}]}}";
+        String u3 = "{\"uuid\":\"q3\",\"parentUuid\":\"p2\",\"type\":\"user\","
+                + "\"message\":{\"role\":\"user\",\"parts\":[{\"text\":\"turn three\"}]}}";
+        String a3 = "{\"uuid\":\"p3\",\"parentUuid\":\"q3\",\"type\":\"assistant\","
+                + "\"message\":{\"role\":\"model\",\"parts\":[{\"text\":\"answer three\"}]}}";
+
+        QwenTranscriptParser.ParsedSession session = parse(u0, a0, r0, u1, a1, u2, a2, u3, a3);
+
+        assertEquals(9, session.messages.size());
+        int[] expected = {0, 0, 0, 1, 1, 2, 2, 3, 3};
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals("message " + i + " turnIndex", expected[i],
+                    messageAt(session, i).get("turnIndex").getAsInt());
+        }
+    }
+
+    private static String firstText(JsonObject message) {
+        return message.getAsJsonObject("message").getAsJsonArray("content")
+                .get(0).getAsJsonObject().get("text").getAsString();
+    }
+
+    // ===== Ghost follow-up suggestion contract (P1-R2W1-01 / P1-R2W1-02) =====
+
+    private static final String FOLLOWUP_PAYLOAD =
+            "{\"sessionId\":\"s1\",\"suggestion\":\"npm test\",\"promptId\":\"p1\"}";
+
+    @Test
+    public void followupBridgeUsesContractCommandAndDeduplicatesMarkerPlusJsonTail() throws Exception {
+        RecordingDaemonBridge daemon = new RecordingDaemonBridge();
+        FollowupTestBridge bridge = new FollowupTestBridge(true);
+        installDaemonBridge(bridge, daemon);
+        RecordingMessageCallback callback = new RecordingMessageCallback();
+
+        bridge.requestFollowupSuggestion("s1", "D:/proj", "test-model",
+                "run the tests", "All green.", callback);
+
+        assertEquals(1, daemon.sendCount);
+        assertEquals("qwen.generate_followup_suggestion", daemon.lastMethod);
+        assertEquals("s1", daemon.lastParams.get("sessionId").getAsString());
+        assertEquals("D:/proj", daemon.lastParams.get("cwd").getAsString());
+        assertEquals("test-model", daemon.lastParams.get("model").getAsString());
+        assertEquals("run the tests", daemon.lastParams.get("lastUserPrompt").getAsString());
+        assertEquals("All green.", daemon.lastParams.get("lastAssistantText").getAsString());
+
+        // qwen-channel.js may emit both the marker line and the JSON result envelope.
+        daemon.lastCallback.onLine("[FOLLOWUP_SUGGESTION] " + FOLLOWUP_PAYLOAD);
+        daemon.lastCallback.onLine(FOLLOWUP_PAYLOAD);
+        daemon.lastCallback.onComplete(true);
+
+        assertEquals(1, callback.events.size());
+        assertEquals("followup_suggestion", callback.events.get(0)[0]);
+        assertEquals(FOLLOWUP_PAYLOAD, callback.events.get(0)[1]);
+    }
+
+    @Test
+    public void followupBridgeJsonResultPathStillDeliversAndLegacyOverloadOmitsContext() throws Exception {
+        RecordingDaemonBridge daemon = new RecordingDaemonBridge();
+        FollowupTestBridge bridge = new FollowupTestBridge(true);
+        installDaemonBridge(bridge, daemon);
+        RecordingMessageCallback callback = new RecordingMessageCallback();
+
+        bridge.requestFollowupSuggestion("s1", "D:/proj", "test-model", callback);
+
+        assertEquals(1, daemon.sendCount);
+        assertEquals("qwen.generate_followup_suggestion", daemon.lastMethod);
+        assertFalse(daemon.lastParams.has("lastUserPrompt"));
+        assertFalse(daemon.lastParams.has("lastAssistantText"));
+
+        daemon.lastCallback.onLine("{\"suggestion\":\"npm test\",\"promptId\":\"p1\"}");
+        daemon.lastCallback.onComplete(true);
+
+        assertEquals(1, callback.events.size());
+        assertEquals("followup_suggestion", callback.events.get(0)[0]);
+        JsonObject delivered = JsonParser.parseString(callback.events.get(0)[1]).getAsJsonObject();
+        assertEquals("s1", delivered.get("sessionId").getAsString());
+        assertEquals("npm test", delivered.get("suggestion").getAsString());
+        assertEquals("p1", delivered.get("promptId").getAsString());
+    }
+
+    @Test
+    public void handlerTurnEndRequestsFollowupWithContextAndListenerReceivesAsyncPayloadOnce() throws Exception {
+        SessionState state = new SessionState();
+        state.setSessionId("s1");
+        state.setCwd("D:/proj");
+        state.setModel("test-model");
+        state.addMessage(new QwenMateSession.Message(QwenMateSession.Message.Type.USER, "run the tests"));
+        state.addMessage(new QwenMateSession.Message(QwenMateSession.Message.Type.ASSISTANT, "All green."));
+
+        RecordingDaemonBridge daemon = new RecordingDaemonBridge();
+        FollowupTestBridge bridge = new FollowupTestBridge(true);
+        installDaemonBridge(bridge, daemon);
+        QwenMessageHandler handler = new QwenMessageHandler(state, new CallbackHandler(), bridge);
+
+        List<String> delivered = new ArrayList<>();
+        Consumer<String> listener = delivered::add;
+        QwenMessageHandler.addFollowupSuggestionListener(listener);
+        try {
+            handler.onMessage("message_start", "");
+            handler.onMessage("stream_start", "");
+            handler.onMessage("stream_end", "");
+            handler.onComplete(SDKResult.success("done"));
+
+            assertEquals(1, daemon.sendCount);
+            assertEquals("qwen.generate_followup_suggestion", daemon.lastMethod);
+            assertNotNull(daemon.lastCallback);
+            assertEquals("s1", daemon.lastParams.get("sessionId").getAsString());
+            assertEquals("run the tests", daemon.lastParams.get("lastUserPrompt").getAsString());
+            assertEquals("All green.", daemon.lastParams.get("lastAssistantText").getAsString());
+
+            // A duplicate onComplete in the same turn must not fire a second request.
+            handler.onComplete(SDKResult.success("done"));
+            assertEquals(1, daemon.sendCount);
+
+            // The async answer arrives after onComplete; the listener must see it once.
+            daemon.lastCallback.onLine("[FOLLOWUP_SUGGESTION] " + FOLLOWUP_PAYLOAD);
+            daemon.lastCallback.onLine(FOLLOWUP_PAYLOAD);
+            daemon.lastCallback.onComplete(true);
+            handler.onMessage("followup_suggestion", FOLLOWUP_PAYLOAD);
+
+            assertEquals(1, delivered.size());
+            assertEquals(FOLLOWUP_PAYLOAD, delivered.get(0));
+
+            // The next turn resets both gates and may request again.
+            handler.onMessage("message_start", "");
+            handler.onMessage("stream_start", "");
+            handler.onMessage("stream_end", "");
+            handler.onComplete(SDKResult.success("done"));
+            assertEquals(2, daemon.sendCount);
+        } finally {
+            QwenMessageHandler.removeFollowupSuggestionListener(listener);
+        }
+    }
+
+    private static void installDaemonBridge(QwenSDKBridge bridge, DaemonBridge daemon) throws Exception {
+        Field field = QwenSDKBridge.class.getDeclaredField("daemonBridge");
+        field.setAccessible(true);
+        field.set(bridge, daemon);
+    }
+
+    private static final class FollowupTestBridge extends QwenSDKBridge {
+        private final boolean suggestionEnabled;
+
+        private FollowupTestBridge(boolean suggestionEnabled) {
+            this.suggestionEnabled = suggestionEnabled;
+        }
+
+        @Override
+        public boolean isFollowupSuggestionEnabled() {
+            return suggestionEnabled;
+        }
+
+        @Override
+        public CompletableFuture<JsonObject> getContextUsage(String sessionId, String cwd, String model) {
+            return CompletableFuture.completedFuture(new JsonObject());
+        }
+    }
+
+    private static final class RecordingDaemonBridge extends DaemonBridge {
+        private int sendCount;
+        private String lastMethod;
+        private JsonObject lastParams;
+        private DaemonBridge.DaemonOutputCallback lastCallback;
+
+        private RecordingDaemonBridge() {
+            super(null, null, null);
+        }
+
+        @Override
+        public boolean isAlive() {
+            return true;
+        }
+
+        @Override
+        public CompletableFuture<Boolean> sendCommand(String method, JsonObject params,
+                                                      DaemonBridge.DaemonOutputCallback callback) {
+            sendCount++;
+            lastMethod = method;
+            lastParams = params;
+            lastCallback = callback;
+            return CompletableFuture.completedFuture(true);
+        }
+    }
+
+    private static final class RecordingMessageCallback implements MessageCallback {
+        private final List<String[]> events = new ArrayList<>();
+
+        @Override
+        public void onMessage(String type, String content) {
+            events.add(new String[] {type, content});
+        }
+
+        @Override
+        public void onError(String error) {
+            events.add(new String[] {"error", error});
+        }
+
+        @Override
+        public void onComplete(SDKResult result) {
+            // not under test
+        }
     }
 }

@@ -30,6 +30,17 @@ public final class UiFontResourceService {
     private static final String BUILTIN_FONT_PATH_PREFIX = "/builtin/";
     private static final ConcurrentMap<String, FontResource> FONT_RESOURCES = new ConcurrentHashMap<>();
 
+    /**
+     * Inline data-URI cache for built-in and custom fonts. Encoding a font to Base64 is
+     * done once per process (keyed by classpath resource or canonical path + mtime + size)
+     * and the resulting {@code data:font/...;base64,...} string is served directly as
+     * {@code fontUrl}. This decouples remote-mode JCEF (where request handlers attached
+     * through {@code JBCefClient.addRequestHandler(..., cefBrowser)} are silently dropped
+     * by the RPC proxy key mismatch) from the font delivery path.
+     */
+    private static final ConcurrentMap<String, String> DATA_URI_CACHE = new ConcurrentHashMap<>();
+    private static final int DATA_URI_CACHE_MAX_ENTRIES = 64;
+
     static {
         registerBuiltinFont("Geist-Variable.woff2", "/fonts/Geist-Variable.woff2", 69764L);
         registerBuiltinFont("GeistMono-Variable.woff2", "/fonts/GeistMono-Variable.woff2", 71196L);
@@ -84,6 +95,78 @@ public final class UiFontResourceService {
         );
         FONT_RESOURCES.put(BUILTIN_FONT_PATH_PREFIX + fileName, resource);
         return resource;
+    }
+
+    /**
+     * Build an inline {@code data:<mime>;base64,...} URI for a classpath-bundled font,
+     * caching the encoded string for the lifetime of the process.
+     *
+     * @param classpathPath absolute classpath resource path (e.g. {@code /fonts/Geist-Variable.woff2})
+     * @param mimeType      font MIME type (e.g. {@code font/woff2})
+     * @return the data URI, or {@code null} when the resource is missing or unreadable
+     */
+    public static String builtinFontDataUri(String classpathPath, String mimeType) {
+        if (classpathPath == null || classpathPath.isBlank()) {
+            return null;
+        }
+        String key = "classpath:" + classpathPath;
+        String cached = DATA_URI_CACHE.get(key);
+        if (cached != null) {
+            return cached.isEmpty() ? null : cached;
+        }
+        try (InputStream stream = UiFontResourceService.class.getResourceAsStream(classpathPath)) {
+            if (stream == null) {
+                DATA_URI_CACHE.put(key, "");
+                return null;
+            }
+            String dataUri = toDataUri(stream.readAllBytes(), mimeType);
+            DATA_URI_CACHE.put(key, dataUri);
+            return dataUri;
+        } catch (IOException e) {
+            DATA_URI_CACHE.put(key, "");
+            return null;
+        }
+    }
+
+    /**
+     * Build an inline {@code data:<mime>;base64,...} URI for a validated custom font file
+     * ({@code <= 15 MB}). The encoded string is cached per canonical path + mtime + size.
+     *
+     * @param fontFile custom font file (.woff2 / .ttf / .otf)
+     * @return the data URI, or {@code null} when the file cannot be read
+     * @throws IOException when the file cannot be read
+     */
+    public static String fontFileDataUri(File fontFile) throws IOException {
+        if (fontFile == null) {
+            return null;
+        }
+        File canonicalFile = fontFile.getCanonicalFile();
+        String extension = extensionForPath(canonicalFile.getPath());
+        String mimeType = mimeTypeForExtension(extension);
+        String key = "file:" + canonicalFile.getPath() + "|" + canonicalFile.lastModified() + "|"
+                + canonicalFile.length();
+        String cached = DATA_URI_CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        byte[] bytes = Files.readAllBytes(canonicalFile.toPath());
+        String dataUri = toDataUri(bytes, mimeType);
+        if (DATA_URI_CACHE.size() >= DATA_URI_CACHE_MAX_ENTRIES) {
+            DATA_URI_CACHE.clear();
+        }
+        DATA_URI_CACHE.put(key, dataUri);
+        return dataUri;
+    }
+
+    /** Encode raw font bytes as a CSS-consumable {@code data:<mime>;base64,...} URI. */
+    public static String toDataUri(byte[] fontBytes, String mimeType) {
+        String effectiveMime = mimeType != null && !mimeType.isBlank() ? mimeType : "font/woff2";
+        return "data:" + effectiveMime + ";base64," + Base64.getEncoder().encodeToString(fontBytes);
+    }
+
+    /** Clears the process-level inline data-URI cache (test seam). */
+    static void clearDataUriCacheForTests() {
+        DATA_URI_CACHE.clear();
     }
 
     public static boolean isUiFontUrl(String url) {

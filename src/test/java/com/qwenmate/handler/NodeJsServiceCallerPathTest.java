@@ -83,12 +83,19 @@ public class NodeJsServiceCallerPathTest {
     }
 
     @Test
-    public void inputHistoryServiceLoadsFromPathContainingSingleQuote() throws Exception {
-        String result = new InputHistoryHandler(context)
-                .callInputHistoryService("getAllHistoryData", null);
+    public void inputHistoryHandlerIsSideEffectFreeStubWithoutNodeProcess() throws Exception {
+        // R2-D7=A: InputHistoryHandler no longer cold-starts input-history-service.cjs.
+        // It must answer legacy messages with an empty well-formed payload and never
+        // spawn a Node child process (even when a service file exists on disk).
+        InputHistoryHandler handler = new InputHistoryHandler(context);
+        String result = handler.callInputHistoryService("getAllHistoryData", null);
 
         JsonObject json = JsonParser.parseString(result).getAsJsonObject();
-        assertEquals("ok", json.getAsJsonArray("items").get(0).getAsString());
+        assertEquals(0, json.getAsJsonArray("items").size());
+        assertEquals(0, bridge.getProcessManager().getActiveProcessCount());
+        JsonObject recorded = JsonParser.parseString(
+                handler.callInputHistoryServiceWithArray("recordHistory", "[]")).getAsJsonObject();
+        assertEquals(true, recorded.get("success").getAsBoolean());
         assertEquals(0, bridge.getProcessManager().getActiveProcessCount());
     }
 

@@ -15,6 +15,8 @@ import com.intellij.openapi.diagnostic.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * Qwen message callback handler (Claude-template protocol surface).
@@ -37,6 +39,30 @@ public class QwenMessageHandler implements MessageCallback {
     private final Gson gson = new Gson();
     /** Same merger as Claude: preserves mid-turn tool_use when final text snapshots arrive. */
     private final MessageMerger messageMerger = new MessageMerger();
+
+    /**
+     * Frontend sinks for ghost follow-up suggestions ({@code window.onFollowupSuggestion}),
+     * registered by open chat windows. Kept outside the session callback adapter so the
+     * suggestion can be delivered from the stdout marker without widening that interface.
+     */
+    private static final List<Consumer<String>> FOLLOWUP_SUGGESTION_LISTENERS = new CopyOnWriteArrayList<>();
+
+    /** True once a follow-up suggestion was delivered for the current turn (marker or command). */
+    private boolean followupSuggestionDeliveredThisTurn = false;
+    /** True once onComplete fired the end-of-turn follow-up request for the current turn. */
+    private boolean followupSuggestionRequestedThisTurn = false;
+
+    public static void addFollowupSuggestionListener(Consumer<String> listener) {
+        if (listener != null) {
+            FOLLOWUP_SUGGESTION_LISTENERS.add(listener);
+        }
+    }
+
+    public static void removeFollowupSuggestionListener(Consumer<String> listener) {
+        if (listener != null) {
+            FOLLOWUP_SUGGESTION_LISTENERS.remove(listener);
+        }
+    }
 
     private final StringBuilder assistantContent = new StringBuilder();
     private Message currentAssistantMessage = null;
@@ -126,6 +152,9 @@ public class QwenMessageHandler implements MessageCallback {
                 case "usage":
                     handleUsage(content);
                     break;
+                case "followup_suggestion":
+                    handleFollowupSuggestion(content);
+                    break;
                 case "status":
                     if (content != null && !content.trim().isEmpty()) {
                         callbackHandler.notifyStatusMessage(content);
@@ -135,6 +164,8 @@ public class QwenMessageHandler implements MessageCallback {
                     // lifecycle marker; stream_start drives UI
                     turnStartMillis = System.currentTimeMillis();
                     firstDeltaLogged = false;
+                    followupSuggestionRequestedThisTurn = false;
+                    followupSuggestionDeliveredThisTurn = false;
                     break;
                 case "message_end":
                     handleMessageEnd();
@@ -216,6 +247,60 @@ public class QwenMessageHandler implements MessageCallback {
 
             resetStreamingAccumulator();
             callbackHandler.notifyStateChange(state.isBusy(), state.isLoading(), state.getError());
+
+            // Clean turn end with the ghost suggestion switch on: if no [FOLLOWUP_SUGGESTION]
+            // marker arrived for this turn, asynchronously ask ai-bridge to generate one.
+            // Only mark the request as fired here; delivery is recorded by
+            // handleFollowupSuggestion once the async payload actually arrives.
+            if (result != null && result.success && !followupSuggestionDeliveredThisTurn
+                    && !followupSuggestionRequestedThisTurn
+                    && qwenSDKBridge != null && qwenSDKBridge.isFollowupSuggestionEnabled()) {
+                followupSuggestionRequestedThisTurn = true;
+                qwenSDKBridge.requestFollowupSuggestion(
+                        state.getSessionId(), state.getCwd(), state.getModel(),
+                        latestMessageContent(Message.Type.USER),
+                        latestMessageContent(Message.Type.ASSISTANT),
+                        this);
+            }
+        }
+    }
+
+    /** Most recent non-blank message content of the given type, or null when none exists. */
+    private String latestMessageContent(Message.Type type) {
+        List<Message> messages = state.getMessagesReference();
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            Message message = messages.get(i);
+            if (message != null && message.type == type
+                    && message.content != null && !message.content.trim().isEmpty()) {
+                return message.content;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Deliver a ghost follow-up suggestion payload to the frontend listeners
+     * ({@code window.onFollowupSuggestion(escapedJson)}). Respects the persisted switch and
+     * deduplicates duplicate deliveries within one turn.
+     */
+    private void handleFollowupSuggestion(String content) {
+        if (content == null || content.trim().isEmpty()) {
+            return;
+        }
+        if (qwenSDKBridge != null && !qwenSDKBridge.isFollowupSuggestionEnabled()) {
+            return;
+        }
+        if (followupSuggestionDeliveredThisTurn) {
+            return;
+        }
+        followupSuggestionDeliveredThisTurn = true;
+        String payload = content.trim();
+        for (Consumer<String> listener : FOLLOWUP_SUGGESTION_LISTENERS) {
+            try {
+                listener.accept(payload);
+            } catch (Exception e) {
+                LOG.debug("Follow-up suggestion listener failed: " + e.getMessage());
+            }
         }
     }
 

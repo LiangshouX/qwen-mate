@@ -52,6 +52,9 @@ public class SessionMessageOrchestrator {
     /** Turns per disk-backed history page (mirrors the reference implementation's paginator). */
     static final int HISTORY_TURN_PAGE_LIMIT = 30;
 
+    /** Turns loaded on the first screen for disk-backed sessions (fast hydration tail page). */
+    static final int FIRST_SCREEN_TURN_LIMIT = 15;
+
     /** Pagination metadata of the disk-backed transcript currently in state. */
     private volatile int historyFromTurn;
     private volatile int historyTotalTurns;
@@ -111,8 +114,34 @@ public class SessionMessageOrchestrator {
             try {
                 LOG.info("Loading session from server: sessionId=" + requestedSessionId + ", cwd=" + requestedCwd);
 
-                List<JsonObject> serverMessages = historyAccess.getProviderSessionMessages(
-                        requestedProvider, requestedSessionId, requestedCwd);
+                // First-screen fast hydration: for disk-backed qwen sessions load only the
+                // latest 15 turns through the paged reader instead of pushing the whole
+                // transcript (300+ KB histories used to block the OSR first frame).
+                JsonObject firstPage = null;
+                List<JsonObject> serverMessages = null;
+                if ("qwen".equalsIgnoreCase(requestedProvider)) {
+                    try {
+                        firstPage = historyAccess.getProviderSessionMessagesPage(
+                                requestedProvider, requestedSessionId, requestedCwd, null, FIRST_SCREEN_TURN_LIMIT);
+                    } catch (Exception e) {
+                        LOG.warn("First-screen history page failed, falling back to full load: " + e.getMessage());
+                        firstPage = null;
+                    }
+                }
+                boolean paginatedFirstScreen = firstPage != null && isSuccessfulPage(firstPage);
+                if (paginatedFirstScreen) {
+                    serverMessages = new ArrayList<>();
+                    if (firstPage.has("messages") && firstPage.get("messages").isJsonArray()) {
+                        for (JsonElement element : firstPage.getAsJsonArray("messages")) {
+                            if (element.isJsonObject()) {
+                                serverMessages.add(element.getAsJsonObject());
+                            }
+                        }
+                    }
+                } else {
+                    serverMessages = historyAccess.getProviderSessionMessages(
+                            requestedProvider, requestedSessionId, requestedCwd);
+                }
                 if (serverMessages == null) {
                     throw new IllegalStateException("Session history provider returned no response");
                 }
@@ -161,7 +190,23 @@ public class SessionMessageOrchestrator {
                     callbackMessages = state.getMessagesSnapshot();
                     restoreTokenUsage(serverMessages);
                     callbackFacade.notifyMessageUpdate(callbackMessages);
-                    seedHistoryPageInfoAfterFullLoad(requestedSessionId, loadedMessages);
+                    if (paginatedFirstScreen) {
+                        int fromTurn = intField(firstPage, "fromTurn", 0);
+                        int totalTurns = intField(firstPage, "totalTurns", 0);
+                        boolean hasMore = firstPage.has("hasMore") && firstPage.get("hasMore").getAsBoolean();
+                        historyFromTurn = fromTurn;
+                        historyTotalTurns = totalTurns;
+                        historyHasMore = hasMore;
+                        String title = extractSessionTitle(firstPage);
+                        if (title == null) {
+                            title = resolveFallbackTitle(requestedProvider, requestedSessionId, requestedCwd);
+                        }
+                        callbackFacade.notifyQwenMateHistoryPageInfo(
+                                requestedSessionId, fromTurn, totalTurns, hasMore, false, title);
+                    } else {
+                        String title = resolveFallbackTitle(requestedProvider, requestedSessionId, requestedCwd);
+                        seedHistoryPageInfoAfterFullLoad(requestedSessionId, loadedMessages, title);
+                    }
                 }
             } catch (SessionHistoryNotFoundException e) {
                 // A missing history file is an explicit stale-session signal, so unlike
@@ -292,8 +337,12 @@ public class SessionMessageOrchestrator {
                     callbackMessages = state.getMessagesSnapshot();
                 }
                 callbackFacade.notifyMessageUpdate(callbackMessages);
+                String pageTitle = extractSessionTitle(page);
+                if (pageTitle == null) {
+                    pageTitle = resolveFallbackTitle(requestedProvider, sessionId, cwd);
+                }
                 callbackFacade.notifyQwenMateHistoryPageInfo(
-                        sessionId, fromTurn, totalTurns, hasMore, cursorReset, extractSessionTitle(page));
+                        sessionId, fromTurn, totalTurns, hasMore, cursorReset, pageTitle);
             } catch (Exception e) {
                 LOG.error("Failed to load earlier history page: " + e.getMessage(), e);
                 callbackFacade.notifyQwenMateHistoryPageError(sessionId, e.getMessage());
@@ -308,7 +357,8 @@ public class SessionMessageOrchestrator {
      */
     private void seedHistoryPageInfoAfterFullLoad(
             String sessionId,
-            List<QwenMateSession.Message> loadedMessages
+            List<QwenMateSession.Message> loadedMessages,
+            String sessionTitle
     ) {
         int totalTurns = 0;
         for (QwenMateSession.Message message : loadedMessages) {
@@ -319,7 +369,48 @@ public class SessionMessageOrchestrator {
         historyFromTurn = 0;
         historyTotalTurns = totalTurns;
         historyHasMore = false;
-        callbackFacade.notifyQwenMateHistoryPageInfo(sessionId, 0, totalTurns, false, false, null);
+        callbackFacade.notifyQwenMateHistoryPageInfo(sessionId, 0, totalTurns, false, false, sessionTitle);
+    }
+
+    private static boolean isSuccessfulPage(JsonObject page) {
+        if (page == null || !page.has("success") || page.get("success").isJsonNull()) {
+            return false;
+        }
+        try {
+            return page.get("success").getAsBoolean()
+                    && page.has("messages") && page.get("messages").isJsonArray();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static int intField(JsonObject obj, String field, int fallback) {
+        if (obj == null || !obj.has(field) || obj.get(field).isJsonNull()) {
+            return fallback;
+        }
+        try {
+            return obj.get(field).getAsInt();
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    /**
+     * Resolve the session title through the shared four-level chain (manual &gt; .jsonl
+     * customTitle &gt; AI index title &gt; cleaned first prompt). Failures are non-fatal:
+     * a missing title never blocks history hydration.
+     */
+    private static String resolveFallbackTitle(String provider, String sessionId, String cwd) {
+        if (!"qwen".equalsIgnoreCase(provider) || sessionId == null || sessionId.isBlank()) {
+            return null;
+        }
+        try {
+            String title = new com.qwenmate.provider.qwen.QwenHistoryReader().getSessionTitle(sessionId, cwd);
+            return title != null && !title.isBlank() ? title : null;
+        } catch (Exception e) {
+            LOG.debug("[SessionMessageOrchestrator] Title resolution skipped: " + e.getMessage());
+            return null;
+        }
     }
 
     private static String extractSessionTitle(JsonObject page) {

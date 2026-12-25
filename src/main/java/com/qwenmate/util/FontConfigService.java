@@ -34,6 +34,10 @@ public class FontConfigService {
     private static final String MODERN_UI_FONT_DISPLAY_NAME = "Geist Sans";
     private static final String MODERN_CODE_FONT_FAMILY = "QwenMate Geist Mono";
     private static final String MODERN_CODE_FONT_DISPLAY_NAME = "Geist Mono";
+    private static final String BUILTIN_GEIST_SANS_CLASSPATH = "/fonts/Geist-Variable.woff2";
+    private static final String BUILTIN_GEIST_MONO_CLASSPATH = "/fonts/GeistMono-Variable.woff2";
+    /** Largest custom font file served inline as a Base64 data URI. */
+    public static final long MAX_CUSTOM_FONT_FILE_BYTES = 15L * 1024 * 1024;
 
     /**
      * Get the IDEA editor font configuration.
@@ -146,7 +150,7 @@ public class FontConfigService {
                 "IDEA UI font",
                 MODERN_UI_FONT_FAMILY,
                 MODERN_UI_FONT_DISPLAY_NAME,
-                UiFontResourceService.BUILTIN_GEIST_SANS_URL
+                BUILTIN_GEIST_SANS_CLASSPATH
         );
     }
 
@@ -165,7 +169,7 @@ public class FontConfigService {
                 "editor font",
                 MODERN_CODE_FONT_FAMILY,
                 MODERN_CODE_FONT_DISPLAY_NAME,
-                UiFontResourceService.BUILTIN_GEIST_MONO_URL
+                BUILTIN_GEIST_MONO_CLASSPATH
         );
     }
 
@@ -262,6 +266,9 @@ public class FontConfigService {
         }
         if (canonicalFile.length() <= 0) {
             return new ValidationResult(false, "Font file is empty", null);
+        }
+        if (canonicalFile.length() > MAX_CUSTOM_FONT_FILE_BYTES) {
+            return new ValidationResult(false, "Font file exceeds the 15 MB inline limit", null);
         }
         if (!looksLikeFontFile(canonicalFile)) {
             return new ValidationResult(false, "File does not appear to be a valid font file", null);
@@ -382,7 +389,7 @@ public class FontConfigService {
             String unavailableSourceLabel,
             String modernPresetFamily,
             String modernPresetDisplayName,
-            String modernPresetFontUrl
+            String modernPresetClasspath
     ) {
         // Defensive only: both callers (resolveUiFontConfig / resolveCodeFontConfig) always pass a
         // non-null source, so this editor-font fallback is never hit in practice. It is kept as a
@@ -417,14 +424,16 @@ public class FontConfigService {
             ValidationResult validation = validateCustomUiFontFile(customFontPath);
             if (validation.valid()) {
                 try {
-                    UiFontResourceService.FontResource resource =
-                            UiFontResourceService.registerFontFile(new File(customFontPath));
+                    String customMimeType = mimeTypeForFontPath(customFontPath);
+                    fontUrl = UiFontResourceService.fontFileDataUri(new File(customFontPath));
+                    if (fontUrl == null) {
+                        throw new IOException("Custom font data URI could not be built");
+                    }
                     resolvedFontFamily = customFamily;
                     resolvedDisplayName = validation.familyName() != null
                             ? validation.familyName()
                             : extractFileName(customFontPath);
-                    fontUrl = resource.url();
-                    fontFormat = resource.fontFormat();
+                    fontFormat = fontFormatForMimeType(customMimeType);
                     effectiveMode = UI_FONT_MODE_CUSTOM_FILE;
                 } catch (Exception e) {
                     warning = "Font unavailable, currently using " + unavailableSourceLabel;
@@ -436,13 +445,16 @@ public class FontConfigService {
                 warningCode = UI_FONT_WARNING_CUSTOM_UNAVAILABLE;
             }
         } else if (UI_FONT_MODE_MODERN_PRESET.equals(requestedMode)) {
-            UiFontResourceService.FontResource presetResource =
-                    UiFontResourceService.resolveFontUrl(modernPresetFontUrl);
-            if (presetResource != null) {
+            // Inline data-URI delivery: remote-mode JCEF drops custom-scheme font requests
+            // registered via JBCefClient.addRequestHandler(..., cefBrowser), so the built-in
+            // Geist fonts are embedded directly as Base64 data URIs (cached once per process).
+            String presetDataUri = UiFontResourceService.builtinFontDataUri(
+                    modernPresetClasspath, "font/woff2");
+            if (presetDataUri != null) {
                 resolvedFontFamily = modernPresetFamily;
                 resolvedDisplayName = modernPresetDisplayName;
-                fontUrl = presetResource.url();
-                fontFormat = presetResource.fontFormat();
+                fontUrl = presetDataUri;
+                fontFormat = "woff2";
                 effectiveMode = UI_FONT_MODE_MODERN_PRESET;
             }
         }
@@ -490,6 +502,27 @@ public class FontConfigService {
 
     private static String extractFileName(String path) {
         return new File(path).getName();
+    }
+
+    private static String mimeTypeForFontPath(String path) {
+        String lower = path != null ? path.trim().toLowerCase(java.util.Locale.ROOT) : "";
+        if (lower.endsWith(".woff2")) {
+            return "font/woff2";
+        }
+        if (lower.endsWith(".otf")) {
+            return "font/opentype";
+        }
+        return "font/truetype";
+    }
+
+    private static String fontFormatForMimeType(String mimeType) {
+        if ("font/woff2".equals(mimeType)) {
+            return "woff2";
+        }
+        if ("font/opentype".equals(mimeType)) {
+            return "opentype";
+        }
+        return "truetype";
     }
 
     public record ValidationResult(boolean valid, String errorMessage, String familyName) {}

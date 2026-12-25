@@ -2,11 +2,13 @@ package com.qwenmate.provider.qwen;
 
 import com.qwenmate.bridge.NodeDetector;
 import com.qwenmate.cache.SessionIndexManager;
+import com.qwenmate.cache.SessionTitleIndex;
 import com.qwenmate.util.PathUtils;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.intellij.openapi.diagnostic.Logger;
 
 import java.io.IOException;
@@ -19,11 +21,14 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -46,6 +51,10 @@ public class QwenHistoryReader {
     static final String QWEN_DIR = ".qwen";
     static final String PROJECTS_DIR = "projects";
     static final String CHATS_DIR = "chats";
+    static final String QWENMATE_DIR = ".qwenmate";
+    static final String SESSION_TITLES_FILE = "session-titles.json";
+    /** Inline @path reference token (whitespace-delimited) stripped from derived titles. */
+    private static final Pattern AT_PATH_TOKEN = Pattern.compile("(?:^|\\s)@\\S+");
 
     private final Gson gson = new Gson();
     private final QwenHistoryIndexService indexService;
@@ -95,6 +104,8 @@ public class QwenHistoryReader {
             List<SessionInfo> sessions = indexService.readProjectSessions(projectPath);
             int totalMessages = 0;
             for (SessionInfo session : sessions) {
+                // Four-level title priority (manual > .jsonl customTitle > AI index title > cleaned prompt)
+                session.title = resolveSessionTitle(session.sessionId, null, session.title);
                 totalMessages += session.messageCount;
             }
             JsonObject result = new JsonObject();
@@ -170,6 +181,8 @@ public class QwenHistoryReader {
                 }
                 QwenTranscriptParser.ParsedSession session = QwenTranscriptParser.parse(file);
                 paginate(session, beforeTurn, turnLimit, page);
+                page.addProperty("sessionTitle",
+                        resolveSessionTitle(sessionId, session.customTitle, session.title));
                 page.addProperty("success", true);
                 return page;
             }
@@ -181,6 +194,124 @@ public class QwenHistoryReader {
             page.addProperty("error", e.getMessage() != null ? e.getMessage() : "History page query failed");
         }
         return page;
+    }
+
+    /**
+     * Resolve the display title of one session from disk using the four-level priority:
+     * manual title in {@code ~/.qwenmate/session-titles.json} &gt; {@code .jsonl}
+     * {@code customTitle} ({@code /rename}) &gt; AI/index title &gt; sanitized first prompt.
+     *
+     * @param sessionId the session id
+     * @param cwd       the project path used to resolve the transcript
+     * @return resolved title, or {@code null} when the session file is missing
+     */
+    public String getSessionTitle(String sessionId, String cwd) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return null;
+        }
+        try {
+            for (Path chatsDir : chatsDirCandidates(cwd)) {
+                Path file = resolveSessionFile(chatsDir, sessionId);
+                if (file == null) {
+                    continue;
+                }
+                QwenTranscriptParser.ParsedSession session = QwenTranscriptParser.parse(file);
+                return resolveSessionTitle(sessionId, session.customTitle, session.title);
+            }
+        } catch (Exception e) {
+            LOG.debug("[QwenHistoryReader] Failed to resolve title for " + sessionId + ": " + e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Four-level title resolution shared by the list, single-session and paged read paths:
+     * <ol>
+     *   <li>manual title in {@code ~/.qwenmate/session-titles.json} ({@code customTitle});</li>
+     *   <li>{@code customTitle} recorded in the {@code .jsonl} transcript ({@code /rename});</li>
+     *   <li>AI title ({@code ~/.qwenmate/cache/session-index.json} via {@link SessionTitleIndex});</li>
+     *   <li>first prompt with {@code @path} references stripped and whitespace collapsed.</li>
+     * </ol>
+     *
+     * @param sessionId        session id used as the title-index key
+     * @param jsonlCustomTitle transcript custom title, may be null
+     * @param firstPromptTitle first-prompt fallback title, may be null
+     * @return resolved title, or null when nothing is available
+     */
+    public static String resolveSessionTitle(String sessionId, String jsonlCustomTitle, String firstPromptTitle) {
+        Path qwenMateDir = Paths.get(NodeDetector.resolveHomeForFileOps(), QWENMATE_DIR);
+        Map<String, String> manualTitles = readManualSessionTitles(qwenMateDir);
+        String manual = sessionId != null ? manualTitles.get(sessionId) : null;
+        if (isNotBlank(manual)) {
+            return manual.trim();
+        }
+        if (isNotBlank(jsonlCustomTitle)) {
+            return jsonlCustomTitle.trim();
+        }
+        Map<String, String> indexedTitles = loadIndexedSessionTitles(qwenMateDir);
+        String indexed = sessionId != null ? indexedTitles.get(sessionId) : null;
+        if (isNotBlank(indexed)) {
+            return indexed.trim();
+        }
+        return sanitizeFirstPromptTitle(firstPromptTitle);
+    }
+
+    /** Strip inline {@code @path} references from a first-prompt title and collapse whitespace. */
+    static String sanitizeFirstPromptTitle(String rawTitle) {
+        if (rawTitle == null) {
+            return null;
+        }
+        String stripped = AT_PATH_TOKEN.matcher(rawTitle).replaceAll(" ");
+        String collapsed = stripped.replaceAll("\\s+", " ").trim();
+        if (!collapsed.isEmpty()) {
+            return collapsed;
+        }
+        String original = rawTitle.replaceAll("\\s+", " ").trim();
+        return original.isEmpty() ? null : original;
+    }
+
+    private static Map<String, String> loadIndexedSessionTitles(Path qwenMateDir) {
+        try {
+            Map<String, String> titles = SessionTitleIndex.loadTitles(qwenMateDir);
+            return titles != null ? titles : Map.of();
+        } catch (RuntimeException e) {
+            LOG.debug("[QwenHistoryReader] SessionTitleIndex lookup failed: " + e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /** Manual user-edited titles only (entries whose {@code customTitle} is non-blank). */
+    private static Map<String, String> readManualSessionTitles(Path qwenMateDir) {
+        Map<String, String> manual = new HashMap<>();
+        Path file = qwenMateDir.resolve(SESSION_TITLES_FILE);
+        if (!Files.isRegularFile(file)) {
+            return manual;
+        }
+        try {
+            JsonElement parsed = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+            if (parsed == null || !parsed.isJsonObject()) {
+                return manual;
+            }
+            for (Map.Entry<String, JsonElement> entry : parsed.getAsJsonObject().entrySet()) {
+                if (!entry.getValue().isJsonObject()) {
+                    continue;
+                }
+                JsonObject value = entry.getValue().getAsJsonObject();
+                if (value.has("customTitle") && value.get("customTitle").isJsonPrimitive()) {
+                    String title = value.get("customTitle").getAsString();
+                    if (isNotBlank(title)) {
+                        manual.put(entry.getKey(), title);
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("[QwenHistoryReader] Failed to read session-titles.json: " + e.getMessage());
+        }
+        return manual;
+    }
+
+    private static boolean isNotBlank(String value) {
+        return value != null && !value.isBlank();
     }
 
     /**

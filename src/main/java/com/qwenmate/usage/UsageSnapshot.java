@@ -14,8 +14,12 @@ import java.util.List;
  */
 public final class UsageSnapshot {
 
-    /** Live rebuild window used by qwen-code (LIVE_REBUILD_WINDOW_DAYS = 35). */
-    public static final long LIVE_REBUILD_WINDOW_MS = 35L * 24 * 60 * 60 * 1000;
+    /**
+     * Live rebuild window covering the full 12-month heatmap plus a safety tail, so
+     * sessions older than the legacy 35-day window are still rebuilt from transcripts
+     * (reusing the mtime + size signature cache in {@link UsageDataStore}).
+     */
+    public static final long LIVE_REBUILD_WINDOW_MS = 366L * 24 * 60 * 60 * 1000;
 
     /** Merged records, already deduplicated per session (last line wins). */
     public final List<com.google.gson.JsonObject> records;

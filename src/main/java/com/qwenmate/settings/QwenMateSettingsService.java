@@ -49,6 +49,10 @@ public class QwenMateSettingsService {
     private static final String UI_FONT_MODE_KEY = "mode";
     private static final String UI_FONT_CUSTOM_PATH_KEY = "customFontPath";
     private static final String AUTO_COLLAPSE_PROCESS_ENABLED_KEY = "autoCollapseProcessEnabled";
+    private static final String FOLLOWUP_SUGGESTION_ENABLED_KEY = "followupSuggestionEnabled";
+    private static final String UI_TYPOGRAPHY_SCHEMA_VERSION_KEY = "uiTypographySchemaVersion";
+    /** Schema version at which historical non-custom font modes were auto-promoted to modernPreset once. */
+    public static final int CURRENT_UI_TYPOGRAPHY_SCHEMA_VERSION = 2;
     public static final String UI_FONT_MODE_MODERN_PRESET = "modernPreset";
     private static final Set<String> VALID_UI_FONT_MODES = Set.of(
             UI_FONT_MODE_MODERN_PRESET,
@@ -493,7 +497,7 @@ public class QwenMateSettingsService {
      * @return normalized UI font configuration
      */
     public JsonObject getUiFontConfig() throws IOException {
-        JsonObject config = readConfig();
+        JsonObject config = readConfigWithTypographyMigration();
         if (!config.has(UI_FONT_CONFIG_KEY) || !config.get(UI_FONT_CONFIG_KEY).isJsonObject()) {
             return createDefaultUiFontConfig();
         }
@@ -509,6 +513,7 @@ public class QwenMateSettingsService {
     public void setUiFontConfig(String mode, String customFontPath) throws IOException {
         JsonObject config = readConfig();
         config.add(UI_FONT_CONFIG_KEY, createUiFontConfig(mode, customFontPath));
+        config.addProperty(UI_TYPOGRAPHY_SCHEMA_VERSION_KEY, CURRENT_UI_TYPOGRAPHY_SCHEMA_VERSION);
         writeConfig(config);
         LOG.debug("[QwenMateSettings] Set UI font config: mode=" + mode
                 + ", customFontPath=" + customFontPath);
@@ -520,7 +525,7 @@ public class QwenMateSettingsService {
      * @return normalized code font configuration
      */
     public JsonObject getCodeFontConfig() throws IOException {
-        JsonObject config = readConfig();
+        JsonObject config = readConfigWithTypographyMigration();
         if (!config.has(CODE_FONT_CONFIG_KEY) || !config.get(CODE_FONT_CONFIG_KEY).isJsonObject()) {
             return createDefaultCodeFontConfig();
         }
@@ -536,9 +541,140 @@ public class QwenMateSettingsService {
     public void setCodeFontConfig(String mode, String customFontPath) throws IOException {
         JsonObject config = readConfig();
         config.add(CODE_FONT_CONFIG_KEY, createCodeFontConfig(mode, customFontPath));
+        config.addProperty(UI_TYPOGRAPHY_SCHEMA_VERSION_KEY, CURRENT_UI_TYPOGRAPHY_SCHEMA_VERSION);
         writeConfig(config);
         LOG.debug("[QwenMateSettings] Set code font config: mode=" + mode
                 + ", customFontPath=" + customFontPath);
+    }
+
+    /**
+     * Read the config for font resolution, applying the one-time
+     * {@code uiTypographySchemaVersion: 2} migration when a legacy config exists.
+     *
+     * <p>When the schema version key is missing or below 2, any {@code uiFont} /
+     * {@code codeFont} entry without a valid custom font file (legacy {@code followEditor},
+     * empty, unknown or dangling {@code customFile}) is promoted to {@code modernPreset}
+     * and {@code uiTypographySchemaVersion: 2} is persisted. Once the version is 2 a later
+     * manual switch back to {@code followEditor} is respected forever.</p>
+     */
+    private JsonObject readConfigWithTypographyMigration() throws IOException {
+        if (!new File(getConfigPath()).isFile()) {
+            return createDefaultConfig();
+        }
+        JsonObject config = readConfig();
+        if (migrateUiTypographyIfNeeded(config)) {
+            writeConfig(config);
+            LOG.info("[QwenMateSettings] Migrated uiTypographySchemaVersion to "
+                    + CURRENT_UI_TYPOGRAPHY_SCHEMA_VERSION);
+        }
+        return config;
+    }
+
+    private boolean migrateUiTypographyIfNeeded(JsonObject config) {
+        int version = 0;
+        if (config.has(UI_TYPOGRAPHY_SCHEMA_VERSION_KEY)
+                && config.get(UI_TYPOGRAPHY_SCHEMA_VERSION_KEY).isJsonPrimitive()) {
+            try {
+                version = config.get(UI_TYPOGRAPHY_SCHEMA_VERSION_KEY).getAsInt();
+            } catch (RuntimeException ignored) {
+                version = 0;
+            }
+        }
+        if (version >= CURRENT_UI_TYPOGRAPHY_SCHEMA_VERSION) {
+            return false;
+        }
+        if (shouldPromoteFontEntry(config.get(UI_FONT_CONFIG_KEY))) {
+            config.add(UI_FONT_CONFIG_KEY, createUiFontConfig(UI_FONT_MODE_MODERN_PRESET, null));
+        }
+        if (shouldPromoteFontEntry(config.get(CODE_FONT_CONFIG_KEY))) {
+            config.add(CODE_FONT_CONFIG_KEY, createCodeFontConfig(UI_FONT_MODE_MODERN_PRESET, null));
+        }
+        config.addProperty(UI_TYPOGRAPHY_SCHEMA_VERSION_KEY, CURRENT_UI_TYPOGRAPHY_SCHEMA_VERSION);
+        return true;
+    }
+
+    private boolean shouldPromoteFontEntry(JsonElement element) {
+        if (element == null || !element.isJsonObject()) {
+            // Absent font config already defaults to modernPreset; nothing to rewrite.
+            return false;
+        }
+        JsonObject font = element.getAsJsonObject();
+        String mode = font.has(UI_FONT_MODE_KEY) && font.get(UI_FONT_MODE_KEY).isJsonPrimitive()
+                ? font.get(UI_FONT_MODE_KEY).getAsString()
+                : UI_FONT_MODE_MODERN_PRESET;
+        if (UI_FONT_MODE_MODERN_PRESET.equals(mode)) {
+            return false;
+        }
+        if (FontConfigService.UI_FONT_MODE_CUSTOM_FILE.equals(mode)) {
+            String customFontPath = font.has(UI_FONT_CUSTOM_PATH_KEY)
+                    && font.get(UI_FONT_CUSTOM_PATH_KEY).isJsonPrimitive()
+                    ? font.get(UI_FONT_CUSTOM_PATH_KEY).getAsString()
+                    : null;
+            // Only a valid custom font file keeps customFile; dangling/empty paths promote.
+            return !FontConfigService.validateCustomUiFontFile(customFontPath).valid();
+        }
+        return true;
+    }
+
+    // ==================== Follow-up Suggestion Config Management ====================
+
+    /**
+     * Whether the empty-input ghost follow-up suggestion is enabled (default {@code true}).
+     */
+    public boolean getFollowupSuggestionEnabled() throws IOException {
+        JsonObject config = readConfig();
+        if (!config.has(FOLLOWUP_SUGGESTION_ENABLED_KEY)
+                || config.get(FOLLOWUP_SUGGESTION_ENABLED_KEY).isJsonNull()) {
+            return true;
+        }
+        try {
+            return config.get(FOLLOWUP_SUGGESTION_ENABLED_KEY).getAsBoolean();
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /**
+     * Persist the follow-up suggestion toggle in {@code ~/.qwenmate/config.json} and mirror
+     * it into {@code ~/.qwen/settings.json} under {@code ui.enableFollowupSuggestions} so
+     * the CLI / ai-bridge follow-up engine honours the same switch.
+     */
+    public void setFollowupSuggestionEnabled(boolean enabled) throws IOException {
+        JsonObject config = readConfig();
+        config.addProperty(FOLLOWUP_SUGGESTION_ENABLED_KEY, enabled);
+        writeConfig(config);
+        syncFollowupSuggestionToQwenSettings(enabled);
+        LOG.info("[QwenMateSettings] Set followupSuggestionEnabled: " + enabled);
+    }
+
+    private void syncFollowupSuggestionToQwenSettings(boolean enabled) {
+        try {
+            Path settingsPath = Paths.get(com.qwenmate.util.PlatformUtils.getHomeDirectory(),
+                    ".qwen", "settings.json");
+            JsonObject settings = new JsonObject();
+            if (Files.isRegularFile(settingsPath)) {
+                String content = Files.readString(settingsPath, StandardCharsets.UTF_8);
+                JsonElement parsed = JsonParser.parseString(content);
+                if (parsed != null && parsed.isJsonObject()) {
+                    settings = parsed.getAsJsonObject();
+                }
+            }
+            JsonObject ui = settings.has("ui") && settings.get("ui").isJsonObject()
+                    ? settings.getAsJsonObject("ui")
+                    : new JsonObject();
+            ui.addProperty("enableFollowupSuggestions", enabled);
+            settings.add("ui", ui);
+            Path parent = settingsPath.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            try (Writer writer = Files.newBufferedWriter(settingsPath, StandardCharsets.UTF_8)) {
+                gson.toJson(settings, writer);
+            }
+        } catch (Exception e) {
+            LOG.warn("[QwenMateSettings] Failed to sync ui.enableFollowupSuggestions to ~/.qwen/settings.json: "
+                    + e.getMessage());
+        }
     }
 
     // ==================== Auto Collapse Process Config Management ====================

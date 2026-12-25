@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -108,7 +109,7 @@ public class FontConfigServiceUiFontResolutionTest {
     }
 
     @Test
-    public void shouldResolveCustomFontUsingStreamedUrlWithoutEmbeddingBase64() throws Exception {
+    public void shouldResolveLargeCustomFontAsInlineDataUri() throws Exception {
         Path largeFont = createLargeFontLikeFile();
         JsonObject persisted = new JsonObject();
         persisted.addProperty("mode", "customFile");
@@ -119,7 +120,9 @@ public class FontConfigServiceUiFontResolutionTest {
         assertEquals("customFile", resolved.get("mode").getAsString());
         assertEquals("customFile", resolved.get("effectiveMode").getAsString());
         assertEquals("QwenMate Code Custom", resolved.get("fontFamily").getAsString());
-        assertTrue(resolved.get("fontUrl").getAsString().startsWith("https://qwen-mate-font.local/"));
+        String fontUrl = resolved.get("fontUrl").getAsString();
+        assertTrue(fontUrl.startsWith("data:font/truetype;base64,"));
+        assertEquals(largeFont.toFile().length(), decodeDataUri(fontUrl).length);
         assertEquals("truetype", resolved.get("fontFormat").getAsString());
         assertFalse(resolved.has("fontBase64"));
         assertFalse(resolved.has("warning"));
@@ -174,18 +177,13 @@ public class FontConfigServiceUiFontResolutionTest {
         assertEquals("modernPreset", resolvedUi.get("effectiveMode").getAsString());
         assertEquals("QwenMate Geist Sans", resolvedUi.get("fontFamily").getAsString());
         assertEquals("Geist Sans", resolvedUi.get("displayName").getAsString());
-        assertEquals(
-                "https://qwen-mate-font.local/builtin/Geist-Variable.woff2?v=1.10.0",
-                resolvedUi.get("fontUrl").getAsString());
+        String uiFontUrl = resolvedUi.get("fontUrl").getAsString();
+        // Inline data URI: wOF2 magic (0x77 0x4F 0x46 0x32) Base64-encodes to "d09GMg".
+        assertTrue(uiFontUrl.startsWith("data:font/woff2;base64,d09GMg"));
         assertEquals("woff2", resolvedUi.get("fontFormat").getAsString());
         assertEquals(13, resolvedUi.get("fontSize").getAsInt());
         assertFalse(resolvedUi.has("warning"));
-        UiFontResourceService.FontResource uiResource =
-                UiFontResourceService.resolveFontUrl(resolvedUi.get("fontUrl").getAsString());
-        assertNotNull(uiResource);
-        try (InputStream stream = uiResource.openStream()) {
-            assertEquals(69764, stream.readAllBytes().length);
-        }
+        assertEquals(69764, decodeDataUri(uiFontUrl).length);
 
         JsonObject resolvedCode = invokeResolveCodeFontConfig(new JsonObject(), createEditorFontConfig());
 
@@ -193,18 +191,12 @@ public class FontConfigServiceUiFontResolutionTest {
         assertEquals("modernPreset", resolvedCode.get("effectiveMode").getAsString());
         assertEquals("QwenMate Geist Mono", resolvedCode.get("fontFamily").getAsString());
         assertEquals("Geist Mono", resolvedCode.get("displayName").getAsString());
-        assertEquals(
-                "https://qwen-mate-font.local/builtin/GeistMono-Variable.woff2?v=1.10.0",
-                resolvedCode.get("fontUrl").getAsString());
+        String codeFontUrl = resolvedCode.get("fontUrl").getAsString();
+        assertTrue(codeFontUrl.startsWith("data:font/woff2;base64,d09GMg"));
         assertEquals("woff2", resolvedCode.get("fontFormat").getAsString());
         assertEquals(14, resolvedCode.get("fontSize").getAsInt());
         assertFalse(resolvedCode.has("warning"));
-        UiFontResourceService.FontResource codeResource =
-                UiFontResourceService.resolveFontUrl(resolvedCode.get("fontUrl").getAsString());
-        assertNotNull(codeResource);
-        try (InputStream stream = codeResource.openStream()) {
-            assertEquals(71196, stream.readAllBytes().length);
-        }
+        assertEquals(71196, decodeDataUri(codeFontUrl).length);
     }
 
     @Test
@@ -221,8 +213,9 @@ public class FontConfigServiceUiFontResolutionTest {
         JsonObject resolved = invokeResolveCodeFontConfig(persisted, createEditorFontConfig());
         assertEquals("customFile", resolved.get("effectiveMode").getAsString());
         assertEquals("woff2", resolved.get("fontFormat").getAsString());
-        assertTrue(resolved.get("fontUrl").getAsString().contains(".woff2?v="));
-        assertTrue(resolved.get("fontUrl").getAsString().endsWith("-" + woff2Font.toFile().length()));
+        String fontUrl = resolved.get("fontUrl").getAsString();
+        assertTrue(fontUrl.startsWith("data:font/woff2;base64,d09GMg"));
+        assertEquals(woff2Font.toFile().length(), decodeDataUri(fontUrl).length);
         assertFalse(resolved.has("warning"));
 
         Path fakeFont = Files.createTempFile("fake-woff2-font", ".woff2");
@@ -231,6 +224,12 @@ public class FontConfigServiceUiFontResolutionTest {
         FontConfigService.ValidationResult rejected =
                 FontConfigService.validateCustomUiFontFile(fakeFont.toString());
         assertFalse(rejected.valid());
+    }
+
+    private static byte[] decodeDataUri(String dataUri) {
+        int comma = dataUri.indexOf(',');
+        assertTrue("Expected a base64 data URI", dataUri.startsWith("data:") && comma > 0);
+        return Base64.getDecoder().decode(dataUri.substring(comma + 1));
     }
 
     private JsonObject invokeResolveUiFontConfig(JsonObject persistedConfig, JsonObject uiFontConfig) throws Exception {

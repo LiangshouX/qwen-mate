@@ -706,6 +706,25 @@ public class ProjectConfigHandler {
             "Failed to save auto collapse process config");
     }
 
+    // ---- Empty-input ghost follow-up suggestion toggle -----------------
+
+    public void handleGetFollowupSuggestionEnabled() {
+        respondWithJson("window.updateFollowupSuggestionEnabled",
+            () -> jsonOf("followupSuggestionEnabled", settingsService.getFollowupSuggestionEnabled()),
+            jsonOf("followupSuggestionEnabled", true),
+            "Failed to get follow-up suggestion enabled");
+    }
+
+    public void handleSetFollowupSuggestionEnabled(String content) {
+        handleBooleanToggle(content, "followupSuggestionEnabled", true,
+            "follow-up suggestion enabled",
+            settingsService::setFollowupSuggestionEnabled,
+            "window.updateFollowupSuggestionEnabled",
+            "Failed to save follow-up suggestion config");
+    }
+
+    // ---- Auto-collapse process toggle (continued) -----------------------
+
     /**
      * True when a higher-priority CLI settings layer (user
      * {@code ~/.qwen/settings.json}, workspace {@code .qwen/settings.json}, or

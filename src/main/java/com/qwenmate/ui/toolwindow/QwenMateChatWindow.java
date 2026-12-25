@@ -57,7 +57,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Chat window instance. Coordinates UI components, session management,
@@ -99,7 +101,12 @@ public class QwenMateChatWindow {
             new SurfaceRefreshCoordinator();
     private final SurfacePresentationCoordinator surfacePresentationCoordinator =
             new SurfacePresentationCoordinator();
-    private static final int OSR_FRAME_FENCE_TIMEOUT_MS = 1000;
+    private static final long OSR_FRAME_FENCE_TIMEOUT_MS = 2500L;
+    /** Backoff delays (ms) for auto re-arming the OSR fence before the first frame lands. */
+    private static final long[] OSR_FIRST_FRAME_RETRY_BACKOFF_MS = {300L, 800L, 1500L};
+    private final AtomicInteger osrFirstFrameRetryCount = new AtomicInteger();
+    private volatile boolean hasPublishedFirstFrame = false;
+    private Consumer<String> followupSuggestionListener;
     private final SurfaceFrameFence surfaceFrameFence;
     private final Disposable surfaceRefreshAlarmDisposable =
             Disposer.newDisposable("ccgui-osr-frame-fence-timeout");
@@ -275,6 +282,25 @@ public class QwenMateChatWindow {
                 () -> frontendReady,
                 () -> webviewInitializer.showStartupRecoveryExhaustedPanel()
         );
+        this.webviewWatchdog.setFirstFrameSelfHeal(() -> {
+            if (disposed) {
+                return;
+            }
+            JBCefBrowser currentBrowser = browser;
+            if (currentBrowser != null) {
+                requestSurfaceRefresh(
+                        currentBrowser, frontendReadyTransitions.currentEpoch(), 0L,
+                        "watchdog_first_frame_self_heal");
+                tryConsumePendingSurfaceRefresh("watchdog_first_frame_self_heal");
+            }
+        });
+        this.followupSuggestionListener = payload ->
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (!disposed) {
+                        callJavaScript("onFollowupSuggestion", JsUtils.escapeJs(payload));
+                    }
+                });
+        com.qwenmate.session.QwenMessageHandler.addFollowupSuggestionListener(this.followupSuggestionListener);
 
         this.session = new QwenMateSession(project, qwenSDKBridge);
 
@@ -909,6 +935,8 @@ public class QwenMateChatWindow {
                     if (!newerPending) {
                         finishSurfaceDamage(attempt);
                     }
+                    hasPublishedFirstFrame = true;
+                    webviewWatchdog.markFirstFramePublished();
                     LOG.info("[WebviewSurface] Published final OSR full frame"
                             + ", serial=" + attempt.serial()
                             + ", attempt=" + attempt.attemptId()
@@ -944,6 +972,49 @@ public class QwenMateChatWindow {
         }
         handOffOrCancelSurfaceDamage(
                 result, attempt, "frame_fence_timeout_handoff");
+        maybeScheduleOsrFirstFrameRetry(attempt);
+    }
+
+    /**
+     * Before the first OSR full frame has been published, a fence timeout auto re-arms
+     * the fence up to 3 times with a 300ms / 800ms / 1500ms backoff so a slow cold start
+     * (large history hydration, JCEF first-paint warmup) recovers without user action.
+     */
+    private void maybeScheduleOsrFirstFrameRetry(SurfaceFrameFence.Attempt attempt) {
+        if (disposed || hasPublishedFirstFrame || attempt == null) {
+            return;
+        }
+        int retryIndex = osrFirstFrameRetryCount.get();
+        if (retryIndex >= OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length) {
+            LOG.warn("[WebviewSurface] OSR first-frame fence retries exhausted"
+                    + " (" + OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length + "/"
+                    + OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length + "); awaiting next trigger"
+                    + ", project=" + project.getName());
+            return;
+        }
+        if (!osrFirstFrameRetryCount.compareAndSet(retryIndex, retryIndex + 1)) {
+            return;
+        }
+        long delayMs = OSR_FIRST_FRAME_RETRY_BACKOFF_MS[retryIndex];
+        int retryNumber = retryIndex + 1;
+        JBCefBrowser attemptBrowser = attempt.browser();
+        long readyEpoch = attempt.readyEpoch();
+        LOG.warn("[WebviewSurface] First OSR frame not published before fence timeout;"
+                + " auto re-arming in " + delayMs + "ms (retry " + retryNumber + "/"
+                + OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length + ", serial=" + attempt.serial()
+                + ", project=" + project.getName() + ")");
+        surfaceRefreshAlarm.addRequest(() -> {
+            if (disposed || hasPublishedFirstFrame || browser != attemptBrowser
+                    || !frontendReadyTransitions.isCurrentReady(readyEpoch)) {
+                return;
+            }
+            String trigger = "osr_first_frame_retry_" + retryNumber;
+            LOG.info("[WebviewSurface] Re-arming OSR full-frame fence"
+                    + ", retry=" + retryNumber + "/" + OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length
+                    + ", trigger=" + trigger + ", project=" + project.getName());
+            requestSurfaceRefresh(attemptBrowser, readyEpoch, 0L, trigger);
+            tryConsumePendingSurfaceRefresh(trigger);
+        }, delayMs);
     }
 
     private void releaseOsrAttempt(SurfaceFrameFence.Attempt attempt, String reason) {
@@ -1586,6 +1657,8 @@ public class QwenMateChatWindow {
             return;
         }
         hasEverBeenFrontendReady = true;
+        hasPublishedFirstFrame = false;
+        osrFirstFrameRetryCount.set(0);
         webviewEventQueue.readyChanged();
         flushPendingCodeSnippet();
         flushPendingFileReferences();
@@ -2826,6 +2899,10 @@ public class QwenMateChatWindow {
                 LOG.warn("Failed to remove daemon event listener: " + e.getMessage());
             }
             titleEventListener = null;
+        }
+        if (followupSuggestionListener != null) {
+            com.qwenmate.session.QwenMessageHandler.removeFollowupSuggestionListener(followupSuggestionListener);
+            followupSuggestionListener = null;
         }
 
         try {

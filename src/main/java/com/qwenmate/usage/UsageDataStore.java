@@ -16,11 +16,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -127,20 +125,27 @@ public final class UsageDataStore {
             }
         }
 
-        Set<String> persistedIds = new HashSet<>();
+        // Persisted end timestamp per sessionId (last line wins, mirroring dedupLastWins).
+        // Live transcripts whose mtime is newer than this timestamp + 2s were resumed in the
+        // GUI after the usage record was flushed, so their rebuilt record must override it.
+        Map<String, Long> persistedEndMsBySession = new LinkedHashMap<>();
         for (JsonObject record : persistedLines) {
             if (record.has("sessionId")) {
-                persistedIds.add(record.get("sessionId").getAsString());
+                persistedEndMsBySession.put(
+                        record.get("sessionId").getAsString(),
+                        parseTimestampField(record));
             }
         }
 
-        List<JsonObject> liveRecords = loadLiveSessions(qwenDir, persistedIds);
+        List<JsonObject> liveRecords = loadLiveSessions(qwenDir, persistedEndMsBySession);
 
         Map<String, JsonObject> merged = new LinkedHashMap<>();
-        for (JsonObject record : liveRecords) {
+        for (JsonObject record : persistedLines) {
             merged.put(record.get("sessionId").getAsString(), record);
         }
-        for (JsonObject record : persistedLines) {
+        // Live records include new sessions and resumed sessions whose transcript outran
+        // their persisted usage record; in both cases the transcript is authoritative.
+        for (JsonObject record : liveRecords) {
             merged.put(record.get("sessionId").getAsString(), record);
         }
         List<JsonObject> deduped = UsageStatsAggregator.dedupLastWins(new ArrayList<>(merged.values()));
@@ -153,6 +158,21 @@ public final class UsageDataStore {
                 liveRecords.size()
         );
     }
+
+    /** Epoch-millis {@code timestamp} of a parsed usage record (0 when unreadable). */
+    private static long parseTimestampField(JsonObject record) {
+        if (record == null || !record.has("timestamp") || !record.get("timestamp").isJsonPrimitive()) {
+            return 0L;
+        }
+        try {
+            return record.get("timestamp").getAsLong();
+        } catch (RuntimeException e) {
+            return 0L;
+        }
+    }
+
+    /** Grace window between a persisted usage record's timestamp and a resumed transcript mtime. */
+    static final long RESUME_MTIME_TOLERANCE_MS = 2_000L;
 
     /** Parses one usage_record line; returns null for blanks, garbage or non-v1 rows. */
     static JsonObject parseRecord(String line) {
@@ -174,10 +194,14 @@ public final class UsageDataStore {
     }
 
     /**
-     * Rebuilds live (not-yet-persisted) sessions from transcripts under
-     * {@code ~/.qwen/projects/<proj>/chats/<sessionId>.jsonl}.
+     * Rebuilds live sessions from transcripts under
+     * {@code ~/.qwen/projects/<proj>/chats/<sessionId>.jsonl}: sessions not yet persisted
+     * to {@code usage_record.jsonl}, plus persisted sessions whose transcript was modified
+     * later (GUI {@code --resume} continued the session without flushing the usage file).
+     * A transcript overrides its persisted record only when
+     * {@code mtimeMs > persistedTimestamp + 2_000L}.
      */
-    private static List<JsonObject> loadLiveSessions(Path qwenDir, Set<String> persistedIds) {
+    private static List<JsonObject> loadLiveSessions(Path qwenDir, Map<String, Long> persistedEndMsBySession) {
         List<JsonObject> result = new ArrayList<>();
         Path projectsDir = qwenDir.resolve("projects");
         if (!Files.isDirectory(projectsDir)) {
@@ -200,13 +224,19 @@ public final class UsageDataStore {
                             continue;
                         }
                         String sessionId = fileName.substring(0, fileName.length() - ".jsonl".length());
-                        if (persistedIds.contains(sessionId)) {
-                            continue;
-                        }
+                        boolean persisted = persistedEndMsBySession.containsKey(sessionId);
                         try {
                             java.nio.file.attribute.BasicFileAttributes attrs =
                                     Files.readAttributes(chat, java.nio.file.attribute.BasicFileAttributes.class);
-                            if (attrs.lastModifiedTime().toMillis() < sinceMs) {
+                            long mtimeMs = attrs.lastModifiedTime().toMillis();
+                            if (persisted) {
+                                Long persistedEndMs = persistedEndMsBySession.get(sessionId);
+                                if (persistedEndMs == null
+                                        || mtimeMs <= persistedEndMs + RESUME_MTIME_TOLERANCE_MS) {
+                                    // Transcript not touched since the persisted usage snapshot.
+                                    continue;
+                                }
+                            } else if (mtimeMs < sinceMs) {
                                 continue;
                             }
                             JsonObject record = liveRecord(chat, sessionId, attrs);

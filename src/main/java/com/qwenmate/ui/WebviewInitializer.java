@@ -397,10 +397,11 @@ public class WebviewInitializer {
             host.setBrowser(createdBrowser);
             host.getHandlerContext().setBrowser(createdBrowser);
 
-            createdBrowser.getJBCefClient().addRequestHandler(
-                    new UiFontResourceRequestHandler(),
-                    createdBrowser.getCefBrowser()
-            );
+            // Fonts are delivered as inline data:font/...;base64,... URIs (see
+            // FontConfigService / UiFontResourceService). The former JCEF request-handler
+            // hook (JBCefClient.addRequestHandler(..., cefBrowser)) is intentionally not
+            // installed: in IDEA 2026.1 remote-mode JCEF the proxy filter key does not
+            // match and font requests were silently dropped.
 
             // JCEF JS bridges must be created and registered before loadHTML,
             // because the window.sendToJava / shortcut / clipboard handlers
