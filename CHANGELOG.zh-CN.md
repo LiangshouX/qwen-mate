@@ -25,6 +25,10 @@
 - `3B-4` 大历史冷启动：首屏分页加载最新 15 轮并下发分页信息，OSR 首帧栅栏提升至 `2500ms` 并按 `300ms / 800ms / 1500ms` 退避自动重装（最多 3 次），首帧 8 秒未发布由看门狗自动诊断刷新
 - 自治「用量统计」回归与单文件瘦身：设置页用量恢复内置 `<UsageStatsSection />` 并增加纯本地会话转录来源提示；实时聚合覆盖 366 天并在续聊转录更新时覆盖旧持久化记录，`supported` 修正为存在数据文件或用量记录即支持；物理清退 `TokenTracker` 仪表盘与旧历史编辑器/预览等 157 个文件，单文件 `dist/index.html` 缩减 `-1,235.71 kB`（`-13.69%`），显著加速 JCEF 首屏水合
 - 10 种界面语言同步补齐限高过程舱、幽灵建议、双槽色板与设置页新增文案
+- 全站清除模态遮罩高斯模糊（移除全部 `backdrop-filter: blur(...)` / `-webkit-backdrop-filter: blur(...)` 规则），并加装 JCEF OSR 浮层卸载自动重绘守卫（`useOsrPortalRepaintGuard`）：监听被移除的 overlay / dialog / modal 子树并触发合并的 `overlay-unmount` 重绘脉冲，杜绝浮层关闭后的 OSR 残影与撕裂
+- 历史会话列表零 Node 子进程加载：收藏与标题合并改由纯 Java `HistoryLocalMetadataStore` 进程内直读（mtime+size 缓存，不再拉起 Node.js 子进程），持久化会话索引在全部候选 `chats` 目录间复用，首帧就绪后延迟 3 秒后台静默预热当前项目会话索引与本地元数据缓存
+- 「模型与环境」顶栏新增显式胶囊开关（含目录上下文与 `SlidersHorizontal` 图标）控制运行时健康详情展开，供应商管理分组卡片舱精修并展示已配置 / 总数 / 使用中分组统计胶囊
+- 幽灵后续建议进程内 `fetch` 直连快车道与真实 DOM 幽灵叠层：`followup-suggestion-service` 在 CLI 守护进程回退前优先直连 HTTP(S) 模型端点（`direct_http` 来源、8 秒上限、关闭思考），空输入框幽灵建议改由真实 DOM 叠层 `followup-ghost-overlay` 渲染并带一键采纳胶囊与可见性变化合并重绘
 
 修复：
 

@@ -26,6 +26,10 @@ Improvements:
 - Autonomous usage statistics restored: Settings → Usage renders the built-in `<UsageStatsSection />` again, shows a live-only transcript source notice, rebuilds live sessions across 366 days, overrides stale persisted rows when resumed transcripts are newer, and reports `supported` when either a data file or usage records exist
 - Single-file webview bundle slimming: physically removed the retired `TokenTracker` dashboard and legacy input-history editor/preview files (157 files), shrinking `dist/index.html` by `-1,235.71 kB` (`-13.69%`) to speed up JCEF first-screen hydration
 - Added 10-locale i18n copy for the bounded process pod, ghost follow-up suggestions, dual-slot palette and settings states
+- Eliminated modal-scrim gaussian blur across the entire webview (removed all `backdrop-filter: blur(...)` / `-webkit-backdrop-filter: blur(...)` rules) and added a JCEF OSR portal repaint guard (`useOsrPortalRepaintGuard`) that detects removed overlay/dialog/modal subtrees and triggers a coalesced `overlay-unmount` repaint pulse to prevent stale framebuffer ghosting after overlays close
+- Zero-Node history list loading: session history favorites and titles are now merged in-process by pure Java `HistoryLocalMetadataStore` (mtime+size cached, no Node.js subprocess), the persistent session index is reused across all candidate `chats` directories, and the first webview frame schedules a silent 3s background prewarm of the project session index and local metadata cache
+- Provider studio polish: the Models & Runtime top bar adds an explicit capsule toggle with folder context and `SlidersHorizontal` icon for the runtime health details, while provider management groups render compact configured / total / in-use stat pills in a refined merged group card
+- Ghost follow-up fast lane and real DOM overlay: `followup-suggestion-service` adds an in-process direct HTTP `fetch` lane (`direct_http`, 8s ceiling, thinking off) ahead of the CLI daemon fallback, and empty-input ghost follow-ups render as a real DOM overlay (`followup-ghost-overlay`) with an acceptance pill and coalesced repaint on visibility change
 
 Fixed:
 
