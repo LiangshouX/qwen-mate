@@ -16,6 +16,16 @@ Improvements:
 - Settings restructured into 6 high-cohesion sections (General & Appearance, Models & Runtime, AI Features, MCP, Library (Agents | Skills | Prompts), Usage) with Lucide `1.75px` icons; the Agents and Prompts orphaned pages are now promoted with 100% legacy deep-link compatibility
 - Double-layer Keep-Alive page caching eliminates ghosting and flicker when switching pages
 - Intranet cold-start resilience: fixed the `Restart Interface` no-op when the chat tool window is not mounted, fixed the `BridgeDirectoryResolver` retry future deadlock, added antivirus-lock backoff and `~/.qwenmate/runtime` fallback, merged duplicate `node --version` probes, and relaxed cold-start timeouts (`20s` / `30s`)
+- Four-state streaming process pod: expanded thinking/tool processes are now bounded by a height-capped scroll viewport (`max-height: clamp(220px, 38vh, 340px)`) with a sticky header, smart follow-latest with a "latest step" jump pill, `Ctrl/Cmd+F` scroll-into-view, and a bottom collapse bar when scrollable; streaming turns no longer auto-collapse on interim text, completed turns settle smoothly once, and stopped or errored turns settle into a collapsed/error-highlighted bounded pod instead of leaving the process unbounded
+- Qwen Code-compatible empty-input ghost follow-up suggestions: a new `ai-bridge` `followup-suggestion-service` performs zero-token `Tip:` extraction and `disableThinking` single-line prediction with quality filters; suggestions render as dimmed ghost text inside an empty composer and are accepted with `Tab` or `→` without auto-submitting, with a simple settings toggle; local input history now stores up to 100 complete prompts in `localStorage` instead of spawning a Node child process per message
+- Dual-slot WCAG 2.1 adaptive palette: separate dark and light appearance color slots, relative-luminance-based foreground contrast selection, a native default preset and one-click reset for the current theme, inline code capsules and Indigo switch styling
+- Remote-mode JCEF font fix: built-in Geist Sans / Geist Mono fonts and custom fonts (up to 15 MB) are now inlined as `data:font/...;base64,...` URLs, with a one-time `uiTypographySchemaVersion: 2` migration that promotes stock configurations to the `modernPreset` font mode
+- Persistent three-column status panel: the composer status panel keeps a quiet `Tasks | Subagents | Edits` skeleton visible for new or empty sessions and toggles smoothly from the context tools button; shell header, selectors and settings icons now use the linear `AppIcon` set
+- Session titles and legacy history restore: session title generation now forwards the active session model, `cwd` and `disableThinking`, strips `@path` references and parses fenced JSON; reopened sessions backfill titles by manual > `customTitle` > AI title > cleaned first-message precedence, and legacy `human` / `user` records are restored without losing user prompts
+- Large-history cold start (`3B-4`): first screen loads the latest 15 turns with page info, the OSR first-frame fence waits `2500ms` and automatically re-arms with `300ms / 800ms / 1500ms` backoff (up to 3 retries), and the watchdog self-heals when no first frame is published within `8s`
+- Autonomous usage statistics restored: Settings → Usage renders the built-in `<UsageStatsSection />` again, shows a live-only transcript source notice, rebuilds live sessions across 366 days, overrides stale persisted rows when resumed transcripts are newer, and reports `supported` when either a data file or usage records exist
+- Single-file webview bundle slimming: physically removed the retired `TokenTracker` dashboard and legacy input-history editor/preview files (157 files), shrinking `dist/index.html` by `-1,235.71 kB` (`-13.69%`) to speed up JCEF first-screen hydration
+- Added 10-locale i18n copy for the bounded process pod, ghost follow-up suggestions, dual-slot palette and settings states
 
 Fixed:
 
@@ -27,6 +37,9 @@ Fixed:
 - Added a default thinking-effort level `Default` that follows the CLI configuration instead of forcing a non-standard `reasoning` parameter onto custom OpenAI-compatible gateways by default
 - Wired the bottom-left thinking toggle end to end: when turned off, `effort` is suppressed and reasoning is disabled through a lowest-precedence system-default override without touching the user's `~/.qwen/settings.json`
 - Fixed the thinking-effort submenu being closed on hover when it overlaps the model list in a narrow tool window (`#1`)
+- Fixed AI session titles never generating for third-party providers (DeepSeek / MiMo and others) due to the active session model not being forwarded, a dropped `cwd`, a hard-coded `auto` title model and title generation blocking on thinking timeouts
+- Fixed legacy session user prompts disappearing into a single collapsed process block: blank `displayText` no longer overwrites message parts, non-`user` legacy record variants are accepted, and the command filter now matches exact CLI synthetic frames instead of `<command-args>` substrings in normal prose
+- Fixed the "Usage" settings page being wired to the retired third-party TokenTracker placeholder instead of Qwen's own usage statistics
 
 ##### 1.1.1 (2026-10-27)
 
