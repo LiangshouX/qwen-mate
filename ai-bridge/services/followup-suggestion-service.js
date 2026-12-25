@@ -1,0 +1,767 @@
+/**
+ * Ghost-text followup suggestion engine.
+ *
+ * Qwen Code's non-interactive SDK `query()` mode never emits the
+ * `followup_suggestion` event (only the interactive TUI and `qwen serve` daemon
+ * SSE do). This service mirrors the official 09-event-schema payload and the
+ * 7 quality filters on top of the one-shot ask channel:
+ *
+ *   1. settings gate: ~/.qwen/settings.json (and <cwd>/.qwen/settings.json)
+ *      `ui.enableFollowupSuggestions` (default true) + `fastModel` (falling
+ *      back to the current session model to share the prefix cache);
+ *   2. zero-token explicit `Tip: type <cmd> to ...` / `提示：输入 <cmd> ...`
+ *      extraction from the tail of the assistant's last message;
+ *   3. otherwise one grounded `askOneShot` call (thinking disabled, 6s ceiling)
+ *      predicting the user's next single-line input;
+ *   4. every candidate runs through `validateFollowupSuggestion` and is
+ *      silently dropped (`{ suggestion: null, filterReason }`) when rejected.
+ *
+ * `generateFollowupSuggestion` never throws — callers can fire-and-forget it
+ * after a clean turn without risking the main conversation stream.
+ */
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { askOneShot } from './ask-service.js';
+import jsonc from './settings-jsonc.cjs';
+import { getRealHomeDir } from '../utils/path-utils.js';
+
+export const FOLLOWUP_TIMEOUT_MS = 6000;
+
+// Single-word English suggestions are only allowed for common development
+// commands; slash commands are always allowed separately.
+const ALLOWED_SINGLE_WORDS = new Set(['yes', 'commit', 'push', 'test', 'build', 'lint']);
+
+const CJK_RE = /[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]/;
+
+const EVALUATIVE_EN_RE =
+  /\b(?:thanks|thank\s+you|looks?\s+good|sounds?\s+good|that\s+works|that\s+worked|that'?s\s+all|nice|great|perfect|makes?\s+sense|awesome|excellent|ok|okay|good\s+job|well\s+done|no\s+problem)\b/i;
+const EVALUATIVE_ZH_RE =
+  /(?:看起来不错|看起来很好|没问题|辛苦了|谢谢|感谢|多谢|不错|太棒|真棒|完美|可以了|很好)/;
+const EVALUATIVE_ZH_STANDALONE_RE = /^(?:好的|好|行|嗯|哦|收到|可以的|好吧)[。！!.，,\s]*$/;
+
+const AI_VOICE_EN_RE =
+  /^(?:let\s+me|i'?ll|i\s+will|i'?ve|i'?m|i\s+can|i\s+would|i\s+think|i\s+notice|here'?s|here\s+is|here\s+are|that'?s|this\s+is|this\s+will|you\s+can|you\s+should|you\s+could|sure\b|of\s+course|certainly|as\s+an\s+ai|happy\s+to)\b/i;
+const AI_VOICE_ZH_RE =
+  /^(?:让我|我将|我来|我來|我来帮|好的[，,\s]*我|接下来我|下面我|以下我|这是|这里是|以下是|我会|我可以|讓我|我將|我來)/;
+
+const META_EXACT_RE =
+  /^(?:none|null|n\/?a|na|silence|nothing\s+found|done|no\s+suggestions?|nothing|skip|无|无建议|没有建议|无需操作|无须操作|无内容|暂无建议|跳过)[.!。！?\s]*$/i;
+const META_PREFIX_RE =
+  /^(?:nothing\s+to\s+suggest|no\s+suggestions?\b|nothing\s+found\b|stay(?:s|ing)?\s+silent\b|silence\s+is\b|无建议|没有建议|无需操作|无须操作|暂无建议)/i;
+
+const PREFIX_LABEL_RE = /^(?:[A-Za-z][A-Za-z0-9_-]*\s*[:：]|(?:建议|下一步|后续建议|提示|回答|答案|推荐)\s*[:：])/;
+const ERROR_PREFIX_RE =
+  /^(?:api\s*error|error|exception|traceback|failed|failure|timeout|timed\s*out|request\s+timed\s+out|prompt\s+is\s+too\s+long|invalid\s+api\s+key|image\s+was\s+too\s+large|internal\s+server\s+error|bad\s+gateway|rate\s+limit|network\s+error)\b/i;
+const CHINESE_ERROR_PREFIX_RE = /^(?:错误|报错|异常|失败|请求超时|网络错误|服务器错误|解析错误|未知错误)/;
+
+const KNOWN_ABBREVIATIONS = new Set([
+  'Mr', 'Mrs', 'Dr', 'Ms', 'Prof', 'Sr', 'Jr', 'St', 'vs', 'etc',
+]);
+const SENTENCE_BOUNDARY_RE = /[.!?。！？]\s+[A-Za-z\u4e00-\u9fff]/g;
+
+// Test seam: lets unit tests observe the exact askOneShot arguments/model.
+let askOneShotOverride = null;
+
+export function __setAskOneShotForTests(fn) {
+  askOneShotOverride = typeof fn === 'function' ? fn : null;
+}
+
+function pickString(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return '';
+}
+
+function resolvePromptId(params) {
+  const explicit = pickString(params.promptId, params.turnId, params.messageId, params.requestId);
+  return explicit || `followup-${Date.now().toString(36)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+function readSettingsObject(filePath) {
+  if (!filePath || !existsSync(filePath)) return null;
+  try {
+    const raw = readFileSync(filePath, 'utf8');
+    const parsed = jsonc.parseJsoncObject(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function readEnabledFlag(settings) {
+  const ui = settings && typeof settings.ui === 'object' ? settings.ui : null;
+  if (ui && typeof ui.enableFollowupSuggestions === 'boolean') {
+    return ui.enableFollowupSuggestions;
+  }
+  return undefined;
+}
+
+function readFastModel(settings) {
+  if (!settings || typeof settings.fastModel !== 'string') return '';
+  return settings.fastModel.trim();
+}
+
+/**
+ * Resolve followup settings with workspace > user priority, matching Qwen
+ * Code's settings merge order.
+ *
+ * @param {{ cwd?: string|null, homeDir?: string }} [options]
+ * @returns {{ enabled: boolean, fastModel: string }}
+ */
+export function loadFollowupSettings({ cwd = null, homeDir = getRealHomeDir() } = {}) {
+  const userFile = join(homeDir, '.qwen', 'settings.json');
+  const projectFile = cwd ? join(cwd, '.qwen', 'settings.json') : null;
+  const userSettings = readSettingsObject(userFile) || {};
+  const projectSettings = readSettingsObject(projectFile) || {};
+
+  let enabled = readEnabledFlag(projectSettings);
+  if (enabled === undefined) enabled = readEnabledFlag(userSettings);
+  if (enabled === undefined) enabled = true;
+
+  const fastModel = readFastModel(projectSettings) || readFastModel(userSettings);
+  return { enabled, fastModel };
+}
+
+// ---------------------------------------------------------------------------
+// Zero-token explicit tip extraction
+// ---------------------------------------------------------------------------
+
+function cleanTipCandidate(raw) {
+  let text = String(raw ?? '').trim();
+  const pairs = [
+    ['`', '`'],
+    ['"', '"'],
+    ["'", "'"],
+    ['“', '”'],
+    ['「', '」'],
+    ['『', '』'],
+  ];
+  let changed = true;
+  let guard = 0;
+  while (changed && guard < 6) {
+    changed = false;
+    guard += 1;
+    for (const [open, close] of pairs) {
+      if (text.length >= open.length + close.length && text.startsWith(open) && text.endsWith(close)) {
+        const inner = text.slice(open.length, text.length - close.length).trim();
+        if (inner) {
+          text = inner;
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  // Drop trailing sentence punctuation that belongs to the tip sentence, not
+  // the command itself (keep ASCII '.' because commands/versions may use it).
+  text = text.replace(/[。；；，,]+$/g, '').trim();
+  return text;
+}
+
+/**
+ * Extract an explicit next-step tip from the tail of the assistant's last
+ * message. Supports `Tip: type <cmd> to ...` and `提示：输入 <cmd> ...`
+ * (with optional backticks/quotes around the command).
+ *
+ * @param {string} lastAssistantText
+ * @returns {string|null}
+ */
+export function extractTipSuggestion(lastAssistantText) {
+  if (typeof lastAssistantText !== 'string' || !lastAssistantText.trim()) return null;
+  const normalized = lastAssistantText.replace(/\r\n?/g, '\n');
+  const tail = normalized.length > 1600 ? normalized.slice(-1600) : normalized;
+
+  const patterns = [
+    /(?:^|\n)[ \t]*(?:»\s*)?Tip\s*[:：]\s*type\s+`([^`\n]+)`\s+to\b[^\n]*/gi,
+    /(?:^|\n)[ \t]*(?:»\s*)?Tip\s*[:：]\s*type\s+"([^"\n]+)"\s+to\b[^\n]*/gi,
+    /(?:^|\n)[ \t]*(?:»\s*)?Tip\s*[:：]\s*type\s+([^\n]+?)\s+to\b[^\n]*/gi,
+    /(?:^|\n)[ \t]*(?:»\s*)?Tip\s*[:：]\s*(?:run|use|try)\s+`([^`\n]+)`[^\n]*/gi,
+    /(?:^|\n)[ \t]*(?:»\s*)?Tip\s*[:：]\s*(?:run|use|try)\s+"([^"\n]+)"[^\n]*/gi,
+    /(?:^|\n)[ \t]*(?:»\s*)?Tip\s*[:：]\s*(?:run|use|try)\s+(\/[A-Za-z0-9_-]+)[^\n]*/gi,
+    /(?:^|\n)[ \t]*提示\s*[:：]\s*输入\s*`([^`\n]+)`[^\n]*/g,
+    /(?:^|\n)[ \t]*提示\s*[:：]\s*输入\s*"([^"\n]+)"[^\n]*/g,
+    /(?:^|\n)[ \t]*提示\s*[:：]\s*输入\s*([^\n`"]+?)(?=\s*(?:以|来|可|将|会|进行|发布|提交|运行|查看|执行|完成|继续|触发|打开|修复|验证|同步|创建|生成)|\s*[，。；！？]|$)/g,
+  ];
+
+  let best = null;
+  let bestIndex = -1;
+  for (const re of patterns) {
+    re.lastIndex = 0;
+    let match;
+    while ((match = re.exec(tail)) !== null) {
+      if (match[0].length === 0) {
+        re.lastIndex += 1;
+        continue;
+      }
+      const captured = cleanTipCandidate(match[1]);
+      if (captured && match.index >= bestIndex) {
+        best = captured;
+        bestIndex = match.index;
+      }
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Official 7-filter quality gate
+// ---------------------------------------------------------------------------
+
+function stripWrappingQuotes(text) {
+  let value = String(text ?? '').trim();
+  const pairs = [
+    ['"', '"'],
+    ["'", "'"],
+    ['“', '”'],
+    ['‘', '’'],
+    ['「', '」'],
+    ['『', '』'],
+  ];
+  let changed = true;
+  let guard = 0;
+  while (changed && guard < 8) {
+    changed = false;
+    guard += 1;
+    for (const [open, close] of pairs) {
+      if (
+        value.length >= open.length + close.length &&
+        value.startsWith(open) &&
+        value.endsWith(close)
+      ) {
+        const inner = value.slice(open.length, value.length - close.length).trim();
+        if (inner) {
+          value = inner;
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  return value.trim();
+}
+
+function hasSentenceBoundary(suggestion) {
+  SENTENCE_BOUNDARY_RE.lastIndex = 0;
+  for (const match of suggestion.matchAll(SENTENCE_BOUNDARY_RE)) {
+    const index = match.index ?? 0;
+    const before = suggestion.slice(0, index);
+    const wordMatch = before.match(/(\w+)$/);
+    const word = wordMatch ? wordMatch[1] : '';
+    if (!word) return true;
+    if (KNOWN_ABBREVIATIONS.has(word)) continue;
+    if ((word === 'g' && /e\.g$/i.test(before)) || (word === 'e' && /i\.e$/i.test(before))) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function normalizeForRepeat(text) {
+  return String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Run every Qwen Code quality filter against a candidate followup suggestion.
+ *
+ * @param {unknown} raw - Raw candidate text (untrusted model/tip output)
+ * @param {string} [lastUserPrompt] - Previous user input (repeat guard)
+ * @returns {{ suggestion: string|null, filterReason: string|null }}
+ */
+export function validateFollowupSuggestion(raw, lastUserPrompt = '') {
+  if (typeof raw !== 'string') {
+    return { suggestion: null, filterReason: 'empty' };
+  }
+  let text = raw.replace(/\r\n?/g, '\n').trim();
+  text = stripWrappingQuotes(text);
+  if (!text) {
+    return { suggestion: null, filterReason: 'empty' };
+  }
+
+  // Filter 5: meta-commentary / empty placeholders.
+  if (/^\(.*\)$|^\[.*\]$/.test(text)) {
+    return { suggestion: null, filterReason: 'meta_wrapped' };
+  }
+  if (META_EXACT_RE.test(text) || META_PREFIX_RE.test(text)) {
+    return { suggestion: null, filterReason: 'meta_text' };
+  }
+
+  // Filter 6: error messages and prefixed labels.
+  if (PREFIX_LABEL_RE.test(text)) {
+    return { suggestion: null, filterReason: 'prefixed_label' };
+  }
+  if (ERROR_PREFIX_RE.test(text) || CHINESE_ERROR_PREFIX_RE.test(text)) {
+    return { suggestion: null, filterReason: 'error_message' };
+  }
+
+  // Filter 3: AI self-voice.
+  if (AI_VOICE_EN_RE.test(text) || AI_VOICE_ZH_RE.test(text)) {
+    return { suggestion: null, filterReason: 'ai_voice' };
+  }
+
+  // Filter 2: evaluative / polite chatter.
+  if (
+    EVALUATIVE_EN_RE.test(text) ||
+    EVALUATIVE_ZH_RE.test(text) ||
+    EVALUATIVE_ZH_STANDALONE_RE.test(text)
+  ) {
+    return { suggestion: null, filterReason: 'evaluative' };
+  }
+
+  // Filter 4: multi-line, Markdown or multiple sentences.
+  if (/[\r\n]/.test(text)) {
+    return { suggestion: null, filterReason: 'has_formatting' };
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(text)) {
+    return { suggestion: null, filterReason: 'control_chars' };
+  }
+  if (
+    text.includes('```') ||
+    text.includes('**') ||
+    text.includes('`') ||
+    /^(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)/.test(text) ||
+    /\[[^\]\n]+\]\([^)\n]+\)/.test(text)
+  ) {
+    return { suggestion: null, filterReason: 'has_formatting' };
+  }
+  const sentenceMarks = text.match(/[。！？!?]/g) || [];
+  if (
+    sentenceMarks.length > 1 ||
+    /[。！？!?]{2,}|\.{2,}/.test(text) ||
+    (sentenceMarks.length === 1 && !/[。！？!?]['"”’」』)）]*$/.test(text)) ||
+    hasSentenceBoundary(text)
+  ) {
+    return { suggestion: null, filterReason: 'multiple_sentences' };
+  }
+
+  // Filter 1: length / word-count bounds.
+  const charCount = Array.from(text).length;
+  if (charCount > 100) {
+    return { suggestion: null, filterReason: 'too_long' };
+  }
+  const hasCJK = CJK_RE.test(text);
+  if (hasCJK) {
+    if (charCount < 2) return { suggestion: null, filterReason: 'too_few_words' };
+    if (charCount > 30) return { suggestion: null, filterReason: 'too_many_words' };
+  } else {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (words.length < 2) {
+      if (!text.startsWith('/') && !ALLOWED_SINGLE_WORDS.has(text.toLowerCase())) {
+        return { suggestion: null, filterReason: 'too_few_words' };
+      }
+    }
+    if (words.length > 12) {
+      return { suggestion: null, filterReason: 'too_many_words' };
+    }
+  }
+
+  // Filter 7: exact repetition of the last user prompt.
+  const previous = normalizeForRepeat(lastUserPrompt);
+  if (previous && normalizeForRepeat(text) === previous) {
+    return { suggestion: null, filterReason: 'repeats_last_prompt' };
+  }
+
+  const cleaned = text.replace(/[ \t]+/g, ' ').trim();
+  return { suggestion: cleaned || null, filterReason: cleaned ? null : 'empty' };
+}
+
+// ---------------------------------------------------------------------------
+// Completed-turn context cache (bounded LRU) + immediate 0-token tip path
+// ---------------------------------------------------------------------------
+
+// Keeps the last completed turn per session so the standalone
+// `qwen.generate_followup_suggestion` command (which Java fires after the main
+// stream has ended and the bridge request id is gone) can still predict from
+// real context. Capped so a long-lived daemon never grows unboundedly.
+const COMPLETED_TURN_CONTEXT_LIMIT = 32;
+const completedTurnContexts = new Map();
+let completedTurnSeq = 0;
+
+function touchCompletedTurnContext(sessionId) {
+  if (typeof sessionId !== 'string' || !sessionId) return null;
+  const entry = completedTurnContexts.get(sessionId);
+  if (!entry) return null;
+  completedTurnContexts.delete(sessionId);
+  completedTurnContexts.set(sessionId, entry);
+  return entry;
+}
+
+/**
+ * Record the completed turn's context for later standalone suggestion calls.
+ * Bounded LRU: evicts the least-recently-used session past 32 entries.
+ *
+ * @param {object} [params]
+ * @returns {object|null}
+ */
+export function recordCompletedTurnContext(params = {}) {
+  const sessionId = typeof params.sessionId === 'string' ? params.sessionId : '';
+  if (!sessionId) return null;
+  const model = typeof params.model === 'string' && params.model.trim() ? params.model : null;
+  const cwd = typeof params.cwd === 'string' && params.cwd.trim() ? params.cwd : null;
+  const permissionMode =
+    typeof params.permissionMode === 'string' && params.permissionMode.trim()
+      ? params.permissionMode
+      : null;
+  const entry = {
+    sessionId,
+    promptId: resolvePromptId(params),
+    lastUserPrompt: pickString(params.lastUserPrompt, params.userPrompt, params.prompt),
+    lastAssistantText: pickString(
+      params.lastAssistantText,
+      params.assistantText,
+      params.responseText
+    ),
+    model,
+    cwd,
+    permissionMode,
+    turnSeq: ++completedTurnSeq,
+    tipDeliveredInStream: params.tipDeliveredInStream === true,
+  };
+  completedTurnContexts.delete(sessionId);
+  completedTurnContexts.set(sessionId, entry);
+  while (completedTurnContexts.size > COMPLETED_TURN_CONTEXT_LIMIT) {
+    const oldestKey = completedTurnContexts.keys().next().value;
+    completedTurnContexts.delete(oldestKey);
+  }
+  return { ...entry };
+}
+
+/**
+ * Read the most recent completed-turn context for a session (refreshes LRU).
+ *
+ * @param {string} sessionId
+ * @returns {object|null}
+ */
+export function getCompletedTurnContext(sessionId) {
+  const entry = touchCompletedTurnContext(sessionId);
+  return entry ? { ...entry } : null;
+}
+
+export function clearCompletedTurnContextForTests() {
+  completedTurnContexts.clear();
+  completedTurnSeq = 0;
+}
+
+/**
+ * Synchronous, 0ms / 0-token explicit `Tip:` extractor for the in-stream turn
+ * tail. Runs while daemon.js still has an activeRequestId, so a valid explicit
+ * tip can be emitted before `[MESSAGE_END]`. Never calls askOneShot.
+ *
+ * @param {object} [params]
+ * @returns {{ sessionId: string, suggestion: string, promptId: string }|null}
+ */
+export function tryExtractImmediateFollowupTip(params = {}) {
+  try {
+    const sessionId = typeof params.sessionId === 'string' ? params.sessionId : '';
+    const cached = sessionId ? completedTurnContexts.get(sessionId) : null;
+
+    const cwd =
+      (typeof params.cwd === 'string' && params.cwd.trim() ? params.cwd : null) ||
+      (cached && cached.cwd) ||
+      null;
+    const homeDir = params.homeDir || getRealHomeDir();
+    const settings = loadFollowupSettings({ cwd, homeDir });
+    if (settings.enabled === false) return null;
+
+    if (resolveTurnGate(params) !== null) return null;
+
+    const lastUserPrompt = pickString(
+      params.lastUserPrompt,
+      params.userPrompt,
+      params.prompt,
+      cached && cached.lastUserPrompt
+    );
+    const lastAssistantText = pickString(
+      params.lastAssistantText,
+      params.assistantText,
+      params.responseText,
+      cached && cached.lastAssistantText
+    );
+
+    const tip = extractTipSuggestion(lastAssistantText);
+    if (!tip) return null;
+    const validated = validateFollowupSuggestion(tip, lastUserPrompt);
+    if (!validated.suggestion) return null;
+
+    const promptId =
+      pickString(params.promptId, params.turnId, params.messageId, params.requestId) ||
+      (cached && cached.promptId) ||
+      resolvePromptId(params);
+
+    if (sessionId) {
+      const entry = completedTurnContexts.get(sessionId);
+      if (entry) {
+        entry.tipDeliveredInStream = true;
+      }
+    }
+
+    return { sessionId, suggestion: validated.suggestion, promptId };
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// LLM fallback prediction
+// ---------------------------------------------------------------------------
+
+const FOLLOWUP_SYSTEM_PROMPT = `[SUGGESTION MODE: Predict what the user will naturally type next.]
+
+Read the recent user message and the tail of the assistant's last response. Predict ONE short next message the user would type, in the user's language and style.
+
+PRIORITY: If the assistant's last message ends with an explicit tip like "Tip: type X to ..." or "提示：输入 X ...", use X exactly.
+
+Rules:
+- Reply with ONLY the suggestion text, no quotes, no explanation, no markdown.
+- 2-12 words for English; 2-30 characters for Chinese/Japanese/Korean.
+- Write from the USER's voice (an instruction to the assistant, e.g. "run the tests"), never the assistant's voice.
+- Never reply with praise/small talk ("looks good", "thanks", "好的", "谢谢").
+- Never use multiple sentences or newlines.
+- Reply exactly "none" when the next step is not obvious.`;
+
+function clip(text, maxChars) {
+  if (typeof text !== 'string') return '';
+  const trimmed = text.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  return trimmed.slice(-maxChars);
+}
+
+function buildPredictionPrompt({ lastUserPrompt, lastAssistantText, contextSummary }) {
+  const sections = [];
+  if (contextSummary.trim()) {
+    sections.push(`Conversation summary:\n${clip(contextSummary, 900)}`);
+  }
+  if (lastUserPrompt.trim()) {
+    sections.push(`User's last message:\n${clip(lastUserPrompt, 600)}`);
+  }
+  if (lastAssistantText.trim()) {
+    sections.push(`Assistant's last response (tail):\n${clip(lastAssistantText, 1200)}`);
+  }
+  sections.push(
+    'Predict the single message the user is most likely to type next. Reply with ONLY that message (or "none").'
+  );
+  return sections.join('\n\n');
+}
+
+function parseSuggestionResponse(text) {
+  if (typeof text !== 'string') return '';
+  let raw = text.trim();
+  if (!raw) return '';
+
+  const fence = raw.match(/```(?:json|[A-Za-z0-9_-]*)?\s*([\s\S]*?)```/);
+  if (fence) raw = fence[1].trim();
+
+  const extractJsonValue = (value) => {
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object') {
+      for (const key of ['suggestion', 'text', 'title']) {
+        if (typeof value[key] === 'string') return value[key];
+      }
+    }
+    return '';
+  };
+
+  try {
+    const parsed = JSON.parse(raw);
+    const value = extractJsonValue(parsed);
+    if (value) return stripWrappingQuotes(value);
+  } catch {
+    // Not JSON — fall through.
+  }
+
+  const embedded = raw.match(/\{[^{}]*"(?:suggestion|text|title)"\s*:\s*"(?:\\.|[^"\\])*"[^{}]*\}/);
+  if (embedded) {
+    try {
+      const value = extractJsonValue(JSON.parse(embedded[0]));
+      if (value) return stripWrappingQuotes(value);
+    } catch {
+      // ignore malformed embedded JSON
+    }
+  }
+
+  const line = raw.split('\n').map((part) => part.trim()).find(Boolean) || '';
+  return stripWrappingQuotes(cleanTipCandidate(line));
+}
+
+function resolveTurnGate(params) {
+  if (params.permissionMode === 'plan') return 'plan_mode';
+  if (params.aborted === true || params.cancelled === true || params.canceled === true) {
+    return 'aborted';
+  }
+  if (params.failed === true || params.error) return 'turn_failed';
+  if (params.success === false) return 'turn_failed';
+  const outcome = params.outcome || params.turnOutcome;
+  if (outcome && typeof outcome === 'object') {
+    if (outcome.aborted === true || outcome.cancelled === true || outcome.canceled === true) {
+      return 'aborted';
+    }
+    if (outcome.success === false || outcome.error) return 'turn_failed';
+  }
+  return null;
+}
+
+/**
+ * Generate a followup suggestion for a cleanly completed turn.
+ *
+ * Gating (0 LLM calls): `ui.enableFollowupSuggestions === false`, plan mode,
+ * failed turn, or aborted/cancelled turn. A valid explicit tip in the last
+ * assistant text returns in 0 tokens; otherwise one `askOneShot` call is made
+ * with thinking disabled and a 6s ceiling. Never throws.
+ *
+ * @param {object} [params]
+ * @param {string} [params.sessionId]
+ * @param {string} [params.promptId]
+ * @param {string} [params.lastUserPrompt]
+ * @param {string} [params.lastAssistantText]
+ * @param {string} [params.contextSummary]
+ * @param {string|null} [params.model] - current session model (fallback)
+ * @param {string|null} [params.cwd]
+ * @param {string} [params.permissionMode]
+ * @param {string} [params.homeDir] - overrides real home (tests)
+ * @param {Function} [params.askFn] - overrides askOneShot (tests)
+ * @returns {Promise<{ sessionId: string, suggestion: string|null, promptId: string, filterReason: string|null }>}
+ */
+export async function generateFollowupSuggestion(params = {}) {
+  const incoming = params && typeof params === 'object' ? params : {};
+  const sessionId = typeof incoming.sessionId === 'string' ? incoming.sessionId : '';
+  const cached = sessionId ? getCompletedTurnContext(sessionId) : null;
+  const explicitLastUserPrompt = pickString(
+    incoming.lastUserPrompt,
+    incoming.userPrompt,
+    incoming.prompt
+  );
+  const explicitLastAssistantText = pickString(
+    incoming.lastAssistantText,
+    incoming.assistantText,
+    incoming.responseText
+  );
+
+  // The explicit Tip already streamed before [MESSAGE_END]; don't emit it a
+  // second time when the host's post-turn command carries no fresh context.
+  if (cached && cached.tipDeliveredInStream === true && !explicitLastUserPrompt && !explicitLastAssistantText) {
+    return {
+      sessionId,
+      suggestion: null,
+      promptId:
+        pickString(
+          incoming.promptId,
+          incoming.turnId,
+          incoming.messageId,
+          incoming.requestId,
+          cached.promptId
+        ) || resolvePromptId(incoming),
+      filterReason: 'already_delivered_in_stream',
+    };
+  }
+
+  // Auto-backfill from the completed turn so callers may send only
+  // `{ sessionId }` to the standalone generate_followup_suggestion command.
+  const effectiveParams = { ...incoming };
+  if (cached) {
+    if (!pickString(effectiveParams.lastUserPrompt, effectiveParams.userPrompt, effectiveParams.prompt)) {
+      effectiveParams.lastUserPrompt = cached.lastUserPrompt;
+    }
+    if (!pickString(effectiveParams.lastAssistantText, effectiveParams.assistantText, effectiveParams.responseText)) {
+      effectiveParams.lastAssistantText = cached.lastAssistantText;
+    }
+    if (!pickString(effectiveParams.promptId, effectiveParams.turnId, effectiveParams.messageId, effectiveParams.requestId)) {
+      effectiveParams.promptId = cached.promptId;
+    }
+    if (!pickString(effectiveParams.model) && cached.model) {
+      effectiveParams.model = cached.model;
+    }
+    if (!pickString(effectiveParams.cwd) && cached.cwd) {
+      effectiveParams.cwd = cached.cwd;
+    }
+    if (!pickString(effectiveParams.permissionMode) && cached.permissionMode) {
+      effectiveParams.permissionMode = cached.permissionMode;
+    }
+  }
+
+  const promptId = resolvePromptId(effectiveParams);
+  const result = { sessionId, suggestion: null, promptId, filterReason: null };
+  const lastUserPrompt = pickString(
+    effectiveParams.lastUserPrompt,
+    effectiveParams.userPrompt,
+    effectiveParams.prompt
+  );
+  const lastAssistantText = pickString(
+    effectiveParams.lastAssistantText,
+    effectiveParams.assistantText,
+    effectiveParams.responseText
+  );
+  const contextSummary = pickString(effectiveParams.contextSummary, effectiveParams.summary);
+
+  // Empty-context short circuit: never ask the model to predict from nothing.
+  if (!lastUserPrompt.trim() && !lastAssistantText.trim() && !contextSummary.trim()) {
+    return { ...result, filterReason: 'missing_context' };
+  }
+
+  try {
+    const cwd = effectiveParams.cwd || null;
+    const homeDir = effectiveParams.homeDir || getRealHomeDir();
+    const settings = loadFollowupSettings({ cwd, homeDir });
+    if (settings.enabled === false) {
+      return { ...result, filterReason: 'disabled' };
+    }
+
+    const gate = resolveTurnGate(effectiveParams);
+    if (gate) {
+      return { ...result, filterReason: gate };
+    }
+
+    // Zero-cost path: explicit tip in the assistant's last message.
+    const tip = extractTipSuggestion(lastAssistantText);
+    if (tip) {
+      const validated = validateFollowupSuggestion(tip, lastUserPrompt);
+      if (validated.suggestion) {
+        return { ...result, suggestion: validated.suggestion, filterReason: null };
+      }
+    }
+
+    const model = settings.fastModel || effectiveParams.model || null;
+    const ask =
+      typeof effectiveParams.askFn === 'function'
+        ? effectiveParams.askFn
+        : askOneShotOverride || askOneShot;
+    const timeoutMs =
+      Number.isFinite(effectiveParams.timeoutMs) && effectiveParams.timeoutMs > 0
+        ? effectiveParams.timeoutMs
+        : FOLLOWUP_TIMEOUT_MS;
+
+    let responseText = '';
+    try {
+      responseText = await ask({
+        provider: 'qwen',
+        prompt: buildPredictionPrompt({ lastUserPrompt, lastAssistantText, contextSummary }),
+        systemPrompt: FOLLOWUP_SYSTEM_PROMPT,
+        model,
+        cwd: cwd || undefined,
+        timeoutMs,
+        disableThinking: true,
+      });
+    } catch (error) {
+      const message = String(error?.message || error || '');
+      return {
+        ...result,
+        filterReason: /abort|timeout|timed\s*out/i.test(message) ? 'timeout' : 'error',
+      };
+    }
+
+    const candidate = parseSuggestionResponse(responseText);
+    if (!candidate) {
+      return { ...result, filterReason: 'empty' };
+    }
+    const validated = validateFollowupSuggestion(candidate, lastUserPrompt);
+    return { ...result, suggestion: validated.suggestion, filterReason: validated.filterReason };
+  } catch {
+    return { ...result, filterReason: 'error' };
+  }
+}

@@ -827,3 +827,88 @@ describe('integrity guarantees', () => {
     assert.equal(result.code, 'invalid_bucket');
   });
 });
+
+describe('ui.enableFollowupSuggestions', () => {
+  test('snapshot reads the default (true) when settings are missing', () => {
+    const result = op({ op: 'snapshot' });
+    assert.equal(result.ok, true);
+    assert.equal(result.snapshot.followupSuggestionEnabled, true);
+    assert.equal(result.snapshot.ui.enableFollowupSuggestions, true);
+  });
+
+  test('setFollowupSuggestionEnabled writes false while preserving comments and sibling keys', () => {
+    writeSettings(
+      '{\n' +
+        '  // user-level comment keeps this file hand-editable\n' +
+        '  "fastModel": "qwen3-coder-flash",\n' +
+        '  "ui": {\n' +
+        '    // keep the theme comment\n' +
+        '    "theme": "dark"\n' +
+        '  }\n' +
+        '}\n',
+    );
+
+    const result = op({ op: 'setFollowupSuggestionEnabled', enabled: false });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const raw = readRaw();
+    assert.ok(raw.includes('// user-level comment keeps this file hand-editable'));
+    assert.ok(raw.includes('// keep the theme comment'));
+    const settings = parseJsoncObject(raw);
+    assert.equal(settings.ui.enableFollowupSuggestions, false);
+    assert.equal(settings.ui.theme, 'dark');
+    assert.equal(settings.fastModel, 'qwen3-coder-flash');
+    assert.equal(result.snapshot.followupSuggestionEnabled, false);
+    assert.equal(result.snapshot.ui.enableFollowupSuggestions, false);
+  });
+
+  test('setUiSetting toggles ui.enableFollowupSuggestions back to true and keeps comments', () => {
+    writeSettings(
+      '{\n' +
+        '  // top comment\n' +
+        '  "ui": {\n' +
+        '    "enableFollowupSuggestions": false\n' +
+        '  }\n' +
+        '}\n',
+    );
+
+    const result = op({
+      op: 'setUiSetting',
+      key: 'ui.enableFollowupSuggestions',
+      value: true,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const raw = readRaw();
+    assert.ok(raw.includes('// top comment'));
+    const settings = parseJsoncObject(raw);
+    assert.equal(settings.ui.enableFollowupSuggestions, true);
+    assert.equal(result.snapshot.followupSuggestionEnabled, true);
+  });
+
+  test('creates the settings file and ui block on first write', () => {
+    const result = op({ op: 'setFollowupSuggestionsEnabled', enabled: false });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.ok(fs.existsSync(settingsPath));
+    assert.equal(readJson().ui.enableFollowupSuggestions, false);
+    assert.equal(result.snapshot.ui.enableFollowupSuggestions, false);
+  });
+
+  test('non-boolean values and unrelated ui keys are refused without touching the file', () => {
+    writeSettings('{\n  // keep\n  "ui": { "theme": "dark" }\n}\n');
+    const before = readRaw();
+
+    let result = op({ op: 'setFollowupSuggestionEnabled', enabled: 'false' });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'invalid_payload');
+    assert.equal(readRaw(), before);
+
+    result = op({ op: 'setUiSetting', key: 'ui.theme', value: true });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'unsupported_setting');
+    assert.equal(readRaw(), before);
+
+    result = op({ op: 'setUiSetting', key: 'ui.enableFollowupSuggestions', value: 1 });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'invalid_payload');
+    assert.equal(readRaw(), before);
+  });
+});

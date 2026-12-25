@@ -1,9 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { consumeQueryStream, requestPermissionFromJava, requestAskUserAnswers, buildCanUseTool, shouldRetryWithoutResume, normalizeReasoningEffort, resolveQueryEffortAndEnv } from './persistent-query-service.js';
+import {
+  consumeQueryStream,
+  requestPermissionFromJava,
+  requestAskUserAnswers,
+  buildCanUseTool,
+  shouldRetryWithoutResume,
+  normalizeReasoningEffort,
+  resolveQueryEffortAndEnv,
+  sendMessagePersistent,
+  __setPersistentQueryTestHooks,
+} from './persistent-query-service.js';
+import {
+  __setSessionTitleTestHooks,
+  resetTitleTriggerStateForTests,
+} from '../session-title-service.js';
+import {
+  clearCompletedTurnContextForTests,
+  getCompletedTurnContext,
+  generateFollowupSuggestion,
+} from '../followup-suggestion-service.js';
+
 
 /** Run consumeQueryStream while capturing every stdout line it emits. */
 async function captureMarkers(messageFactory) {
@@ -421,4 +441,337 @@ test('a thinking-on turn keeps its tier and injects no model fragment', (t) => {
   assert.ok(env?.QWEN_CODE_SYSTEM_DEFAULTS_PATH);
   const overrides = JSON.parse(readFileSync(env.QWEN_CODE_SYSTEM_DEFAULTS_PATH, 'utf8'));
   assert.equal('model' in overrides, false, 'thinking is ON, so no model key may be injected');
+});
+
+// ─── End-to-end title chain: sendMessagePersistent -> askOneShot ───
+
+function fakeQwenSdk(messages) {
+  return {
+    query: () => (async function* stream() {
+      for (const message of messages) yield message;
+    })(),
+  };
+}
+
+function withTimeout(promise, ms = 3000) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for callback')), ms)),
+  ]);
+}
+
+test('first turn forwards deepseek-chat, cwd and disableThinking to askOneShot', async (t) => {
+  resetTitleTriggerStateForTests();
+  let captured = null;
+  let resolveAsked;
+  const asked = new Promise((resolve) => { resolveAsked = resolve; });
+
+  t.after(() => {
+    __setPersistentQueryTestHooks({});
+    __setSessionTitleTestHooks({});
+    resetTitleTriggerStateForTests();
+  });
+
+  __setPersistentQueryTestHooks({
+    longLived: false,
+    loadSdk: async () => fakeQwenSdk([
+      { type: 'system', subtype: 'init', session_id: 'sess-title-chain' },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '已排查完成' }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: '已排查完成' },
+    ]),
+  });
+  __setSessionTitleTestHooks({
+    isTitleGenerationEnabled: async () => true,
+    configuredTitleModel: null,
+    titleStore: { getAiTitle: () => null, setAiTitle: () => true },
+    askOneShot: async (options) => {
+      captured = options;
+      resolveAsked();
+      return '{"title":"排查页面配色冲突"}';
+    },
+  });
+
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await sendMessagePersistent({
+      message: '@D:/Code/Java/jetbrains-qc-gui/foo.png 帮我排查这个页面的配色冲突',
+      cwd: 'D:/work/custom-project',
+      model: 'deepseek-chat',
+      permissionMode: 'default',
+      promptId: 'turn-title-1',
+    });
+    await withTimeout(asked);
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.ok(captured, 'askOneShot must be invoked after the first turn');
+  assert.equal(captured.provider, 'qwen');
+  assert.equal(captured.model, 'deepseek-chat');
+  assert.equal(captured.cwd, 'D:/work/custom-project');
+  assert.equal(captured.disableThinking, true);
+  assert.equal(captured.prompt, '帮我排查这个页面的配色冲突');
+  assert.equal(captured.timeoutMs, 30000);
+});
+
+test('streamed 0-token Tip is emitted synchronously before [MESSAGE_END]', async (t) => {
+  resetTitleTriggerStateForTests();
+  clearCompletedTurnContextForTests();
+  const homeDir = mkdtempSync(join(tmpdir(), 'followup-home-'));
+  mkdirSync(join(homeDir, '.qwen'), { recursive: true });
+  writeFileSync(
+    join(homeDir, '.qwen', 'settings.json'),
+    JSON.stringify({ ui: { enableFollowupSuggestions: true } }),
+    'utf8',
+  );
+  const order = [];
+  let emitted = null;
+
+  t.after(() => {
+    __setPersistentQueryTestHooks({});
+    __setSessionTitleTestHooks({});
+    resetTitleTriggerStateForTests();
+    clearCompletedTurnContextForTests();
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  __setPersistentQueryTestHooks({
+    loadSdk: async () => fakeQwenSdk([
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '修复完成。\nTip: type npm test to verify' }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: '修复完成。\nTip: type npm test to verify' },
+    ]),
+    emitFollowup: (payload) => {
+      order.push('emit');
+      emitted = payload;
+    },
+  });
+
+  const originalLog = console.log;
+  console.log = (...args) => {
+    const line = args.join(' ');
+    if (line === '[MESSAGE_END]') order.push('message_end');
+    if (line.startsWith('[FOLLOWUP_SUGGESTION]')) order.push('followup_marker');
+  };
+  try {
+    await sendMessagePersistent({
+      message: '修复测试失败',
+      sessionId: 'sess-followup-live',
+      cwd: 'D:/work/custom-project',
+      model: 'deepseek-chat',
+      permissionMode: 'default',
+      promptId: 'turn-followup-1',
+      homeDir,
+    });
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.deepEqual(order, ['emit', 'message_end'], 'explicit Tip must emit before [MESSAGE_END]');
+  assert.deepEqual(emitted, {
+    sessionId: 'sess-followup-live',
+    suggestion: 'npm test',
+    promptId: 'turn-followup-1',
+  });
+  const cached = getCompletedTurnContext('sess-followup-live');
+  assert.equal(cached.tipDeliveredInStream, true);
+  assert.equal(cached.lastUserPrompt, '修复测试失败');
+  assert.match(cached.lastAssistantText, /Tip: type npm test to verify/);
+  assert.equal(cached.model, 'deepseek-chat');
+  assert.equal(cached.cwd, 'D:/work/custom-project');
+  assert.equal(cached.permissionMode, 'default');
+  assert.equal(typeof cached.turnSeq, 'number');
+});
+
+test('turn without Tip caches context for a sessionId-only standalone followup call', async (t) => {
+  resetTitleTriggerStateForTests();
+  clearCompletedTurnContextForTests();
+  const homeDir = mkdtempSync(join(tmpdir(), 'followup-home-'));
+  mkdirSync(join(homeDir, '.qwen'), { recursive: true });
+  writeFileSync(
+    join(homeDir, '.qwen', 'settings.json'),
+    JSON.stringify({ ui: { enableFollowupSuggestions: true } }),
+    'utf8',
+  );
+
+  t.after(() => {
+    __setPersistentQueryTestHooks({});
+    __setSessionTitleTestHooks({});
+    resetTitleTriggerStateForTests();
+    clearCompletedTurnContextForTests();
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  __setPersistentQueryTestHooks({
+    loadSdk: async () => fakeQwenSdk([
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '已将登录按钮改为异步提交。' }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: '已将登录按钮改为异步提交。' },
+    ]),
+  });
+
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await sendMessagePersistent({
+      message: '修复登录按钮',
+      sessionId: 'sess-followup-cache',
+      cwd: 'D:/work/custom-project',
+      model: 'deepseek-chat',
+      permissionMode: 'auto-edit',
+      promptId: 'turn-followup-2',
+      homeDir,
+    });
+  } finally {
+    console.log = originalLog;
+  }
+
+  const cached = getCompletedTurnContext('sess-followup-cache');
+  assert.ok(cached, 'completed turn context must be cached');
+  assert.equal(cached.tipDeliveredInStream, false);
+
+  let askCalls = 0;
+  let captured = null;
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-followup-cache',
+    homeDir,
+    askFn: async (options) => {
+      askCalls += 1;
+      captured = options;
+      return '运行相关单元测试';
+    },
+  });
+
+  assert.equal(askCalls, 1, 'LLM prediction runs exactly once in the standalone command');
+  assert.equal(result.suggestion, '运行相关单元测试');
+  assert.equal(result.promptId, 'turn-followup-2');
+  assert.equal(result.filterReason, null);
+  assert.equal(captured.model, 'deepseek-chat');
+  assert.equal(captured.cwd, 'D:/work/custom-project');
+  assert.match(captured.prompt, /修复登录按钮/);
+  assert.match(captured.prompt, /已将登录按钮改为异步提交。/);
+});
+
+test('engine with Tip already delivered returns already_delivered_in_stream (0 LLM calls)', async (t) => {
+  resetTitleTriggerStateForTests();
+  clearCompletedTurnContextForTests();
+  const homeDir = mkdtempSync(join(tmpdir(), 'followup-home-'));
+  mkdirSync(join(homeDir, '.qwen'), { recursive: true });
+  writeFileSync(
+    join(homeDir, '.qwen', 'settings.json'),
+    JSON.stringify({ ui: { enableFollowupSuggestions: true } }),
+    'utf8',
+  );
+
+  t.after(() => {
+    __setPersistentQueryTestHooks({});
+    __setSessionTitleTestHooks({});
+    resetTitleTriggerStateForTests();
+    clearCompletedTurnContextForTests();
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  __setPersistentQueryTestHooks({
+    loadSdk: async () => fakeQwenSdk([
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '修复完成。\nTip: type npm test to verify' }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: '修复完成。\nTip: type npm test to verify' },
+    ]),
+  });
+
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await sendMessagePersistent({
+      message: '修复测试失败',
+      sessionId: 'sess-followup-dedupe',
+      cwd: 'D:/work/custom-project',
+      model: 'deepseek-chat',
+      permissionMode: 'default',
+      promptId: 'turn-followup-3',
+      homeDir,
+    });
+  } finally {
+    console.log = originalLog;
+  }
+
+  let askCalls = 0;
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-followup-dedupe',
+    homeDir,
+    askFn: async () => {
+      askCalls += 1;
+      return 'run the tests';
+    },
+  });
+  assert.equal(askCalls, 0);
+  assert.equal(result.suggestion, null);
+  assert.equal(result.promptId, 'turn-followup-3');
+  assert.equal(result.filterReason, 'already_delivered_in_stream');
+});
+
+test('empty context short-circuits with missing_context and 0 askOneShot calls', async (t) => {
+  clearCompletedTurnContextForTests();
+  const homeDir = mkdtempSync(join(tmpdir(), 'followup-home-'));
+  t.after(() => {
+    clearCompletedTurnContextForTests();
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  let askCalls = 0;
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-followup-missing',
+    homeDir,
+    askFn: async () => {
+      askCalls += 1;
+      return 'run the tests';
+    },
+  });
+  assert.equal(askCalls, 0, 'missing context must never reach askOneShot');
+  assert.equal(result.suggestion, null);
+  assert.equal(result.filterReason, 'missing_context');
+});
+
+test('plan mode records no completed-turn context and never emits a followup', async (t) => {
+  resetTitleTriggerStateForTests();
+  clearCompletedTurnContextForTests();
+  let emitCalls = 0;
+  let extractCalls = 0;
+
+  t.after(() => {
+    __setPersistentQueryTestHooks({});
+    __setSessionTitleTestHooks({});
+    resetTitleTriggerStateForTests();
+    clearCompletedTurnContextForTests();
+  });
+
+  __setPersistentQueryTestHooks({
+    loadSdk: async () => fakeQwenSdk([
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'plan ready\nTip: type npm test to verify' }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: 'plan ready\nTip: type npm test to verify' },
+    ]),
+    extractImmediateTip: () => {
+      extractCalls += 1;
+      return { sessionId: 'sess-plan', suggestion: 'npm test', promptId: 'p' };
+    },
+    emitFollowup: () => {
+      emitCalls += 1;
+    },
+  });
+
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await sendMessagePersistent({
+      message: '规划一下改动',
+      sessionId: 'sess-plan',
+      cwd: 'D:/work/custom-project',
+      model: 'deepseek-chat',
+      permissionMode: 'plan',
+    });
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.equal(extractCalls, 0, 'plan mode must skip the immediate tip extractor');
+  assert.equal(emitCalls, 0, 'plan mode must never emit a followup suggestion');
+  assert.equal(getCompletedTurnContext('sess-plan'), null, 'plan turns must not be cached');
 });

@@ -16,9 +16,17 @@ import {
   emitSlashCommands,
   emitMessageMarker,
   emitSendError,
+  emitFollowupSuggestion,
 } from '../../utils/marker-protocol.js';
 import { loadQwenSdk, isQwenSdkAvailable } from '../../utils/sdk-loader.js';
-import { maybeGenerateSessionTitle } from '../session-title-service.js';
+import {
+  maybeGenerateSessionTitle,
+  sanitizePromptForTitle,
+} from '../session-title-service.js';
+import {
+  recordCompletedTurnContext,
+  tryExtractImmediateFollowupTip,
+} from '../followup-suggestion-service.js';
 import {
   DEFAULT_SAFETY_NET_MS,
   pollAskQuestionResponse,
@@ -37,6 +45,26 @@ import { persistAttachments, prependAttachmentRefs, inlineExternalImageRefs } fr
 const runtimes = new Map();          // key → { query, sessionId, model, permissionMode, ... }
 const activeTurns = new Map();       // key → { abortController, ... }
 let activeTurnRuntime = null;
+
+// Test seams: inject a fake SDK / observe the synchronous in-stream tip path
+// without installing @qwen-code/sdk or waiting on a real model.
+const persistentTestHooks = {
+  loadSdk: null,
+  extractImmediateTip: null,
+  emitFollowup: null,
+};
+
+export function __setPersistentQueryTestHooks(hooks = {}) {
+  persistentTestHooks.loadSdk = typeof hooks.loadSdk === 'function' ? hooks.loadSdk : null;
+  persistentTestHooks.extractImmediateTip =
+    typeof hooks.extractImmediateTip === 'function'
+      ? hooks.extractImmediateTip
+      : typeof hooks.tryExtractImmediateTip === 'function'
+        ? hooks.tryExtractImmediateTip
+        : null;
+  persistentTestHooks.emitFollowup =
+    typeof hooks.emitFollowup === 'function' ? hooks.emitFollowup : null;
+}
 
 // ─── Helpers ───
 
@@ -233,6 +261,11 @@ export async function consumeQueryStream(result, sessionId) {
   let hasStreamEvents = false;
   let sawSessionId = false;
   let lastUsage = null;
+  // Assistant text accumulation for the followup-suggestion engine. Full
+  // assistant snapshots win over partial deltas; streamedText is the fallback
+  // when the SDK only delivers stream_event frames.
+  let streamedText = '';
+  let lastAssistantSnapshot = '';
 
   for await (const message of result) {
     // System init message: session ID plus the command surface this mode exposes
@@ -254,6 +287,7 @@ export async function consumeQueryStream(result, sessionId) {
       if (!content) continue;
 
       if (Array.isArray(content)) {
+        let snapshotText = '';
         for (const block of content) {
           if (block.type === 'text') {
             if (message.type === 'partial_assistant') {
@@ -261,9 +295,11 @@ export async function consumeQueryStream(result, sessionId) {
                 beginStream();
                 hasStreamEvents = true;
               }
+              if (typeof block.text === 'string') streamedText += block.text;
               emitContentDelta(block.text);
             } else {
               // Full snapshot
+              if (typeof block.text === 'string') snapshotText += block.text;
               emitMessageMarker({
                 type: 'assistant',
                 message: { role: 'assistant', content: [block] },
@@ -286,10 +322,18 @@ export async function consumeQueryStream(result, sessionId) {
             emitToolUse(block);
           }
         }
+        if (message.type === 'assistant' && snapshotText.trim()) {
+          lastAssistantSnapshot = snapshotText;
+        }
       } else if (typeof content === 'string') {
         if (!hasStreamEvents) {
           beginStream();
           hasStreamEvents = true;
+        }
+        if (message.type === 'assistant') {
+          if (content.trim()) lastAssistantSnapshot = content;
+        } else {
+          streamedText += content;
         }
         emitContentDelta(content);
       }
@@ -324,6 +368,7 @@ export async function consumeQueryStream(result, sessionId) {
           // already emitted [MESSAGE_START]/[STREAM_START] before the query.
           // hasStreamEvents only drives endStream() + the final-text fallback.
           hasStreamEvents = true;
+          streamedText += delta.text;
           emitContentDelta(delta.text);
         } else if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') {
           hasStreamEvents = true;
@@ -369,7 +414,12 @@ export async function consumeQueryStream(result, sessionId) {
         const error = message.error?.message || message.result || 'Unknown error';
         if (hasStreamEvents) endStream();
         emitSendError(String(error));
-        return { success: false, sessionId, error: String(error) };
+        return {
+          success: false,
+          sessionId,
+          error: String(error),
+          assistantText: lastAssistantSnapshot || streamedText,
+        };
       }
 
       // Emit final assistant message if we haven't yet
@@ -383,16 +433,25 @@ export async function consumeQueryStream(result, sessionId) {
         });
       }
 
+      const assistantText =
+        lastAssistantSnapshot ||
+        streamedText ||
+        (typeof message.result === 'string' ? message.result : '');
+
       if (hasStreamEvents) endStream();
       emitMessageMarker({ type: 'result', result: message.result, usage: lastUsage });
-      return { success: true, sessionId };
+      return { success: true, sessionId, assistantText };
     }
   }
 
   // Stream ended without explicit result
   if (hasStreamEvents) endStream();
   console.log('[MESSAGE_END]');
-  return { success: true, sessionId };
+  return {
+    success: true,
+    sessionId,
+    assistantText: lastAssistantSnapshot || streamedText,
+  };
 }
 
 // ─── CanUseTool callback (permission handling) ───
@@ -719,7 +778,9 @@ export async function sendMessagePersistent(params = {}) {
     emitTiming('turn_start');
 
     // Load SDK
-    const sdk = await loadQwenSdk();
+    const sdk = persistentTestHooks.loadSdk
+      ? await persistentTestHooks.loadSdk()
+      : await loadQwenSdk();
     emitTiming('sdk_ready');
     const queryFn = sdk?.query;
     if (typeof queryFn !== 'function') {
@@ -834,6 +895,49 @@ export async function sendMessagePersistent(params = {}) {
     activeTurnRuntime = null;
 
     emitTiming('turn_end');
+
+    // The frontend prepends "@sourcePath\n\n" to the message; strip that ref
+    // line and any inline `@path` tokens so titles/followups see natural
+    // language intent, not temp file paths.
+    const rawUserText = extractUserMessageText(message)?.replace(/^@\S[^\n]*\n\n/, '') || '';
+    const cleanUserText = sanitizePromptForTitle(rawUserText);
+
+    // Turn finalization MUST run before [MESSAGE_END]: daemon.js still holds a
+    // valid activeRequestId here, so an explicit 0-token Tip can be emitted
+    // in-stream straight to Java instead of becoming an ownerless daemon.log
+    // line after the command returns. Async LLM prediction is intentionally
+    // NOT started here — Java's onComplete sends its own standalone
+    // `qwen.generate_followup_suggestion` command (with its own activeRequestId)
+    // which runs askOneShot exactly once.
+    if (outcome.success && normalizePermissionMode(permissionMode) !== 'plan') {
+      const followupSessionId = outcome.sessionId || requestSessionId || '';
+      if (followupSessionId) {
+        const followupParams = {
+          sessionId: followupSessionId,
+          promptId: params.promptId || params.turnId || params.requestId || '',
+          lastUserPrompt: cleanUserText || rawUserText,
+          lastAssistantText: outcome.assistantText || '',
+          model: model || null,
+          cwd: cwd || null,
+          permissionMode: normalizePermissionMode(permissionMode),
+          outcome: { success: true },
+        };
+        if (params.homeDir) followupParams.homeDir = params.homeDir;
+        recordCompletedTurnContext(followupParams);
+        const extractImmediateTip =
+          persistentTestHooks.extractImmediateTip || tryExtractImmediateFollowupTip;
+        const immediateTip = extractImmediateTip(followupParams);
+        if (immediateTip && immediateTip.suggestion) {
+          const emit = persistentTestHooks.emitFollowup || emitFollowupSuggestion;
+          emit({
+            sessionId: immediateTip.sessionId || followupSessionId,
+            suggestion: immediateTip.suggestion,
+            promptId: immediateTip.promptId || followupParams.promptId,
+          });
+        }
+      }
+    }
+
     console.log('[MESSAGE_END]');
 
     // Emit final result
@@ -849,12 +953,12 @@ export async function sendMessagePersistent(params = {}) {
     // resumes). maybeGenerateSessionTitle dedupes concurrent triggers per
     // session, never generates twice, and throttles retries after transient
     // failures. Failures are silent (logged as structured daemon events).
+    // Pass the turn's effective model + cwd all the way down: third-party
+    // providers (DeepSeek/MiMo) cannot resolve a bare 'auto' model.
     if (outcome.success && outcome.sessionId && !requestSessionId) {
-      // The frontend prepends "@sourcePath\n\n" to the message; strip that
-      // ref line so session titles read as the user's text, not a temp path.
-      const userMessageText = extractUserMessageText(message)?.replace(/^@\S[^\n]*\n\n/, '');
-      if (userMessageText) {
-        maybeGenerateSessionTitle(userMessageText, outcome.sessionId, cwd || null)
+      const titlePrompt = cleanUserText || rawUserText.trim();
+      if (titlePrompt) {
+        maybeGenerateSessionTitle(titlePrompt, outcome.sessionId, cwd || null, model || null)
           .catch(() => { /* fire-and-forget must never throw */ });
       }
     }

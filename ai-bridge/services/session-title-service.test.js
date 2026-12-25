@@ -1,11 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   parseTitleFromResponse,
   maybeGenerateSessionTitle,
   resetTitleTriggerStateForTests,
+  sanitizePromptForTitle,
+  resolveTitleModel,
+  generateSessionTitle,
+  __setSessionTitleTestHooks,
 } from './session-title-service.js';
+import { askOneShot, __setQwenQueryForTests } from './ask-service.js';
 import { extractUserMessageText } from './qwen/persistent-query-service.js';
 
 // ---------- parseTitleFromResponse ----------
@@ -28,6 +36,204 @@ test('parseTitleFromResponse returns null for empty or missing input', () => {
   assert.equal(parseTitleFromResponse('   '), null);
   assert.equal(parseTitleFromResponse(null), null);
   assert.equal(parseTitleFromResponse(undefined), null);
+});
+
+test('parseTitleFromResponse parses a fenced ```json block', () => {
+  const fenced = '```json\n{"title": "排查页面配色冲突"}\n```';
+  assert.equal(parseTitleFromResponse(fenced), '排查页面配色冲突');
+});
+
+test('parseTitleFromResponse parses multi-line JSON objects and extra quotes', () => {
+  assert.equal(
+    parseTitleFromResponse('{\n  "title": "修复登录按钮"\n}'),
+    '修复登录按钮'
+  );
+  assert.equal(
+    parseTitleFromResponse('```\n{\n  "title": "  \\"排查配色冲突\\" "\n}\n```'),
+    '排查配色冲突'
+  );
+  assert.equal(parseTitleFromResponse('"\\"重构 API 错误处理\\""'), '重构 API 错误处理');
+});
+
+test('parseTitleFromResponse extracts fenced JSON inside surrounding prose', () => {
+  const text = 'Here is the title:\n```json\n{"title": "优化首屏加载"}\n```\nDone.';
+  assert.equal(parseTitleFromResponse(text), '优化首屏加载');
+});
+
+// ---------- sanitizePromptForTitle ----------
+
+test('sanitizePromptForTitle strips line-leading @path tokens', () => {
+  assert.equal(
+    sanitizePromptForTitle('@D:/Code/Java/jetbrains-qc-gui/foo.png 帮我排查这个页面的配色冲突'),
+    '帮我排查这个页面的配色冲突'
+  );
+  assert.equal(
+    sanitizePromptForTitle('@D:/Code/Java/jetbrains-qc-gui/a.png 排查配色'),
+    '排查配色'
+  );
+});
+
+test('sanitizePromptForTitle strips inline and backslash @path tokens', () => {
+  assert.equal(
+    sanitizePromptForTitle('帮我看看 @/Users/me/project/a.ts 这个文件的逻辑'),
+    '帮我看看 这个文件的逻辑'
+  );
+  assert.equal(
+    sanitizePromptForTitle('@D:\\Code\\Java\\jetbrains-qc-gui\\a.png\n请优化配色'),
+    '请优化配色'
+  );
+  assert.equal(
+    sanitizePromptForTitle('@src/components/App.tsx 修复编译错误'),
+    '修复编译错误'
+  );
+});
+
+test('sanitizePromptForTitle removes system wrapper tags but keeps user intent', () => {
+  assert.equal(
+    sanitizePromptForTitle(
+      '<system-reminder>internal context</system-reminder>\n帮我修复登录按钮\n<context>workspace</context>'
+    ),
+    '帮我修复登录按钮'
+  );
+  assert.equal(
+    sanitizePromptForTitle('<user_query>排查内存泄漏</user_query>'),
+    '排查内存泄漏'
+  );
+});
+
+// ---------- resolveTitleModel ----------
+
+test('resolveTitleModel prefers the current session model when no dedicated title model is set', () => {
+  assert.equal(resolveTitleModel(null, 'deepseek-chat'), 'deepseek-chat');
+  assert.equal(resolveTitleModel('auto', 'deepseek-chat'), 'deepseek-chat');
+  assert.equal(resolveTitleModel('', 'mimo-v2-flash'), 'mimo-v2-flash');
+  assert.equal(resolveTitleModel('default', 'deepseek-chat'), 'deepseek-chat');
+});
+
+test('resolveTitleModel honors an explicit configured title model', () => {
+  assert.equal(resolveTitleModel('qwen3-coder-flash', 'deepseek-chat'), 'qwen3-coder-flash');
+  assert.equal(resolveTitleModel(null, null), 'auto');
+  assert.equal(resolveTitleModel('auto', ''), 'auto');
+});
+
+// ---------- Full title chain: generateSessionTitle -> askOneShot ----------
+
+function makeMemoryTitleStore() {
+  const titles = new Map();
+  return {
+    getAiTitle: (sessionId) => titles.get(sessionId) || null,
+    setAiTitle: (sessionId, title) => {
+      titles.set(sessionId, title);
+      return true;
+    },
+  };
+}
+
+test('generateSessionTitle passes deepseek-chat, cwd and disableThinking to askOneShot', async (t) => {
+  resetTitleTriggerStateForTests();
+  let captured = null;
+  t.after(() => __setSessionTitleTestHooks({}));
+  __setSessionTitleTestHooks({
+    isTitleGenerationEnabled: async () => true,
+    configuredTitleModel: null,
+    titleStore: makeMemoryTitleStore(),
+    askOneShot: async (options) => {
+      captured = options;
+      return '{"title": "排查页面配色冲突"}';
+    },
+  });
+
+  const ok = await generateSessionTitle(
+    '@D:/Code/Java/jetbrains-qc-gui/foo.png 帮我排查这个页面的配色冲突',
+    'sess-thirdparty-title',
+    'D:/work/custom-project',
+    'deepseek-chat'
+  );
+
+  assert.equal(ok, true);
+  assert.ok(captured, 'askOneShot must be called');
+  assert.equal(captured.provider, 'qwen');
+  assert.equal(captured.model, 'deepseek-chat');
+  assert.equal(captured.cwd, 'D:/work/custom-project');
+  assert.equal(captured.disableThinking, true);
+  assert.equal(captured.prompt, '帮我排查这个页面的配色冲突');
+  assert.equal(captured.timeoutMs, 30000);
+});
+
+test('generateSessionTitle falls back to the session model when config titleModel is auto', async (t) => {
+  resetTitleTriggerStateForTests();
+  let captured = null;
+  t.after(() => __setSessionTitleTestHooks({}));
+  __setSessionTitleTestHooks({
+    isTitleGenerationEnabled: async () => true,
+    configuredTitleModel: 'auto',
+    titleStore: makeMemoryTitleStore(),
+    askOneShot: async (options) => {
+      captured = options;
+      return '{"title": "修复按钮"}';
+    },
+  });
+
+  await generateSessionTitle('修复按钮', 'sess-auto-model', 'D:/work/proj', 'mimo-v2-flash');
+  assert.equal(captured.model, 'mimo-v2-flash');
+  assert.equal(captured.cwd, 'D:/work/proj');
+});
+
+test('maybeGenerateSessionTitle forwards the session model to the generator', async () => {
+  resetTitleTriggerStateForTests();
+  let captured = null;
+  const result = await maybeGenerateSessionTitle(
+    'hello',
+    'sess-model-passthrough',
+    'D:/work/proj',
+    'deepseek-chat',
+    async (message, sessionId, cwd, model) => {
+      captured = { message, sessionId, cwd, model };
+      return true;
+    }
+  );
+  assert.equal(result, true);
+  assert.deepEqual(captured, {
+    message: 'hello',
+    sessionId: 'sess-model-passthrough',
+    cwd: 'D:/work/proj',
+    model: 'deepseek-chat',
+  });
+});
+
+test('askOneShot injects the thinking-off system defaults env into SDK options', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'qwen-title-ask-'));
+  t.after(() => {
+    __setQwenQueryForTests(null);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  let captured = null;
+  __setQwenQueryForTests(({ prompt, options }) => {
+    captured = { prompt, options };
+    return (async function* fakeQuery() {
+      yield { type: 'result', subtype: 'success', is_error: false, result: '{"title":"ok"}' };
+    })();
+  });
+
+  const text = await askOneShot({
+    provider: 'qwen',
+    prompt: 'hi',
+    model: 'deepseek-chat',
+    cwd: 'D:/work/project',
+    timeoutMs: 5000,
+    disableThinking: true,
+    qwenMateDir: dir,
+  });
+
+  assert.equal(text, '{"title":"ok"}');
+  assert.equal(captured.options.model, 'deepseek-chat');
+  assert.equal(captured.options.cwd, 'D:/work/project');
+  const envPath = captured.options.env?.QWEN_CODE_SYSTEM_DEFAULTS_PATH;
+  assert.ok(envPath, 'thinking-off env must set QWEN_CODE_SYSTEM_DEFAULTS_PATH');
+  const overrides = JSON.parse(readFileSync(envPath, 'utf8'));
+  assert.equal(overrides.model?.reasoningEffort, 'none');
+  assert.equal(overrides.memory?.enableManagedAutoMemory, false);
 });
 
 // ---------- maybeGenerateSessionTitle (dedupe / throttle) ----------

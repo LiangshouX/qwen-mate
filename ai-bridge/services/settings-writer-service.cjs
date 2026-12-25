@@ -93,6 +93,12 @@ function getDeep(obj, dotted) {
   return current;
 }
 
+/** ui.enableFollowupSuggestions defaults to true (Qwen Code parity). */
+function readFollowupSuggestionEnabled(tree) {
+  const raw = getDeep(tree, 'ui.enableFollowupSuggestions');
+  return typeof raw === 'boolean' ? raw : true;
+}
+
 /** setNestedPropertySafe equivalent: assign at a dotted path.
  *
  * `undefined` means "delete this leaf" — the path (including fresh parents)
@@ -382,6 +388,8 @@ function buildSnapshot(file, projectFile, processEnv) {
     aux[key] = typeof value === 'string' ? value : '';
   }
 
+  const followupSuggestionEnabled = readFollowupSuggestionEnabled(tree);
+
   return {
     settingsPath: file.path,
     settingsExists: file.exists,
@@ -395,6 +403,10 @@ function buildSnapshot(file, projectFile, processEnv) {
     env,
     selection,
     aux,
+    followupSuggestionEnabled,
+    ui: {
+      enableFollowupSuggestions: followupSuggestionEnabled,
+    },
     providerMetadata: isPlainObject(tree.providerMetadata) ? tree.providerMetadata : {},
     projectOverride: projectFile
       ? {
@@ -1418,6 +1430,38 @@ function assertNoPrototypePollution(value, field) {
 // Dispatcher / entry points
 // ---------------------------------------------------------------------------
 
+function opSetFollowupSuggestionEnabled(state, payload) {
+  requireParseable(state.file);
+  const raw =
+    payload.enabled !== undefined
+      ? payload.enabled
+      : payload.followupSuggestionEnabled !== undefined
+        ? payload.followupSuggestionEnabled
+        : payload.value;
+  if (typeof raw !== 'boolean') {
+    fail('enabled must be a boolean.', 'invalid_payload');
+  }
+  const updates = {};
+  setDeep(updates, 'ui.enableFollowupSuggestions', raw);
+  jsonc.persistSettingsUpdates(state.file.path, updates);
+  return null;
+}
+
+function opSetUiSetting(state, payload) {
+  requireParseable(state.file);
+  const key = String(payload.key ?? '').trim();
+  if (key !== 'ui.enableFollowupSuggestions') {
+    fail(`Unsupported ui setting: ${key || '(empty)'}`, 'unsupported_setting');
+  }
+  if (typeof payload.value !== 'boolean') {
+    fail('value must be a boolean.', 'invalid_payload');
+  }
+  const updates = {};
+  setDeep(updates, key, payload.value);
+  jsonc.persistSettingsUpdates(state.file.path, updates);
+  return null;
+}
+
 const OPS = {
   snapshot: opSnapshot,
   saveProvider: opSaveProvider,
@@ -1426,6 +1470,10 @@ const OPS = {
   deleteModel: opDeleteModel,
   setEnvKey: opSetEnvKey,
   setDefaultModel: opSetDefaultModel,
+  setFollowupSuggestionEnabled: opSetFollowupSuggestionEnabled,
+  setFollowupSuggestionsEnabled: opSetFollowupSuggestionEnabled,
+  setFollowupSuggestions: opSetFollowupSuggestionEnabled,
+  setUiSetting: opSetUiSetting,
 };
 
 /**

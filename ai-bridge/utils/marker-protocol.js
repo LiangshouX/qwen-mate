@@ -37,6 +37,28 @@ export function emitMessageMarker(messageObject) {
   console.log(`[MESSAGE] ${JSON.stringify(messageObject)}`);
 }
 
+/**
+ * Emit the Qwen Code-compatible ghost-text followup suggestion marker.
+ * Wire format (09-event-schema): only non-empty suggestions are sent; callers
+ * silently drop filtered/absent ones.
+ *
+ * @param {{ sessionId?: string, suggestion?: string|null, promptId?: string }} payload
+ * @returns {boolean} true when a marker line was written
+ */
+export function emitFollowupSuggestion({ sessionId, suggestion, promptId } = {}) {
+  if (!sessionId || typeof suggestion !== 'string') return false;
+  const trimmed = suggestion.trim();
+  if (!trimmed) return false;
+  console.log(
+    `[FOLLOWUP_SUGGESTION] ${JSON.stringify({
+      sessionId,
+      suggestion: trimmed,
+      promptId: promptId == null ? '' : String(promptId),
+    })}`
+  );
+  return true;
+}
+
 export function beginStream() {
   console.log('[MESSAGE_START]');
   console.log('[STREAM_START]');

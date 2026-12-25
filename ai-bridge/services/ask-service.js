@@ -28,6 +28,14 @@ const DEFAULT_MODEL_TOKENS = new Set([
 // Safety net so a hung generation never pins the caller's process forever.
 const DEFAULT_TIMEOUT_MS = 120_000;
 
+// Test seam: a fake query() function lets unit tests pin the exact SDK
+// options/env produced by askOneShot without an installed SDK under ~/.qwenmate.
+let qwenQueryOverride = null;
+
+export function __setQwenQueryForTests(queryFn) {
+  qwenQueryOverride = typeof queryFn === 'function' ? queryFn : null;
+}
+
 export function isAskProvider(provider) {
   return typeof provider === 'string' && ASK_PROVIDERS.includes(provider);
 }
@@ -91,6 +99,8 @@ export function buildAskQueryOptions({ cwd, model, abortController } = {}) {
  * @param {string} [options.cwd]
  * @param {(delta: string) => void} [options.onDelta] - progressive text chunks
  * @param {number} [options.timeoutMs]
+ * @param {boolean} [options.disableThinking]
+ * @param {string} [options.qwenMateDir] - overrides ~/.qwenmate (tests)
  * @returns {Promise<string>} trimmed assistant text
  */
 async function generateWithQwenSdk({
@@ -100,9 +110,14 @@ async function generateWithQwenSdk({
   cwd,
   onDelta,
   timeoutMs,
+  disableThinking = true,
+  qwenMateDir,
 }) {
-  const sdk = await loadQwenSdk();
-  const queryFn = sdk?.query;
+  let queryFn = qwenQueryOverride;
+  if (typeof queryFn !== 'function') {
+    const sdk = await loadQwenSdk();
+    queryFn = sdk?.query;
+  }
   if (typeof queryFn !== 'function') {
     throw new Error('Qwen SDK does not export a query() function');
   }
@@ -118,7 +133,12 @@ async function generateWithQwenSdk({
   const options = buildAskQueryOptions({ cwd, model, abortController });
   // Same managed-memory env as chat turns: a one-shot query also awaits
   // `result`, so memory tasks would stall titles/prompts by the same margin.
-  const memoryEnv = managedMemoryQueryEnv();
+  // Background one-shot calls (titles, commit messages, prompt enhancement,
+  // followup suggestions) ALWAYS disable long reasoning: a thinking model can
+  // spend >30s before emitting a few title tokens and trip the caller's timeout.
+  const memoryEnv = managedMemoryQueryEnv(qwenMateDir, {
+    disableThinking: disableThinking !== false,
+  });
   if (memoryEnv) options.env = memoryEnv;
   const timeoutHandle = setTimeout(
     () => abortController.abort(),
@@ -192,6 +212,9 @@ async function generateWithQwenSdk({
  * @param {string} [options.cwd]
  * @param {(delta: string) => void} [options.onDelta]
  * @param {number} [options.timeoutMs]
+ * @param {boolean} [options.disableThinking=true] - background calls default to
+ *   thinking OFF; pass false only for an interactive foreground use case.
+ * @param {string} [options.qwenMateDir] - overrides ~/.qwenmate (tests)
  * @returns {Promise<string>}
  */
 export async function askOneShot({
@@ -202,6 +225,8 @@ export async function askOneShot({
   cwd,
   onDelta,
   timeoutMs,
+  disableThinking = true,
+  qwenMateDir,
 } = {}) {
   if (!provider || !isAskProvider(provider)) {
     throw new Error(`Unsupported ask provider: ${provider || '(none)'}`);
@@ -217,5 +242,7 @@ export async function askOneShot({
     cwd,
     onDelta,
     timeoutMs,
+    disableThinking,
+    qwenMateDir,
   });
 }
