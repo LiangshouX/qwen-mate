@@ -1,5 +1,9 @@
 import { useCallback, useRef, useState, useEffect, useMemo } from 'react';
-import { loadHistory, loadCounts, isHistoryCompletionEnabled, HISTORY_ENABLED_KEY } from './useInputHistory.js';
+import {
+  INPUT_HISTORY_CLEARED_EVENT,
+  loadHistory,
+} from './inputHistoryStorage.js';
+import { useFollowupSuggestionEnabled } from './useFollowupSuggestion.js';
 
 export interface UseInlineHistoryCompletionOptions {
   /** Debounce delay in milliseconds */
@@ -22,17 +26,14 @@ export interface UseInlineHistoryCompletionReturn {
 }
 
 /**
- * Provides inline history completion for the chat input box.
+ * Provides lightweight whole-sentence inline history completion for the chat
+ * input box.
  *
- * This hook shows a ghost text suffix after the user's input that
- * suggests a completion from their input history. The user can
- * press Tab to accept the suggestion.
- *
- * Features:
- * - Matches history items that start with the current input
- * - Prioritizes more frequently used items
- * - Debounces updates to avoid excessive processing
- * - Respects the enabled/disabled setting
+ * When the user has typed at least `minQueryLength` (2) characters, the most
+ * recent recorded complete prompt that starts with the current input is shown
+ * as a ghost suffix. Tab accepts it through the existing inline completion
+ * path. The feature shares the unified `followupSuggestionEnabled` switch with
+ * the ghost follow-up suggestions.
  */
 export function useInlineHistoryCompletion({
   debounceMs = 100,
@@ -40,69 +41,66 @@ export function useInlineHistoryCompletion({
 }: UseInlineHistoryCompletionOptions = {}): UseInlineHistoryCompletionReturn {
   const [suffix, setSuffix] = useState('');
   const [fullSuggestion, setFullSuggestion] = useState<string | null>(null);
-  const [enabled, setEnabled] = useState(() => isHistoryCompletionEnabled());
+  const enabled = useFollowupSuggestionEnabled();
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastQueryRef = useRef('');
 
-  // Listen for storage changes to sync enabled state (cross-tab)
-  useEffect(() => {
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === HISTORY_ENABLED_KEY) {
-        setEnabled(e.newValue !== 'false');
-      }
-    };
-
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
+  const clear = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setSuffix('');
+    setFullSuggestion(null);
+    lastQueryRef.current = '';
   }, []);
 
-  // Listen for custom event to sync enabled state (same-tab)
+  // Disabling the unified follow-up switch clears any live completion hint.
   useEffect(() => {
-    const handleCustomEvent = (e: Event) => {
-      const customEvent = e as CustomEvent<{ enabled: boolean }>;
-      setEnabled(customEvent.detail.enabled);
-    };
+    if (!enabled) {
+      clear();
+    }
+  }, [enabled, clear]);
 
-    window.addEventListener('historyCompletionChanged', handleCustomEvent);
-    return () => window.removeEventListener('historyCompletionChanged', handleCustomEvent);
-  }, []);
+  // Clearing all local history from settings empties the in-memory suggestion.
+  useEffect(() => {
+    const handleHistoryCleared = () => {
+      clear();
+    };
+    window.addEventListener(INPUT_HISTORY_CLEARED_EVENT, handleHistoryCleared);
+    return () => {
+      window.removeEventListener(INPUT_HISTORY_CLEARED_EVENT, handleHistoryCleared);
+    };
+  }, [clear]);
 
   const findBestMatch = useCallback((query: string): string | null => {
     if (!enabled || query.length < minQueryLength) return null;
 
     const history = loadHistory();
-    const counts = loadCounts();
-
-    // Find all history items that start with the query (case-insensitive)
     const queryLower = query.toLowerCase();
-    const matches = history.filter(item => {
-      const itemLower = item.toLowerCase();
-      // Must start with query and be longer than query
-      return itemLower.startsWith(queryLower) && item.length > query.length;
-    });
 
-    if (matches.length === 0) return null;
-
-    // Sort by usage count (descending), then by length (shorter first)
-    matches.sort((a, b) => {
-      const countA = counts[a] || 0;
-      const countB = counts[b] || 0;
-      if (countB !== countA) return countB - countA;
-      return a.length - b.length;
-    });
-
-    return matches[0];
+    // History is stored oldest -> newest; walk backwards to prefer the most
+    // recent complete prompt that extends the current prefix.
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      const item = history[i];
+      if (item.length <= query.length) continue;
+      if (item.toLowerCase().startsWith(queryLower)) {
+        return item;
+      }
+    }
+    return null;
   }, [enabled, minQueryLength]);
 
   const updateQuery = useCallback((text: string) => {
     // Clear any pending debounce
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
 
-    // Quick check: if empty or too short, clear immediately
+    // Quick check: if empty, too short, or the switch is off, clear immediately
     const cleanText = text.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-    if (!cleanText || cleanText.length < minQueryLength) {
+    if (!enabled || !cleanText || cleanText.length < minQueryLength) {
       setSuffix('');
       setFullSuggestion(null);
       lastQueryRef.current = '';
@@ -111,6 +109,7 @@ export function useInlineHistoryCompletion({
 
     // Debounce the actual search
     debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
       lastQueryRef.current = cleanText;
 
       const match = findBestMatch(cleanText);
@@ -124,19 +123,10 @@ export function useInlineHistoryCompletion({
         setFullSuggestion(null);
       }
     }, debounceMs);
-  }, [debounceMs, minQueryLength, findBestMatch]);
-
-  const clear = useCallback(() => {
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
-    setSuffix('');
-    setFullSuggestion(null);
-    lastQueryRef.current = '';
-  }, []);
+  }, [debounceMs, minQueryLength, findBestMatch, enabled]);
 
   const applySuggestion = useCallback((): string | null => {
-    if (!fullSuggestion) return null;
+    if (!fullSuggestion || !enabled) return null;
 
     const result = fullSuggestion;
 
@@ -146,7 +136,7 @@ export function useInlineHistoryCompletion({
     lastQueryRef.current = '';
 
     return result;
-  }, [fullSuggestion]);
+  }, [fullSuggestion, enabled]);
 
   const hasSuggestion = useMemo(() => !!suffix && !!fullSuggestion, [suffix, fullSuggestion]);
 
@@ -155,6 +145,7 @@ export function useInlineHistoryCompletion({
     return () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
       }
     };
   }, []);

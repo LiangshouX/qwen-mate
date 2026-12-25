@@ -107,7 +107,7 @@ describe('useInputHistory', () => {
     expect(readStored()).toEqual(['same']);
   });
 
-  it('caps history length to 50 items (keeps newest)', () => {
+  it('caps history length to 100 items (keeps newest)', () => {
     const editable = createEditable();
     const { result } = renderHook(() =>
       useInputHistory({
@@ -117,14 +117,102 @@ describe('useInputHistory', () => {
       })
     );
 
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 120; i++) {
       result.current.record(`m${i}`);
     }
 
     const stored = readStored();
-    expect(stored).toHaveLength(50);
-    expect(stored[0]).toBe('m10');
-    expect(stored[49]).toBe('m59');
+    expect(stored).toHaveLength(100);
+    expect(stored[0]).toBe('m20');
+    expect(stored[99]).toBe('m119');
+  });
+
+  it('records a complete prompt without punctuation splitting or record_input_history bridge calls', () => {
+    const sendToJava = vi.fn();
+    const previousSendToJava = window.sendToJava;
+    window.sendToJava = sendToJava as never;
+    try {
+      const editable = createEditable();
+      const { result } = renderHook(() =>
+        useInputHistory({
+          editableRef: { current: editable },
+          getTextContent: () => editable.innerText,
+          handleInput: vi.fn(),
+        })
+      );
+
+      result.current.record('帮我检查一下配置文件，顺便跑个单测');
+
+      expect(readStored()).toEqual(['帮我检查一下配置文件，顺便跑个单测']);
+      expect(sendToJava).not.toHaveBeenCalled();
+    } finally {
+      if (previousSendToJava) {
+        window.sendToJava = previousSendToJava;
+      } else {
+        delete (window as unknown as Record<string, unknown>).sendToJava;
+      }
+    }
+  });
+
+  it('only records whole prompts between 2 and 500 characters', () => {
+    const editable = createEditable();
+    const { result } = renderHook(() =>
+      useInputHistory({
+        editableRef: { current: editable },
+        getTextContent: () => editable.innerText,
+        handleInput: vi.fn(),
+      })
+    );
+
+    result.current.record('a');
+    expect(readStored()).toEqual([]);
+
+    result.current.record('x'.repeat(501));
+    expect(readStored()).toEqual([]);
+
+    result.current.record('ok');
+    expect(readStored()).toEqual(['ok']);
+
+    const longPrompt = 'y'.repeat(500);
+    result.current.record(longPrompt);
+    expect(readStored()).toEqual(['ok', longPrompt]);
+  });
+
+  it('deduplicates repeated prompts by moving the latest occurrence to the end', () => {
+    const editable = createEditable();
+    const { result } = renderHook(() =>
+      useInputHistory({
+        editableRef: { current: editable },
+        getTextContent: () => editable.innerText,
+        handleInput: vi.fn(),
+      })
+    );
+
+    result.current.record('first prompt');
+    result.current.record('second prompt');
+    result.current.record('first prompt');
+
+    expect(readStored()).toEqual(['second prompt', 'first prompt']);
+  });
+
+  it('clears in-memory history when the settings page dispatches inputHistoryCleared', () => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(['previous prompt']));
+    const editable = createEditable();
+    const { result } = renderHook(() =>
+      useInputHistory({
+        editableRef: { current: editable },
+        getTextContent: () => editable.innerText,
+        handleInput: vi.fn(),
+      })
+    );
+
+    expect(result.current.handleKeyDown(keyEvent('ArrowUp'))).toBe(true);
+    expect(editable.innerText).toBe('previous prompt');
+    editable.innerText = '';
+
+    window.dispatchEvent(new CustomEvent('inputHistoryCleared'));
+    expect(result.current.handleKeyDown(keyEvent('ArrowUp'))).toBe(false);
+    expect(editable.innerText).toBe('');
   });
 
   it('saves and restores draft when navigating history', () => {

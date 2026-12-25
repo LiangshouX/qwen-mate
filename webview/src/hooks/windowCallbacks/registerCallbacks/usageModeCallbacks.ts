@@ -13,10 +13,16 @@ import { isValidPermissionMode } from '../../../components/ChatInputBox/types';
 import { drainPendingSettings, startInitialSettingsRequest } from '../settingsBootstrap';
 import { clampPermissionDialogTimeoutSeconds } from '../../../utils/permissionDialogTimeout';
 import { isCliOnlyProvider, normalizeCliPermissionMode } from '../../providers/cliProviders';
-import { applyAutoCollapseProcessEnabledFromBridge } from '../../../contexts/UIStateContext';
+import {
+  applyAutoCollapseProcessEnabledFromBridge,
+  applyFollowupSuggestionEnabledFromBridge,
+} from '../../../contexts/UIStateContext';
+import { dispatchFollowupSuggestion } from '../../../components/ChatInputBox/hooks/useFollowupSuggestion';
 
 type WindowWithAutoCollapseCallback = Window & {
   updateAutoCollapseProcessEnabled?: (jsonStr: string) => void;
+  updateFollowupSuggestionEnabled?: (jsonStr: string) => void;
+  onFollowupSuggestion?: (jsonStr: string) => void;
 };
 
 export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): void {
@@ -215,6 +221,24 @@ export function registerUsageModeCallbacks(options: UseWindowCallbacksOptions): 
     } catch (error) {
       console.error('[Frontend] Failed to parse auto collapse process enabled:', error);
     }
+  };
+
+  (window as WindowWithAutoCollapseCallback).updateFollowupSuggestionEnabled = (jsonStr: string) => {
+    try {
+      const data = JSON.parse(jsonStr);
+      const rawValue = typeof data === 'boolean' ? data : data?.followupSuggestionEnabled;
+      if (typeof rawValue === 'boolean') {
+        applyFollowupSuggestionEnabledFromBridge(rawValue);
+      }
+    } catch (error) {
+      console.error('[Frontend] Failed to parse follow-up suggestion enabled:', error);
+    }
+  };
+
+  // Forward backend ghost follow-up pushes into the DOM event channel so the
+  // mounted chat input renders them; early pushes are buffered until mount.
+  (window as WindowWithAutoCollapseCallback).onFollowupSuggestion = (jsonStr: string) => {
+    dispatchFollowupSuggestion(jsonStr);
   };
 
   // Drain any pending settings that arrived before callback registration

@@ -2,15 +2,24 @@ import { createRef, StrictMode, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ChatInputBox } from './ChatInputBox.js';
 import type { ChatInputBoxHandle, ChatInputBoxProps } from './types.js';
+import { getComposerPodSlot } from '../StatusPanel/StatusPanel.js';
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-vi.mock('../../contexts/UIStateContext.js', () => ({
-  useUIState: () => ({ setSettingsInitialTab: vi.fn(), setCurrentView: vi.fn() }),
-}));
+vi.mock('../../contexts/UIStateContext.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../contexts/UIStateContext.js')>();
+  return {
+    ...actual,
+    useUIState: () => ({
+      setSettingsInitialTab: vi.fn(),
+      setCurrentView: vi.fn(),
+      followupSuggestionEnabled: true,
+    }),
+  };
+});
 
 vi.mock('./ChatInputBoxHeader.js', () => ({ ChatInputBoxHeader: () => null }));
 vi.mock('./ChatInputBoxFooter.js', () => ({ ChatInputBoxFooter: () => null }));
@@ -39,6 +48,17 @@ describe('ChatInputBox event wiring', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+  });
+
+  it('registers the composer pod drawer slot through its stable ref callback', () => {
+    const { container, unmount } = render(<ChatInputBox />);
+    const slot = container.querySelector('.composer-pod-status-slot');
+
+    expect(slot).not.toBeNull();
+    expect(getComposerPodSlot()).toBe(slot);
+
+    unmount();
+    expect(getComposerPodSlot()).toBeNull();
   });
 
   it('preserves a pending draft when navigating away and back before debounce', async () => {

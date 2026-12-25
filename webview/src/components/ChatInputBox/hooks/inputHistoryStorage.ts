@@ -1,20 +1,35 @@
 /**
  * Pure storage functions for chat input history (localStorage I/O).
+ *
+ * R2-D6=A: history is a zero-overhead, purely local list of complete prompts.
+ * Recording never splits sentences on punctuation and never wakes the Java /
+ * Node backend. Each item must be 2..500 characters after trimming; the list
+ * keeps the newest 100 unique entries.
+ *
  * No React dependency — safe to import from any context.
  */
-import { sendToJava } from '../../../utils/bridge.js';
 
 /** localStorage key for chat input history */
 export const HISTORY_STORAGE_KEY = 'chat-input-history';
-/** localStorage key for history usage counts (importance) */
+/** localStorage key for history usage counts (legacy importance metadata) */
 export const HISTORY_COUNTS_KEY = 'chat-input-history-counts';
-/** localStorage key for history timestamps */
+/** localStorage key for history timestamps (legacy metadata) */
 export const HISTORY_TIMESTAMPS_KEY = 'chat-input-history-timestamps';
-/** localStorage key for history completion enabled setting */
+/** localStorage key for legacy history completion enabled setting */
 export const HISTORY_ENABLED_KEY = 'historyCompletionEnabled';
+/** Window event dispatched after all local history is cleared (settings linkage). */
+export const INPUT_HISTORY_CLEARED_EVENT = 'inputHistoryCleared';
+
+/** Minimum trimmed length of a recordable complete prompt. */
+export const MIN_HISTORY_ITEM_LENGTH = 2;
+/** Maximum trimmed length of a recordable complete prompt. */
+export const MAX_HISTORY_ITEM_LENGTH = 500;
+/** Keep the stored history bounded to avoid unbounded localStorage growth. */
+export const MAX_HISTORY_ITEMS = 100;
+export const INVISIBLE_CHARS_RE = /[\u200B-\u200D\uFEFF]/g;
 
 /**
- * History item with importance (usage count) and timestamp
+ * History item with legacy importance (usage count) and timestamp metadata.
  */
 export interface HistoryItem {
   /** Content text */
@@ -26,74 +41,19 @@ export interface HistoryItem {
 }
 
 /**
- * Keep the stored history bounded to avoid unbounded localStorage growth.
- * Note: The actual limit is 200 in the backend (.qwenmate)
- */
-export const MAX_HISTORY_ITEMS = 200;
-export const INVISIBLE_CHARS_RE = /[\u200B-\u200D\uFEFF]/g;
-
-/**
- * Separator regex for splitting text into fragments
- * Includes: comma, period, semicolon, Chinese punctuation, whitespace, newlines
- */
-const SEPARATORS_RE = /[,，.。;；、\s\n\r]+/;
-
-/**
- * Maximum text length to perform fragment splitting
- * Longer texts are stored as-is without splitting
- */
-const MAX_SPLIT_LENGTH = 300;
-
-/**
- * Minimum fragment length to be recorded
- * Fragments shorter than this are ignored
- */
-const MIN_FRAGMENT_LENGTH = 3;
-
-/**
- * Maximum number of count records to keep in localStorage
- * Prevents unbounded growth
- * Note: Must match backend MAX_COUNT_RECORDS (200) in input-history-service.cjs
+ * Maximum number of legacy count records to keep in localStorage.
+ * Prevents unbounded growth while old settings metadata is being drained.
  */
 const MAX_COUNT_RECORDS = 200;
 
-/**
- * Split text into fragments by separators for fine-grained history matching
- *
- * Rules:
- * - If text length > MAX_SPLIT_LENGTH, return empty array (skip recording entirely)
- * - Split by separators (comma, period, semicolon, whitespace, etc.)
- * - Filter out fragments shorter than MIN_FRAGMENT_LENGTH
- * - Include the original text as well (if >= MIN_FRAGMENT_LENGTH)
- * - Deduplicate fragments
- */
-export function splitTextToFragments(text: string): string[] {
-  const trimmed = text.trim();
+export function sanitizeHistoryText(text: string): string {
+  return String(text ?? '').replace(INVISIBLE_CHARS_RE, '').trim();
+}
 
-  // Skip recording for long texts (e.g., code snippets)
-  if (trimmed.length > MAX_SPLIT_LENGTH) {
-    return [];
-  }
-
-  // Split by separators
-  const rawFragments = trimmed.split(SEPARATORS_RE);
-
-  // Filter and deduplicate
-  const result = new Set<string>();
-
-  for (const fragment of rawFragments) {
-    const cleaned = fragment.trim();
-    if (cleaned.length >= MIN_FRAGMENT_LENGTH) {
-      result.add(cleaned);
-    }
-  }
-
-  // Also include the original text if it's long enough
-  if (trimmed.length >= MIN_FRAGMENT_LENGTH) {
-    result.add(trimmed);
-  }
-
-  return Array.from(result);
+export function isRecordableHistoryText(text: string): boolean {
+  const sanitized = sanitizeHistoryText(text);
+  return sanitized.length >= MIN_HISTORY_ITEM_LENGTH
+    && sanitized.length <= MAX_HISTORY_ITEM_LENGTH;
 }
 
 export function canUseLocalStorage(): boolean {
@@ -134,7 +94,7 @@ export function loadHistory(): string[] {
 }
 
 /**
- * Load usage counts from localStorage
+ * Load usage counts from localStorage (legacy metadata kept for settings compat)
  */
 export function loadCounts(): Record<string, number> {
   if (!canUseLocalStorage()) return {};
@@ -144,7 +104,6 @@ export function loadCounts(): Record<string, number> {
     const parsed = JSON.parse(raw) as unknown;
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
 
-    // Validate that all values are numbers
     const result: Record<string, number> = {};
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof value === 'number' && Number.isFinite(value)) {
@@ -158,7 +117,7 @@ export function loadCounts(): Record<string, number> {
 }
 
 /**
- * Load timestamps from localStorage
+ * Load timestamps from localStorage (legacy metadata kept for settings compat)
  */
 export function loadTimestamps(): Record<string, string> {
   if (!canUseLocalStorage()) return {};
@@ -168,7 +127,6 @@ export function loadTimestamps(): Record<string, string> {
     const parsed = JSON.parse(raw) as unknown;
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
 
-    // Validate that all values are strings
     const result: Record<string, string> = {};
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof value === 'string') {
@@ -211,8 +169,28 @@ export function saveHistory(items: string[]): string[] {
 }
 
 /**
- * Save timestamps for history items (batch operation)
- * @param texts Array of text items to update timestamps for
+ * Record one complete, trimmed prompt (2..500 chars) into local history.
+ * Deduplicates by moving the newest identical sentence to the end and caps
+ * the list at MAX_HISTORY_ITEMS. Returns the persisted list, or null when the
+ * text is out of range and nothing should be recorded.
+ */
+export function recordHistorySentence(text: string): string[] | null {
+  const sanitized = sanitizeHistoryText(text);
+  if (
+    sanitized.length < MIN_HISTORY_ITEM_LENGTH
+    || sanitized.length > MAX_HISTORY_ITEM_LENGTH
+  ) {
+    return null;
+  }
+
+  const items = loadHistory();
+  const filtered = items.filter((item) => item !== sanitized);
+  const nextItems = [...filtered, sanitized].slice(-MAX_HISTORY_ITEMS);
+  return saveHistory(nextItems);
+}
+
+/**
+ * Save timestamps for history items (batch operation, legacy metadata)
  */
 export function saveTimestamps(texts: string[]): void {
   if (!canUseLocalStorage() || texts.length === 0) return;
@@ -222,10 +200,8 @@ export function saveTimestamps(texts: string[]): void {
     for (const text of texts) {
       timestamps[text] = now;
     }
-    // Keep only MAX_COUNT_RECORDS timestamps
     const entries = Object.entries(timestamps);
     if (entries.length > MAX_COUNT_RECORDS) {
-      // Sort by timestamp descending and keep the most recent
       entries.sort((a, b) => b[1].localeCompare(a[1]));
       const kept = entries.slice(0, MAX_COUNT_RECORDS);
       window.localStorage.setItem(HISTORY_TIMESTAMPS_KEY, JSON.stringify(Object.fromEntries(kept)));
@@ -238,20 +214,21 @@ export function saveTimestamps(texts: string[]): void {
 }
 
 /**
- * Check if history completion is enabled
+ * Check if legacy history completion flag is enabled (backward compatibility).
+ * Runtime gating now follows UIStateContext.followupSuggestionEnabled.
  */
 export function isHistoryCompletionEnabled(): boolean {
   if (!canUseLocalStorage()) return true;
   try {
     const value = window.localStorage.getItem(HISTORY_ENABLED_KEY);
-    return value !== 'false'; // Default to enabled
+    return value !== 'false';
   } catch {
     return true;
   }
 }
 
 /**
- * Clean up counts to keep only the most frequently used records
+ * Clean up counts to keep only the most frequently used records.
  */
 export function cleanupCounts(
   counts: Record<string, number>,
@@ -260,12 +237,10 @@ export function cleanupCounts(
   const entries = Object.entries(counts);
   if (entries.length <= MAX_COUNT_RECORDS) return counts;
 
-  // Sort by count descending, keep top MAX_COUNT_RECORDS
   entries.sort((a, b) => b[1] - a[1]);
   const kept = entries.slice(0, MAX_COUNT_RECORDS);
   const keptKeys = new Set(kept.map(([key]) => key));
 
-  // Sync timestamps: remove entries not in kept counts
   if (timestamps) {
     for (const key of Object.keys(timestamps)) {
       if (!keptKeys.has(key)) {
@@ -278,45 +253,36 @@ export function cleanupCounts(
 }
 
 // ============================================================================
-// History Management APIs (for Settings page)
+// History Management APIs (local-only; used by legacy settings view)
 // ============================================================================
 
 /**
- * Delete a specific history item
- * Dual-write: localStorage + .qwenmate
+ * Delete a specific history item from localStorage.
  */
 export function deleteHistoryItem(item: string): void {
-  // Write to localStorage (sync)
-  if (canUseLocalStorage()) {
-    try {
-      const items = loadHistory();
-      const filtered = items.filter((i) => i !== item);
-      window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(filtered));
+  if (!canUseLocalStorage()) return;
+  try {
+    const items = loadHistory();
+    const filtered = items.filter((i) => i !== item);
+    window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(filtered));
 
-      // Also remove from counts
-      const counts = loadCounts();
-      delete counts[item];
-      window.localStorage.setItem(HISTORY_COUNTS_KEY, JSON.stringify(counts));
+    const counts = loadCounts();
+    delete counts[item];
+    window.localStorage.setItem(HISTORY_COUNTS_KEY, JSON.stringify(counts));
 
-      // Also remove from timestamps
-      const timestamps = loadTimestamps();
-      delete timestamps[item];
-      window.localStorage.setItem(HISTORY_TIMESTAMPS_KEY, JSON.stringify(timestamps));
-    } catch {
-      // Ignore errors
-    }
+    const timestamps = loadTimestamps();
+    delete timestamps[item];
+    window.localStorage.setItem(HISTORY_TIMESTAMPS_KEY, JSON.stringify(timestamps));
+  } catch {
+    // Ignore errors
   }
-
-  // Also sync to .qwenmate (async)
-  sendToJava('delete_input_history_item', item);
 }
 
 /**
- * Clear all history items
- * Dual-write: localStorage + .qwenmate
+ * Clear all local history items and notify mounted input hooks via the
+ * `inputHistoryCleared` window event (no backend bridge call).
  */
 export function clearAllHistory(): void {
-  // Write to localStorage (sync)
   if (canUseLocalStorage()) {
     try {
       window.localStorage.removeItem(HISTORY_STORAGE_KEY);
@@ -326,53 +292,51 @@ export function clearAllHistory(): void {
       // Ignore errors
     }
   }
-
-  // Also sync to .qwenmate (async)
-  sendToJava('clear_input_history', {});
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(INPUT_HISTORY_CLEARED_EVENT));
+  }
 }
 
 /**
- * Load history items with their importance (usage count) and timestamp
- * Returns items sorted by importance (descending)
+ * Load history items with their legacy importance and timestamp metadata.
+ * Returns items sorted by importance (descending).
  */
 export function loadHistoryWithImportance(): HistoryItem[] {
   const items = loadHistory();
   const counts = loadCounts();
   const timestamps = loadTimestamps();
 
-  // Merge items with their counts and timestamps, default importance is 1
   const result: HistoryItem[] = items.map((text) => ({
     text,
     importance: counts[text] || 1,
     timestamp: timestamps[text],
   }));
 
-  // Sort by importance descending
   result.sort((a, b) => b.importance - a.importance);
 
   return result;
 }
 
 /**
- * Add a new history item manually
- * @param text Content text
- * @param importance Initial importance (default: 1)
+ * Add a complete history item manually (local-only).
  */
 export function addHistoryItem(text: string, importance: number = 1): void {
-  const sanitized = text.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-  if (!sanitized) return;
+  const sanitized = sanitizeHistoryText(text);
+  if (
+    sanitized.length < MIN_HISTORY_ITEM_LENGTH
+    || sanitized.length > MAX_HISTORY_ITEM_LENGTH
+  ) {
+    return;
+  }
 
   if (!canUseLocalStorage()) return;
 
   try {
-    // Add to history list
     const items = loadHistory();
-    // Remove if already exists (to avoid duplicates)
     const filtered = items.filter((i) => i !== sanitized);
     const newItems = [...filtered, sanitized].slice(-MAX_HISTORY_ITEMS);
     window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(newItems));
 
-    // Set importance
     const counts = loadCounts();
     const timestamps = loadTimestamps();
     counts[sanitized] = Math.max(1, Math.floor(importance));
@@ -380,21 +344,14 @@ export function addHistoryItem(text: string, importance: number = 1): void {
     window.localStorage.setItem(HISTORY_COUNTS_KEY, JSON.stringify(cleaned));
     window.localStorage.setItem(HISTORY_TIMESTAMPS_KEY, JSON.stringify(timestamps));
 
-    // Save timestamp
     saveTimestamps([sanitized]);
   } catch {
     // Ignore errors
   }
-
-  // Sync to backend
-  sendToJava('record_input_history', JSON.stringify([sanitized]));
 }
 
 /**
- * Update an existing history item's content and/or importance
- * @param oldText Original content
- * @param newText New content (if different from oldText)
- * @param importance New importance value
+ * Update an existing history item's content and/or importance (local-only).
  */
 export function updateHistoryItem(
   oldText: string,
@@ -403,28 +360,28 @@ export function updateHistoryItem(
 ): void {
   if (!canUseLocalStorage()) return;
 
-  const sanitizedNew = newText.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-  if (!sanitizedNew) return;
+  const sanitizedNew = sanitizeHistoryText(newText);
+  if (
+    sanitizedNew.length < MIN_HISTORY_ITEM_LENGTH
+    || sanitizedNew.length > MAX_HISTORY_ITEM_LENGTH
+  ) {
+    return;
+  }
 
   try {
     const items = loadHistory();
     const counts = loadCounts();
     const timestamps = loadTimestamps();
 
-    // Find and update the item
     const index = items.indexOf(oldText);
     if (index === -1) {
-      // Item not found, add as new
       addHistoryItem(sanitizedNew, importance);
       return;
     }
 
-    // Update content if changed
     if (oldText !== sanitizedNew) {
-      // Check if new text already exists
       const existingIndex = items.indexOf(sanitizedNew);
       if (existingIndex !== -1 && existingIndex !== index) {
-        // Merge: remove old, update existing with higher importance
         items.splice(index, 1);
         delete counts[oldText];
         delete timestamps[oldText];
@@ -433,10 +390,8 @@ export function updateHistoryItem(
           Math.max(1, Math.floor(importance))
         );
       } else {
-        // Update in place
         items[index] = sanitizedNew;
         delete counts[oldText];
-        // Transfer timestamp from old to new
         if (timestamps[oldText]) {
           timestamps[sanitizedNew] = timestamps[oldText];
           delete timestamps[oldText];
@@ -444,7 +399,6 @@ export function updateHistoryItem(
         counts[sanitizedNew] = Math.max(1, Math.floor(importance));
       }
     } else {
-      // Only update importance
       counts[oldText] = Math.max(1, Math.floor(importance));
     }
 
@@ -455,17 +409,10 @@ export function updateHistoryItem(
   } catch {
     // Ignore errors
   }
-
-  // Sync deletion of old item and addition of new
-  if (oldText !== sanitizedNew) {
-    sendToJava('delete_input_history_item', oldText);
-    sendToJava('record_input_history', JSON.stringify([sanitizedNew]));
-  }
 }
 
 /**
- * Clear history items with low importance (importance <= threshold)
- * @param threshold Items with importance <= this value will be deleted (default: 1)
+ * Clear history items with low importance (importance <= threshold).
  * @returns Number of items deleted
  */
 export function clearLowImportanceHistory(threshold: number = 1): number {
@@ -478,12 +425,10 @@ export function clearLowImportanceHistory(threshold: number = 1): number {
 
     let deletedCount = 0;
     const itemsToKeep: string[] = [];
-    const itemsToDelete: string[] = [];
 
     for (const item of items) {
       const importance = counts[item] || 1;
       if (importance <= threshold) {
-        itemsToDelete.push(item);
         delete counts[item];
         delete timestamps[item];
         deletedCount++;
@@ -495,11 +440,6 @@ export function clearLowImportanceHistory(threshold: number = 1): number {
     window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(itemsToKeep));
     window.localStorage.setItem(HISTORY_COUNTS_KEY, JSON.stringify(counts));
     window.localStorage.setItem(HISTORY_TIMESTAMPS_KEY, JSON.stringify(timestamps));
-
-    // Sync deletions to backend
-    for (const item of itemsToDelete) {
-      sendToJava('delete_input_history_item', item);
-    }
 
     return deletedCount;
   } catch {

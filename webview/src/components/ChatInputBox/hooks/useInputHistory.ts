@@ -2,20 +2,17 @@
  * React hook for input history navigation in the chat input box.
  *
  * Storage functions are in `./inputHistoryStorage.ts`.
- * This file only contains the React hook and re-exports for backward compatibility.
+ * History is a purely local list of complete prompts (2..500 chars, newest
+ * 100 unique entries) recorded in localStorage — no punctuation splitting and
+ * no backend history bridge call.
  */
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { sendToJava } from '../../../utils/bridge.js';
+import { clearFollowupSuggestion } from './useFollowupSuggestion.js';
 import {
   INVISIBLE_CHARS_RE,
-  MAX_HISTORY_ITEMS,
-  splitTextToFragments,
-  canUseLocalStorage,
+  INPUT_HISTORY_CLEARED_EVENT,
   loadHistory,
-  loadCounts,
-  saveHistory,
-  saveTimestamps,
-  cleanupCounts,
+  recordHistorySentence,
 } from './inputHistoryStorage.js';
 
 // Re-export everything from storage for backward compatibility
@@ -61,12 +58,14 @@ export interface UseInputHistoryReturn {
 }
 
 /**
- * Provides input history navigation for the chat input box.
+ * Provides whole-sentence input history navigation for the chat input box.
  *
  * Behavior:
- * - When the input is empty, `ArrowUp` cycles through previous inputs.
+ * - When the input is empty, `ArrowUp` cycles through previous complete prompts.
  * - While navigating history, `ArrowDown` moves forward; reaching the end restores the draft.
- * - Recorded history is persisted in `localStorage` and capped at `MAX_HISTORY_ITEMS`.
+ * - Recorded history is persisted in `localStorage` and capped at `MAX_HISTORY_ITEMS` (100).
+ * - A `window` `inputHistoryCleared` event clears the in-memory history list so
+ *   settings-page clears take effect without coupling the two modules.
  */
 export function useInputHistory({
   editableRef,
@@ -79,6 +78,15 @@ export function useInputHistory({
 
   useEffect(() => {
     historyRef.current = loadHistory();
+    const handleHistoryCleared = () => {
+      historyRef.current = [];
+      historyIndexRef.current = -1;
+      draftRef.current = '';
+    };
+    window.addEventListener(INPUT_HISTORY_CLEARED_EVENT, handleHistoryCleared);
+    return () => {
+      window.removeEventListener(INPUT_HISTORY_CLEARED_EVENT, handleHistoryCleared);
+    };
   }, []);
 
   const setText = useCallback(
@@ -108,51 +116,26 @@ export function useInputHistory({
   );
 
   const record = useCallback((text: string) => {
-    const sanitized = text.replace(INVISIBLE_CHARS_RE, '');
-    if (!sanitized.trim()) return;
+    // Submitting any message dismisses a visible ghost suggestion.
+    clearFollowupSuggestion();
 
-    // Split text into fragments for fine-grained history matching
-    // Returns empty array for long texts (> MAX_SPLIT_LENGTH), skipping recording
-    const fragments = splitTextToFragments(sanitized);
-    if (fragments.length === 0) return;
+    const persisted = recordHistorySentence(text.replace(INVISIBLE_CHARS_RE, ''));
+    if (!persisted) return;
 
-    // Batch increment usage count and save timestamps for all fragments
-    if (canUseLocalStorage()) {
-      try {
-        let counts = loadCounts();
-        for (const fragment of fragments) {
-          counts[fragment] = (counts[fragment] || 0) + 1;
-        }
-        counts = cleanupCounts(counts);
-        window.localStorage.setItem('chat-input-history-counts', JSON.stringify(counts));
-        saveTimestamps(fragments);
-      } catch {
-        // Ignore errors
-      }
-    }
-
-    const currentItems = historyRef.current;
-
-    // Create a set of new fragments for quick lookup
-    const newFragmentsSet = new Set(fragments);
-
-    // Remove existing occurrences of any fragment to avoid duplicates
-    const filteredItems = currentItems.filter(item => !newFragmentsSet.has(item));
-
-    // Add all fragments to the end, maintaining order (fragments first, then original)
-    const newItems = [...filteredItems, ...fragments].slice(-MAX_HISTORY_ITEMS);
-    const persistedItems = saveHistory(newItems);
-    historyRef.current = persistedItems;
+    historyRef.current = persisted;
     historyIndexRef.current = -1;
     draftRef.current = '';
-
-    // Also sync to .qwenmate (async)
-    sendToJava('record_input_history', JSON.stringify(fragments));
   }, []);
 
   const handleKeyDown = useCallback(
     (e: KeyEventLike): boolean => {
       const key = e.key;
+      const hasModifier = Boolean(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
+
+      // Recalling history dismisses any ghost follow-up suggestion immediately.
+      if (key === 'ArrowUp' && !hasModifier) {
+        clearFollowupSuggestion();
+      }
 
       if (historyIndexRef.current !== -1 && key !== 'ArrowUp' && key !== 'ArrowDown') {
         historyIndexRef.current = -1;
@@ -161,7 +144,7 @@ export function useInputHistory({
       }
 
       if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
-      if (e.metaKey || e.ctrlKey || e.altKey) return false;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
 
       const items = historyRef.current;
       if (items.length === 0) return false;

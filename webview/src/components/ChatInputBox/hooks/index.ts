@@ -42,6 +42,19 @@ export { useSpaceKeyListener } from './useSpaceKeyListener.js';
 export { useCompositionSafeTagRendering } from './useCompositionSafeTagRendering.js';
 export { useResizableChatInputBox, computeResize } from './useResizableChatInputBox.js';
 export { useInlineHistoryCompletion } from './useInlineHistoryCompletion.js';
+export {
+  useFollowupSuggestion,
+  useFollowupSuggestionEnabled,
+  clearFollowupSuggestion,
+  dispatchFollowupSuggestion,
+  installFollowupSuggestionBridge,
+  parseFollowupSuggestionPayload,
+  FOLLOWUP_SUGGESTION_EVENT,
+  FOLLOWUP_SUGGESTION_CLEAR_EVENT,
+  type FollowupSuggestionPayload,
+  type UseFollowupSuggestionOptions,
+  type UseFollowupSuggestionReturn,
+} from './useFollowupSuggestion.js';
 export { useDragAutoScroll, computeAutoScrollDelta } from './useDragAutoScroll.js';
 export {
   useToolbarSelectorCompact,

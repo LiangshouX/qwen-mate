@@ -3,6 +3,7 @@ import type { CommandItem, FileItem, TriggerQuery } from '../types.js';
 import { useCompletionDropdown } from './useCompletionDropdown.js';
 import { useCompletionTriggerDetection } from './useCompletionTriggerDetection.js';
 import { useInlineHistoryCompletion } from './useInlineHistoryCompletion.js';
+import { useFollowupSuggestion } from './useFollowupSuggestion.js';
 import {
   agentProvider,
   agentToDropdownItem,
@@ -212,10 +213,58 @@ export function useChatInputCompletionsCoordinator({
     closeAllCompletionsRef.current = closeAllCompletions;
   }, [closeAllCompletions, closeAllCompletionsRef]);
 
-  const inlineCompletion = useInlineHistoryCompletion({
+  const isAnyCompletionOpen = useCallback(() => (
+    fileCompletion.isOpen ||
+    commandCompletion.isOpen ||
+    agentCompletion.isOpen ||
+    promptCompletion.isOpen ||
+    dollarCommandCompletion.isOpen
+  ), [fileCompletion, commandCompletion, agentCompletion, promptCompletion, dollarCommandCompletion]);
+
+  const followupSuggestion = useFollowupSuggestion({
+    editableRef,
+    getTextContent,
+    handleInput: () => handleInputRef.current(),
+    hasOpenCompletionMenu: isAnyCompletionOpen,
+  });
+
+  const historyInlineCompletion = useInlineHistoryCompletion({
     debounceMs: 100,
     minQueryLength: 2,
   });
+
+  // One ghost surface for the input: on an empty box the follow-up suggestion
+  // takes precedence; while typing, the lightweight whole-sentence history
+  // prefix completion is shown. Both expose the same suffix/apply contract so
+  // the existing Tab handling keeps working without auto-submitting.
+  const inlineCompletion = followupSuggestion.ghostSuggestion
+    ? {
+      suffix: followupSuggestion.ghostSuggestion,
+      hasSuggestion: true,
+      isFollowup: true,
+      ghostSuggestion: followupSuggestion.ghostSuggestion,
+      updateQuery: historyInlineCompletion.updateQuery,
+      clear: () => {
+        historyInlineCompletion.clear();
+        followupSuggestion.clear();
+      },
+      applySuggestion: (): string | null => {
+        const accepted = followupSuggestion.accept();
+        if (accepted) {
+          historyInlineCompletion.clear();
+        }
+        return accepted;
+      },
+    }
+    : {
+      suffix: historyInlineCompletion.suffix,
+      hasSuggestion: historyInlineCompletion.hasSuggestion,
+      isFollowup: false,
+      ghostSuggestion: '',
+      updateQuery: historyInlineCompletion.updateQuery,
+      clear: historyInlineCompletion.clear,
+      applySuggestion: historyInlineCompletion.applySuggestion,
+    };
 
   const { debouncedDetectCompletion } = useCompletionTriggerDetection({
     editableRef,
@@ -234,26 +283,17 @@ export function useChatInputCompletionsCoordinator({
   // references). Reading .isOpen at call time is still correct because this
   // callback is recreated per render and handleInputRef always holds the latest.
   const syncInlineCompletion = useCallback((text: string) => {
-    const isOtherCompletionOpen =
-      fileCompletion.isOpen ||
-      commandCompletion.isOpen ||
-      agentCompletion.isOpen ||
-      promptCompletion.isOpen ||
-      dollarCommandCompletion.isOpen;
-
-    if (!isOtherCompletionOpen) {
-      inlineCompletion.updateQuery(text);
-    } else {
+    if (isAnyCompletionOpen()) {
       inlineCompletion.clear();
+      return;
     }
-  }, [
-    fileCompletion,
-    commandCompletion,
-    agentCompletion,
-    promptCompletion,
-    dollarCommandCompletion,
-    inlineCompletion,
-  ]);
+
+    // Any typed/pasted content immediately dismisses the empty-input ghost.
+    if (text.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()) {
+      followupSuggestion.clear();
+    }
+    inlineCompletion.updateQuery(text);
+  }, [isAnyCompletionOpen, inlineCompletion, followupSuggestion]);
 
   const setRenderFileTags = useCallback((renderFileTags: () => void) => {
     renderFileTagsRef.current = renderFileTags;

@@ -139,3 +139,51 @@
   opacity: 0.6;
   pointer-events: none;
 }
+
+/* ============================================================
+   Empty-input ghost follow-up suggestion (R2-D6=A)
+   - The faded ghost text is rendered through data-completion-suffix.
+   - While a ghost is active the normal placeholder is replaced by the
+     micro capsule showing the Tab acceptance hint (data-followup-hint).
+   ============================================================ */
+.input-editable[data-followup-ghost="true"] {
+  position: relative;
+}
+
+.input-editable[data-followup-ghost="true"]:empty::before {
+  content: attr(data-followup-hint);
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: var(--bg-surface-2, var(--bg-tertiary, transparent));
+  color: var(--text-tertiary, var(--text-muted));
+  font-size: calc(10px * var(--font-scale, 1));
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
+  opacity: 0.78;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.input-editable[data-followup-ghost="true"]:empty::after {
+  color: var(--text-secondary, var(--input-placeholder));
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.input-editable[data-followup-ghost="true"]:focus:empty::after {
+  opacity: 0.68;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .input-editable[data-followup-ghost="true"]:empty::after {
+    transition: none;
+  }
+}

@@ -78,19 +78,26 @@
 }
 
 .status-panel-tab {
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   padding: 4px 8px;
+  font-family: inherit;
+  font-size: inherit;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--color-chat-bars-muted-text, var(--text-muted));
   cursor: pointer;
   user-select: none;
+  border: none;
   border-radius: 4px;
   background: transparent;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  appearance: none;
+  outline: none;
+  transition: color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
   white-space: nowrap;
 
   /* 分割线 - 除了最后一个 tab */
@@ -109,43 +116,84 @@
     background: var(--color-chat-bars-hover-bg, var(--bg-hover));
   }
 
+  &:focus-visible {
+    outline: 1px solid var(--accent-primary, var(--focus-border, #007acc));
+    outline-offset: -1px;
+  }
+
+  /* Silent skeleton state (count === 0): no redundant "0" badge, calm contrast */
+  &.is-empty {
+    color: var(--color-chat-bars-muted-text, var(--text-muted));
+    opacity: 0.62;
+
+    &:hover,
+    &.active {
+      opacity: 0.85;
+    }
+  }
+
+  /* Active data state (count > 0): brighter label + highlighted count badge */
+  &.has-data {
+    color: var(--color-chat-bars-text, var(--text-primary));
+    opacity: 1;
+  }
+
   &.active {
     color: var(--color-chat-bars-text, var(--text-primary));
     background: var(--color-chat-bars-active-bg, var(--bg-tertiary));
   }
 
-  .codicon {
-    font-size: 12px;
+  [data-app-icon="lucide"] {
     opacity: 0.8;
+    transition: opacity 0.15s ease;
   }
 
-  &.active .codicon {
+  &.active [data-app-icon="lucide"],
+  &.has-data [data-app-icon="lucide"] {
     opacity: 1;
   }
 
   .tab-label {
     font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .tab-progress {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 6px;
+    border-radius: 999px;
     font-size: calc(10px * var(--font-scale, 1));
+    line-height: 1.6;
     color: var(--color-chat-bars-muted-text, var(--text-secondary));
+    background: transparent;
     font-family: var(--idea-editor-font-family, monospace);
     font-variant-numeric: tabular-nums;
   }
 
-  &.active .tab-progress {
+  &.has-data .tab-progress {
+    color: var(--accent-primary, var(--color-chat-bars-text, var(--text-primary)));
+    background: color-mix(in srgb, var(--accent-primary, #6366F1) 14%, transparent);
+  }
+
+  &.has-data.active .tab-progress {
     color: var(--color-chat-bars-text, var(--text-primary));
+    background: color-mix(in srgb, var(--accent-primary, #6366F1) 22%, transparent);
   }
 
   .tab-stats {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 4px;
+    padding: 0 6px;
+    border-radius: 999px;
     font-size: calc(10px * var(--font-scale, 1));
+    line-height: 1.6;
     font-family: var(--idea-editor-font-family, monospace);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--accent-primary, #6366F1) 10%, transparent);
 
     .stat-additions {
       color: #89d185;
@@ -158,7 +206,6 @@
 }
 
 .status-panel-tab-loading {
-  font-size: 11px;
   animation: status-spin 1s linear infinite;
 }
 
@@ -751,6 +798,33 @@
   text-align: center;
   color: var(--text-muted);
   font-size: 13px;
+}
+
+/* Lightweight single-line empty hint shown when clicking a zero-count tab */
+.status-panel-empty--hint {
+  padding: 10px 12px;
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.5;
+  color: var(--text-tertiary, var(--text-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Silent skeleton: all three tabs are empty, keep the bar calm and low-contrast */
+.status-panel--silent .status-panel-tabs {
+  background: transparent;
+}
+
+.status-panel--silent.status-panel--pod .status-panel-tab {
+  color: var(--color-chat-bars-muted-text, var(--text-muted));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-panel-tab,
+  .status-panel-tab [data-app-icon="lucide"] {
+    transition: none;
+  }
 }
 
 /* Spin animation */

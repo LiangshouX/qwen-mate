@@ -1,9 +1,10 @@
-import { useState, useMemo, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { FileChangeSummary } from '../../types';
 import { undoFileChanges, sendToJava } from '../../utils/bridge';
 import { getFileName } from '../../utils/helpers';
+import { AppIcon } from '../common/AppIcon';
 import TodoList from './TodoList';
 import SubagentList from './SubagentList';
 import FileChangesList from './FileChangesList';
@@ -12,17 +13,64 @@ import DiscardAllDialog from './DiscardAllDialog';
 import type { TabType, StatusPanelProps } from './types';
 import './StatusPanel.less';
 
-const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, currentSessionId, currentProvider, expanded = true, isStreaming = false, onUndoFile, onDiscardAll, onKeepAll }: StatusPanelProps) => {
+// ─────────────────────────────────────────────────────────────────────────────
+// Composer pod slot registry
+//
+// ChatInputBox publishes its stable slot container through a ref callback
+// (`setComposerPodSlot`). StatusPanel subscribes via useSyncExternalStore so
+// the portal target is always delivered directly from the mounted ref instead
+// of being looked up once with document.querySelector on mount.
+// ─────────────────────────────────────────────────────────────────────────────
+type PodSlotElement = HTMLElement | null;
+
+let sharedPodSlotElement: PodSlotElement = null;
+const podSlotSubscribers = new Set<() => void>();
+
+export function getComposerPodSlot(): PodSlotElement {
+  return sharedPodSlotElement;
+}
+
+export function setComposerPodSlot(element: PodSlotElement): void {
+  if (sharedPodSlotElement === element) return;
+  sharedPodSlotElement = element;
+  podSlotSubscribers.forEach((notify) => notify());
+}
+
+export function subscribeComposerPodSlot(listener: () => void): () => void {
+  podSlotSubscribers.add(listener);
+  return () => {
+    podSlotSubscribers.delete(listener);
+  };
+}
+
+export type StatusPanelComponentProps = StatusPanelProps & {
+  /** Explicit portal target (takes precedence over the ref-callback registry). */
+  podSlotElement?: PodSlotElement;
+};
+
+const StatusPanel = ({
+  todos,
+  fileChanges,
+  subagents,
+  subagentHistories,
+  currentSessionId,
+  currentProvider,
+  expanded = true,
+  isStreaming = false,
+  onUndoFile,
+  onDiscardAll,
+  onKeepAll,
+  podSlotElement,
+}: StatusPanelComponentProps) => {
   const { t } = useTranslation();
   const [openPopover, setOpenPopover] = useState<TabType | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
-  // When ChatInputBox is on screen it exposes a top drawer slot; portal the
-  // tab bar there so StatusPanel + input share one unified composer pod.
-  const [podSlot, setPodSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const slot = document.querySelector<HTMLElement>('[data-composer-pod-status-slot]');
-    setPodSlot(slot);
-  }, []);
+  const registeredPodSlot = useSyncExternalStore(
+    subscribeComposerPodSlot,
+    getComposerPodSlot,
+    () => null
+  );
+  const podSlot = podSlotElement !== undefined ? podSlotElement : registeredPodSlot;
 
   // Undo related state
   const [undoingFile, setUndoingFile] = useState<string | null>(null);
@@ -62,9 +110,9 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     );
   }, [fileChanges]);
 
-  // Close popover when collapsed or when there is nothing to display —
-  // render-time adjustment (self-bounding, so no prev-prop tracking needed).
-  if ((!expanded || !hasVisibleItems) && openPopover !== null) {
+  // Close popover when collapsed — render-time adjustment (self-bounding).
+  // The empty-data skeleton stays mounted while expanded (R2-D2=A).
+  if (!expanded && openPopover !== null) {
     setOpenPopover(null);
   }
 
@@ -206,27 +254,33 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
     };
   }, [onDiscardAll, t]);
 
-  if (!expanded || !hasVisibleItems) {
+  if (!expanded) {
     return null;
   }
 
   const renderPopoverContent = () => {
     switch (openPopover) {
       case 'todo':
-        return <TodoList todos={todos} isStreaming={isStreaming} />;
+        return hasTodos
+          ? <TodoList todos={todos} isStreaming={isStreaming} />
+          : <div className="status-panel-empty status-panel-empty--hint" role="status">{t('statusPanel.emptyTodos')}</div>;
       case 'subagent':
-        return <SubagentList subagents={subagents} histories={subagentHistories} currentSessionId={currentSessionId} currentProvider={currentProvider} isStreaming={isStreaming} />;
+        return hasSubagents
+          ? <SubagentList subagents={subagents} histories={subagentHistories} currentSessionId={currentSessionId} currentProvider={currentProvider} isStreaming={isStreaming} />
+          : <div className="status-panel-empty status-panel-empty--hint" role="status">{t('statusPanel.emptySubagents')}</div>;
       case 'files':
-        return (
-          <FileChangesList
-            fileChanges={fileChanges}
-            undoingFile={undoingFile}
-            isDiscardingAll={isDiscardingAll}
-            onUndoClick={handleUndoClick}
-            onDiscardAllClick={handleDiscardAllClick}
-            onKeepAllClick={handleKeepAllClick}
-          />
-        );
+        return hasFileChanges
+          ? (
+            <FileChangesList
+              fileChanges={fileChanges}
+              undoingFile={undoingFile}
+              isDiscardingAll={isDiscardingAll}
+              onUndoClick={handleUndoClick}
+              onDiscardAllClick={handleDiscardAllClick}
+              onKeepAllClick={handleKeepAllClick}
+            />
+          )
+          : <div className="status-panel-empty status-panel-empty--hint" role="status">{t('statusPanel.emptyEdits')}</div>;
       default:
         return null;
     }
@@ -234,25 +288,23 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
 
   const panel = (
     <div
-      className={`status-panel${podSlot ? ' status-panel--pod' : ''}`}
+      className={`status-panel${podSlot ? ' status-panel--pod' : ''}${hasVisibleItems ? '' : ' status-panel--silent'}`}
       ref={popoverRef}
+      data-status-panel-silent={hasVisibleItems ? undefined : 'true'}
     >
-      {/* Tab Header */}
-      <div className="status-panel-tabs">
+      {/* Tab Header — always present while expanded (silent skeleton on empty data) */}
+      <div className="status-panel-tabs" role="tablist" aria-label={t('statusPanel.tasksTab')}>
         {/* Todo Tab */}
-        <div
-          className={`status-panel-tab ${openPopover === 'todo' ? 'active' : ''}`}
+        <button
+          type="button"
+          role="tab"
+          data-tab="todo"
+          aria-selected={openPopover === 'todo'}
+          aria-expanded={openPopover === 'todo'}
+          className={`status-panel-tab status-panel-tab--todo ${openPopover === 'todo' ? 'active' : ''} ${hasTodos ? 'has-data' : 'is-empty'}`}
           onClick={() => handleTabClick('todo')}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleTabClick('todo');
-            }
-          }}
         >
-          <span className="codicon codicon-checklist" />
+          <AppIcon name="List" size={14} className="status-panel-tab-icon" aria-hidden="true" />
           <span className="tab-label">
             {t('statusPanel.tasksTab')}
           </span>
@@ -262,24 +314,21 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
             </span>
           )}
           {isStreaming && hasInProgressTodo && (
-            <span className="codicon codicon-loading status-panel-tab-loading" />
+            <AppIcon name="LoaderCircle" size={12} className="status-panel-tab-loading" aria-hidden="true" />
           )}
-        </div>
+        </button>
 
         {/* Subagent Tab */}
-        <div
-          className={`status-panel-tab ${openPopover === 'subagent' ? 'active' : ''}`}
+        <button
+          type="button"
+          role="tab"
+          data-tab="subagent"
+          aria-selected={openPopover === 'subagent'}
+          aria-expanded={openPopover === 'subagent'}
+          className={`status-panel-tab status-panel-tab--subagent ${openPopover === 'subagent' ? 'active' : ''} ${hasSubagents ? 'has-data' : 'is-empty'}`}
           onClick={() => handleTabClick('subagent')}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleTabClick('subagent');
-            }
-          }}
         >
-          <span className="codicon codicon-hubot" />
+          <AppIcon name="Bot" size={14} className="status-panel-tab-icon" aria-hidden="true" />
           <span className="tab-label">{t('statusPanel.subagentTab')}</span>
           {hasSubagents && (
             <span className="tab-progress">
@@ -287,24 +336,21 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
             </span>
           )}
           {isStreaming && hasRunningSubagent && (
-            <span className="codicon codicon-loading status-panel-tab-loading" />
+            <AppIcon name="LoaderCircle" size={12} className="status-panel-tab-loading" aria-hidden="true" />
           )}
-        </div>
+        </button>
 
         {/* File Changes Tab */}
-        <div
-          className={`status-panel-tab ${openPopover === 'files' ? 'active' : ''}`}
+        <button
+          type="button"
+          role="tab"
+          data-tab="files"
+          aria-selected={openPopover === 'files'}
+          aria-expanded={openPopover === 'files'}
+          className={`status-panel-tab status-panel-tab--files ${openPopover === 'files' ? 'active' : ''} ${hasFileChanges ? 'has-data' : 'is-empty'}`}
           onClick={() => handleTabClick('files')}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleTabClick('files');
-            }
-          }}
         >
-          <span className="codicon codicon-edit" />
+          <AppIcon name="FilePenLine" size={14} className="status-panel-tab-icon" aria-hidden="true" />
           <span className="tab-label">{t('statusPanel.editsTab')}</span>
           {hasFileChanges && (
             <span className="tab-stats">
@@ -312,7 +358,7 @@ const StatusPanel = ({ todos, fileChanges, subagents, subagentHistories, current
               <span className="stat-deletions">-{totalDeletions}</span>
             </span>
           )}
-        </div>
+        </button>
       </div>
 
       {/* Popover Content */}

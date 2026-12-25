@@ -7,10 +7,36 @@
  */
 
 import { sendBridgeEvent } from '../../utils/bridge';
+import { dispatchFollowupSuggestion } from '../../components/ChatInputBox/hooks/useFollowupSuggestion';
 
 interface WindowWithAutoCollapseCallback extends Window {
   updateAutoCollapseProcessEnabled?: (json: string) => void;
+  updateFollowupSuggestionEnabled?: (json: string) => void;
+  onFollowupSuggestion?: (json: string) => void;
+  __pendingFollowupSuggestionEnabled?: string;
 }
+
+/**
+ * Install early bridge sinks at module evaluation time (before React mounts):
+ * - `window.updateFollowupSuggestionEnabled` buffers the switch response until
+ *   the real callback is registered by usageModeCallbacks and drained.
+ * - `window.onFollowupSuggestion` forwards early follow-up pushes into the
+ *   DOM event channel + pending slot so they are never lost during startup.
+ */
+const installEarlyFollowupSuggestionBridge = (): void => {
+  if (typeof window === 'undefined') return;
+  const w = window as unknown as WindowWithAutoCollapseCallback;
+  if (typeof w.updateFollowupSuggestionEnabled !== 'function') {
+    w.updateFollowupSuggestionEnabled = (json: string) => {
+      w.__pendingFollowupSuggestionEnabled = json;
+    };
+  }
+  if (typeof w.onFollowupSuggestion !== 'function') {
+    w.onFollowupSuggestion = dispatchFollowupSuggestion;
+  }
+};
+
+installEarlyFollowupSuggestionBridge();
 
 const MAX_RETRIES = 30;
 
@@ -35,6 +61,7 @@ export const startInitialSettingsRequest = (): void => {
       window.sendToJava('get_auto_open_file_enabled:');
       window.sendToJava('get_permission_dialog_timeout:');
       window.sendToJava('get_auto_collapse_process_enabled:{}');
+      window.sendToJava('get_followup_suggestion_enabled:{}');
     } else {
       settingsRetryCount++;
       if (settingsRetryCount < MAX_RETRIES) {
@@ -141,6 +168,12 @@ export const drainPendingSettings = (): void => {
     const pending = w.__pendingAutoCollapseProcessEnabled as string;
     delete w.__pendingAutoCollapseProcessEnabled;
     (window as WindowWithAutoCollapseCallback).updateAutoCollapseProcessEnabled?.(pending);
+  }
+
+  if (w.__pendingFollowupSuggestionEnabled) {
+    const pending = w.__pendingFollowupSuggestionEnabled as string;
+    delete w.__pendingFollowupSuggestionEnabled;
+    (window as WindowWithAutoCollapseCallback).updateFollowupSuggestionEnabled?.(pending);
   }
 
   if (w.__pendingModeReceived) {

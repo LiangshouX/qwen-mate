@@ -1,5 +1,6 @@
-import { forwardRef, memo } from 'react';
+import { forwardRef, memo, useCallback, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { setComposerPodSlot } from '../StatusPanel/StatusPanel.js';
 import type {
   ChatInputBoxHandle,
   ChatInputBoxProps,
@@ -152,6 +153,32 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
       ref,
     });
 
+    // Stable container ref callback: StatusPanel receives the portal slot
+    // element directly instead of querying the DOM after mount.
+    const registerPodSlot = useCallback((element: HTMLDivElement | null) => {
+      setComposerPodSlot(element);
+    }, []);
+
+    // Empty-input ghost follow-up suggestion marker + Tab hint capsule text
+    // consumed by the `.input-editable[data-followup-ghost]` styles.
+    const showFollowupGhost = Boolean(inlineCompletion.isFollowup && inlineCompletion.suffix);
+    const followupAcceptHint = t('chat.followupSuggestion.acceptHint');
+    useLayoutEffect(() => {
+      const editable = editableRef.current;
+      if (!editable) return;
+      if (showFollowupGhost) {
+        editable.setAttribute('data-followup-ghost', 'true');
+        editable.setAttribute('data-followup-hint', followupAcceptHint);
+      } else {
+        editable.removeAttribute('data-followup-ghost');
+        editable.removeAttribute('data-followup-hint');
+      }
+      return () => {
+        editable.removeAttribute('data-followup-ghost');
+        editable.removeAttribute('data-followup-hint');
+      };
+    }, [showFollowupGhost, followupAcceptHint, editableRef]);
+
     return (
       <div
         className={`chat-input-box composer-pod ${isResizingInputBox ? 'is-resizing' : ''}`}
@@ -173,8 +200,8 @@ export const ChatInputBox = memo(forwardRef<ChatInputBoxHandle, ChatInputBoxProp
         onBlur={handleMouseLeave}
         onMouseLeave={handleMouseLeave}
       >
-        {/* Unified composer pod: StatusPanel portals its top drawer here */}
-        <div className="composer-pod-status-slot" data-composer-pod-status-slot="" />
+        {/* Unified composer pod: StatusPanel portals its top drawer here via ref callback */}
+        <div className="composer-pod-status-slot" data-composer-pod-status-slot="" ref={registerPodSlot} />
 
         <ResizeHandles getHandleProps={getHandleProps} nudge={nudge} />
 
