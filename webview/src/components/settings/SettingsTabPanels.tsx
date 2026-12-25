@@ -4,7 +4,7 @@ import type { ProviderManageTab } from './ProviderTabSection';
 import BasicConfigSection from './BasicConfigSection';
 import ProviderTabSection from './ProviderTabSection';
 import PlaceholderSection from './PlaceholderSection';
-import UsageSection from './UsageSection';
+import UsageStatsSection from './UsageStatsSection';
 import AiFeaturesSection from './AiFeaturesSection';
 import LibrarySection, { type LibraryTab } from './LibrarySection';
 import type {
@@ -71,12 +71,10 @@ export const BasicPanel = ({
       onSendShortcutChange={basicActions.handleSendShortcutChange}
       autoOpenFileEnabled={basicActions.autoOpenFileEnabled}
       onAutoOpenFileEnabledChange={basicActions.handleAutoOpenFileEnabledChange}
-      chatBgColor={themeSync.chatBgColor}
-      onChatBgColorChange={themeSync.setChatBgColor}
-      userMsgColor={themeSync.userMsgColor}
-      onUserMsgColorChange={themeSync.setUserMsgColor}
-      chatBarColor={themeSync.chatBarColor}
-      onChatBarColorChange={themeSync.setChatBarColor}
+      resolvedTheme={themeSync.resolvedTheme}
+      appearanceColors={themeSync.appearanceColors}
+      onAppearanceColorChange={themeSync.setAppearanceColor}
+      onResetCurrentThemeColors={themeSync.resetCurrentThemeColors}
       diffTheme={themeSync.diffTheme}
       onDiffThemeChange={themeSync.setDiffTheme}
       diffExpandedByDefault={basicActions.diffExpandedByDefault}
@@ -121,13 +119,6 @@ export const BasicPanel = ({
       onPermissionDialogTimeoutChange={basicActions.handlePermissionDialogTimeoutChange}
       autoCollapseProcessEnabled={autoCollapseProcessEnabled}
       onAutoCollapseProcessEnabledChange={setAutoCollapseProcessEnabled}
-      historyCompletionEnabled={basicActions.historyCompletionEnabled}
-      onHistoryCompletionEnabledChange={(enabled) => {
-        basicActions.setHistoryCompletionEnabled(enabled);
-        localStorage.setItem('historyCompletionEnabled', enabled.toString());
-        // Dispatch custom event for same-tab sync (localStorage 'storage' event only fires for cross-tab)
-        window.dispatchEvent(new CustomEvent('historyCompletionChanged', { detail: { enabled } }));
-      }}
       focusedCard={focusedCard}
     />
   );
@@ -229,5 +220,5 @@ export const LibraryPanel = ({
   />
 );
 
-/** 6. Usage dashboard. */
-export const UsagePanel = () => <UsageSection />;
+/** 6. Usage dashboard (autonomous Qwen Code transcript aggregation, R2-D7=A). */
+export const UsagePanel = () => <UsageStatsSection />;

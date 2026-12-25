@@ -14,6 +14,7 @@ import {
   TokenLineChart,
   UsageHeatmap,
 } from './Charts';
+import { AppIcon } from '../../common/AppIcon';
 import {
   DIMENSIONS,
   RANGES,
@@ -211,6 +212,12 @@ const UsageStatsSection = () => {
 
   const statusLabel = t(`settings.usageStats.status.${status}`);
 
+  // Pure GUI-session live transcript aggregation (no usage_record.jsonl yet):
+  // supported without the CLI data file, all numbers come from local sessions.
+  const liveOnlySource = Boolean(
+    payload && payload.supported && !payload.dataFileExists && payload.liveSessionCount > 0,
+  );
+
   // Shared project picker for both dimensions: window projects (ranked by
   // tokens, totals shown in the label) plus the IDE's current project when
   // the window holds no sessions for it. The raw path rides on the option as
@@ -266,7 +273,7 @@ const UsageStatsSection = () => {
           disabled={loading}
           onClick={() => request(true)}
         >
-          <span className="codicon codicon-refresh" />
+          <AppIcon name="RefreshCw" size={14} />
           {t('settings.usageStats.refresh')}
         </button>
       </div>
@@ -278,16 +285,22 @@ const UsageStatsSection = () => {
           className={`${styles.notice} ${
             payload.supported ? styles.noticeInfo : styles.noticeWarning
           }`}
+          data-testid="usage-stats-notice"
+          data-source-mode={liveOnlySource ? 'live-only' : 'standard'}
         >
-          <span className="codicon codicon-info" />
+          <AppIcon name="Info" size={14} style={{ marginTop: 3, flexShrink: 0 }} />
           <span>
-            {payload.supported
-              ? t('settings.usageStats.notice.source', { path: payload.dataFile })
-              : t('settings.usageStats.notice.unsupported', {
-                  path: payload.dataFile,
-                  min: payload.minSupportedVersion,
-                  version: payload.cliVersion || t('settings.usageStats.versionUnknown'),
-                })}
+            {liveOnlySource
+              ? t('settings.usageStats.notice.liveOnlySource', {
+                  count: payload.liveSessionCount,
+                })
+              : payload.supported
+                ? t('settings.usageStats.notice.source', { path: payload.dataFile })
+                : t('settings.usageStats.notice.unsupported', {
+                    path: payload.dataFile,
+                    min: payload.minSupportedVersion,
+                    version: payload.cliVersion || t('settings.usageStats.versionUnknown'),
+                  })}
           </span>
           <span className={styles.noticeVersion}>
             {t('settings.usageStats.notice.version', {
@@ -300,7 +313,7 @@ const UsageStatsSection = () => {
 
       {failed && !payload && (
         <div className={styles.errorCard}>
-          <span className="codicon codicon-error" />
+          <AppIcon name="CircleAlert" size={16} />
           <span>{t('settings.usageStats.error.title')}</span>
           <button type="button" className={styles.retryBtn} onClick={() => request(true)}>
             {t('settings.usageStats.error.retry')}

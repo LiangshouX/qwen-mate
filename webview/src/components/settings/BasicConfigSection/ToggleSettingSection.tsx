@@ -1,4 +1,5 @@
 import styles from './style.module.less';
+import { AppIcon } from '../../common/AppIcon';
 
 export interface ToggleSettingSectionProps {
   icon: string;
@@ -8,6 +9,27 @@ export interface ToggleSettingSectionProps {
   enabledLabel: string;
   disabledLabel: string;
   hint: string;
+}
+
+// Older callers still pass legacy codicon class names; translate them to the
+// linear AppIcon vocabulary so no `.codicon` glyph is rendered in settings.
+const LEGACY_ICON_MAP: Record<string, string> = {
+  'codicon-comment-discussion': 'MessageSquare',
+  'codicon-unmute': 'Volume2',
+  'codicon-bell': 'Bell',
+  'codicon-sync': 'RefreshCw',
+  'codicon-database': 'Database',
+  'codicon-file': 'File',
+  'codicon-diff': 'FilePenLine',
+  'codicon-layout-statusbar': 'Monitor',
+  'codicon-sparkle': 'Sparkles',
+};
+
+function resolveIconName(icon: string): string {
+  if (icon.startsWith('codicon-')) {
+    return LEGACY_ICON_MAP[icon] ?? 'Circle';
+  }
+  return icon;
 }
 
 /** Shared layout for the repeated boolean toggle setting sections. */
@@ -23,7 +45,7 @@ export function ToggleSettingSection({
   return (
     <div className={styles.streamingSection}>
       <div className={styles.fieldHeader}>
-        <span className={`codicon ${icon}`} />
+        <AppIcon name={resolveIconName(icon)} size={16} />
         <span className={styles.fieldLabel}>{label}</span>
       </div>
       <label className={styles.toggleWrapper}>
@@ -39,7 +61,7 @@ export function ToggleSettingSection({
         </span>
       </label>
       <small className={styles.formHint}>
-        <span className="codicon codicon-info" />
+        <AppIcon name="Info" size={13} style={{ marginTop: 2, flexShrink: 0 }} />
         <span>{hint}</span>
       </small>
     </div>

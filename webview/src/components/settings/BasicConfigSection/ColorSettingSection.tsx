@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
+import { AppIcon } from '../../common/AppIcon';
 
 function getSwatchStyle(color: string): React.CSSProperties {
   return { backgroundColor: color };
@@ -12,19 +13,22 @@ interface ColorPreset {
 }
 
 interface ColorSettingSectionProps {
-  iconClassName: string;
+  /** Lucide/AppIcon semantic name rendered by the linear AppIcon primitive. */
+  icon: string;
   i18nPrefix: string;
   resolvedTheme: 'light' | 'dark';
   darkPresets: ColorPreset[];
   lightPresets: ColorPreset[];
+  /** Fallback swatch/picker colors used only for preview when the slot is ''. */
   darkDefault: string;
   lightDefault: string;
+  /** Slot value for the active theme; '' means native Precision Studio tokens. */
   color: string;
   onColorChange: (color: string) => void;
 }
 
 const ColorSettingSection = ({
-  iconClassName,
+  icon,
   i18nPrefix,
   resolvedTheme,
   darkPresets,
@@ -45,12 +49,10 @@ const ColorSettingSection = ({
   const defaultColor = resolvedTheme === 'light' ? lightDefault : darkDefault;
   const presets = resolvedTheme === 'light' ? lightPresets : darkPresets;
 
+  // The first preset is always '' — the native Precision Studio look. Clicking
+  // it clears the slot so applyAppearanceColorsToDom removes inline overrides.
   const handlePresetClick = (presetColor: string) => {
-    if (presetColor === defaultColor) {
-      onColorChange('');
-    } else {
-      onColorChange(presetColor);
-    }
+    onColorChange(presetColor);
   };
 
   const handleColorInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -70,40 +72,43 @@ const ColorSettingSection = ({
   };
 
   const isPresetActive = (presetColor: string) => {
-    if (presetColor === defaultColor && !color) return true;
-    return color.toLowerCase() === presetColor.toLowerCase();
+    if (!presetColor) return !color;
+    return Boolean(color) && color.toLowerCase() === presetColor.toLowerCase();
   };
 
   return (
-    <div className={styles.bgColorSection}>
+    <div className={styles.bgColorSection} data-theme-slot={resolvedTheme}>
       <div className={styles.fieldHeader}>
-        <span className={iconClassName} />
+        <AppIcon name={icon} size={16} />
         <span className={styles.fieldLabel}>{t(`${i18nPrefix}.label`)}</span>
       </div>
 
       <div className={styles.colorPresets}>
-        {presets.map((preset) => (
-          <div
-            key={preset.color}
-            className={`${styles.colorSwatch} ${isPresetActive(preset.color) ? styles.active : ''}`}
-            onClick={() => handlePresetClick(preset.color)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handlePresetClick(preset.color);
-              }
-            }}
-            role="button"
-            tabIndex={0}
-            title={preset.label}
-            aria-label={preset.label}
-          >
+        {presets.map((preset) => {
+          const presetLabel = preset.label || preset.color || defaultColor;
+          return (
             <div
-              className={styles.colorSwatchInner}
-              style={getSwatchStyle(preset.color)}
-            />
-          </div>
-        ))}
+              key={preset.color || '__default__'}
+              className={`${styles.colorSwatch} ${isPresetActive(preset.color) ? styles.active : ''}`}
+              onClick={() => handlePresetClick(preset.color)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handlePresetClick(preset.color);
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              title={presetLabel}
+              aria-label={presetLabel}
+            >
+              <div
+                className={styles.colorSwatchInner}
+                style={getSwatchStyle(preset.color || defaultColor)}
+              />
+            </div>
+          );
+        })}
       </div>
 
       <div className={styles.customColorRow}>
@@ -122,6 +127,7 @@ const ColorSettingSection = ({
             className={styles.colorPickerInput}
             value={color || defaultColor}
             onChange={handleColorInputChange}
+            aria-label={t(`${i18nPrefix}.label`)}
           />
         </div>
         <input
@@ -131,6 +137,7 @@ const ColorSettingSection = ({
           onChange={handleHexInputChange}
           placeholder="#000000"
           maxLength={7}
+          aria-label={`${t(`${i18nPrefix}.label`)} HEX`}
         />
         {color && (
           <button
@@ -138,14 +145,14 @@ const ColorSettingSection = ({
             onClick={handleResetColor}
             title={t(`${i18nPrefix}.reset`)}
           >
-            <span className="codicon codicon-discard" />
+            <AppIcon name="RotateCcw" size={12} />
             {t(`${i18nPrefix}.reset`)}
           </button>
         )}
       </div>
 
       <small className={styles.formHint}>
-        <span className="codicon codicon-info" />
+        <AppIcon name="Info" size={13} style={{ marginTop: 2, flexShrink: 0 }} />
         <span>{t(`${i18nPrefix}.hint`)}</span>
       </small>
     </div>

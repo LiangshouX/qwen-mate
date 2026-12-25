@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentType } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   UsagePayload,
@@ -6,6 +7,7 @@ import type {
   UsageSessionGroup,
   UsageWindowStats,
 } from '../../../types/usage';
+import { UsagePanel } from '../SettingsTabPanels';
 import UsageStatsSection from './index';
 
 vi.mock('react-i18next', () => ({
@@ -13,6 +15,8 @@ vi.mock('react-i18next', () => ({
     t: (key: string) => key,
     i18n: { language: 'zh', changeLanguage: () => {} },
   }),
+  // SettingsTabPanels transitively pulls modules that initialize i18n in tests.
+  initReactI18next: { type: '3rdParty', init: () => {} },
 }));
 
 function windowStats(overrides: Partial<UsageWindowStats> = {}): UsageWindowStats {
@@ -157,6 +161,23 @@ describe('UsageStatsSection', () => {
     // Healthy status + version notice.
     expect(screen.getByText('settings.usageStats.status.ok')).toBeTruthy();
     expect(screen.getByText('settings.usageStats.notice.version')).toBeTruthy();
+    // R2-D7=A: every residual icon is a linear AppIcon — no codicon font left.
+    expect(document.querySelector('.codicon')).toBeNull();
+  });
+
+  it('shows the live-only source notice for supported GUI sessions without a data file', () => {
+    render(<UsageStatsSection />);
+    const snap = payload();
+    snap.supported = true;
+    snap.dataFileExists = false;
+    snap.liveSessionCount = 3;
+    pushSnapshot(snap);
+
+    expect(screen.getByText('settings.usageStats.notice.liveOnlySource')).toBeTruthy();
+    expect(screen.queryByText('settings.usageStats.notice.unsupported')).toBeNull();
+    expect(screen.queryByText('settings.usageStats.notice.source')).toBeNull();
+    expect(screen.getByText('settings.usageStats.status.ok')).toBeTruthy();
+    expect(screen.getByTestId('usage-stats-notice').getAttribute('data-source-mode')).toBe('live-only');
   });
 
   it('switches windows client-side without a new bridge request', () => {
@@ -460,5 +481,23 @@ describe('UsageStatsSection', () => {
 
       expect(screen.getByText('settings.usageStats.charts.tokensTitle')).toBeTruthy();
     });
+  });
+});
+
+describe('UsagePanel autonomous UsageStatsSection regression (R2-D7=A)', () => {
+  beforeEach(() => {
+    window.sendToJava = vi.fn();
+  });
+
+  it('mounts the autonomous UsageStatsSection and requests get_usage_stats', () => {
+    const Panel = UsagePanel as ComponentType;
+    render(<Panel />);
+
+    expect(window.sendToJava).toHaveBeenCalledWith('get_usage_stats:');
+    expect(screen.getByText('settings.usageStats.title')).toBeTruthy();
+    expect(document.querySelector('.tt-dashboard')).toBeNull();
+
+    pushSnapshot(payload());
+    expect(screen.getByText('settings.usageStats.status.ok')).toBeTruthy();
   });
 });

@@ -1,6 +1,7 @@
 import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
 import type { DiffThemeMode } from '../../../utils/diffTheme';
+import type { AppearanceColorsV2, ThemeSlotColors } from '../../../utils/appearanceColors';
 import type { UiFontConfig, CodeFontConfig } from '../hooks/useSettingsBasicActions';
 import type { SettingsRouteFocus } from '../hooks/useSettingsPageState';
 import AppearanceTab from './AppearanceTab';
@@ -44,13 +45,20 @@ interface BasicConfigSectionProps {
   // Send shortcut configuration
   sendShortcut?: 'enter' | 'cmdEnter';
   onSendShortcutChange?: (shortcut: 'enter' | 'cmdEnter') => void;
-  // Chat background color configuration
+  // R2-D5=A dual-slot appearance colors (preferred, owned by useSettingsThemeSync)
+  resolvedTheme?: 'light' | 'dark';
+  appearanceColors?: AppearanceColorsV2;
+  onAppearanceColorChange?: (
+    key: keyof ThemeSlotColors,
+    color: string,
+    theme: 'light' | 'dark',
+  ) => void;
+  onResetCurrentThemeColors?: (theme: 'light' | 'dark') => void;
+  // Legacy single-slot color props kept for BasicTab compatibility
   chatBgColor?: string;
   onChatBgColorChange?: (color: string) => void;
-  // User message bubble color configuration
   userMsgColor?: string;
   onUserMsgColorChange?: (color: string) => void;
-  // Shared chat header and status bar color configuration
   chatBarColor?: string;
   onChatBarColorChange?: (color: string) => void;
   // Diff theme configuration
@@ -106,9 +114,6 @@ interface BasicConfigSectionProps {
   // Auto-collapse intermediate process steps
   autoCollapseProcessEnabled?: boolean;
   onAutoCollapseProcessEnabledChange?: (enabled: boolean) => void;
-  // Input history completion (adopted from legacy "other" page)
-  historyCompletionEnabled?: boolean;
-  onHistoryCompletionEnabledChange?: (enabled: boolean) => void;
   // Deep-link focus highlight
   focusedCard?: SettingsRouteFocus;
 }
@@ -150,6 +155,10 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
             onCodeFontSelectionChange={props.onCodeFontSelectionChange}
             onSaveCodeFontCustomPath={props.onSaveCodeFontCustomPath}
             onBrowseCodeFontFile={props.onBrowseCodeFontFile}
+            resolvedTheme={props.resolvedTheme}
+            appearanceColors={props.appearanceColors}
+            onAppearanceColorChange={props.onAppearanceColorChange}
+            onResetCurrentThemeColors={props.onResetCurrentThemeColors}
             chatBgColor={props.chatBgColor}
             onChatBgColorChange={props.onChatBgColorChange}
             userMsgColor={props.userMsgColor}
@@ -216,8 +225,6 @@ const BasicConfigSection = (props: BasicConfigSectionProps) => {
             onPermissionDialogTimeoutChange={props.onPermissionDialogTimeoutChange}
             autoCollapseProcessEnabled={props.autoCollapseProcessEnabled}
             onAutoCollapseProcessEnabledChange={props.onAutoCollapseProcessEnabledChange}
-            historyCompletionEnabled={props.historyCompletionEnabled}
-            onHistoryCompletionEnabledChange={props.onHistoryCompletionEnabledChange}
           />
         </section>
       </div>

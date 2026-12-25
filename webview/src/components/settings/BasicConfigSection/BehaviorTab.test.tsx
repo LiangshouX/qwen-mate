@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import BehaviorTab from './BehaviorTab';
+import { UIStateProvider, useUIState } from '../../../contexts/UIStateContext';
 import {
   MAX_PERMISSION_DIALOG_TIMEOUT_SECONDS,
   MIN_PERMISSION_DIALOG_TIMEOUT_SECONDS,
@@ -12,6 +13,11 @@ vi.mock('react-i18next', () => ({
     t: (key: string) => key,
   }),
 }));
+
+function ToastSpy() {
+  const { toasts } = useUIState();
+  return <div data-testid="toast-spy">{toasts.map((toast) => toast.message).join('|')}</div>;
+}
 
 function renderBehaviorTab(overrides: Partial<ComponentProps<typeof BehaviorTab>> = {}) {
   const props = {
@@ -43,7 +49,12 @@ function renderBehaviorTab(overrides: Partial<ComponentProps<typeof BehaviorTab>
     ...overrides,
   };
 
-  render(<BehaviorTab {...props} />);
+  render(
+    <UIStateProvider>
+      <ToastSpy />
+      <BehaviorTab {...props} />
+    </UIStateProvider>,
+  );
   return props;
 }
 
@@ -81,11 +92,76 @@ describe('BehaviorTab auto-collapse process toggle', () => {
     expect(onAutoCollapseProcessEnabledChange).toHaveBeenCalledWith(true);
   });
 
-  it('embeds the adopted input history completion surface from the legacy other page', () => {
+  it('embeds the smart follow-up suggestion surface instead of the legacy CRUD history panel', () => {
     renderBehaviorTab();
 
-    expect(screen.getByTestId('history-completion-embed')).toBeTruthy();
-    expect(screen.getByText('settings.other.historyCompletion.label')).toBeTruthy();
+    expect(screen.getByTestId('followup-suggestion-embed')).toBeTruthy();
+    expect(screen.getByText('settings.general.followupSuggestionLabel')).toBeTruthy();
+  });
+});
+
+describe('BehaviorTab follow-up suggestion switch (R2-D6=A)', () => {
+  afterEach(() => {
+    localStorage.clear();
+    window.sendToJava = undefined;
+  });
+
+  it('renders the ghost-text switch and clear-history button without legacy importance CRUD', () => {
+    renderBehaviorTab();
+
+    expect(screen.getByText('settings.general.followupSuggestionLabel')).toBeTruthy();
+    expect(screen.getByText('settings.general.followupSuggestionDesc')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'settings.general.clearInputHistoryBtn' }),
+    ).toBeTruthy();
+
+    // Legacy 350-line CRUD panel controls are physically gone.
+    expect(screen.queryByText('settings.other.historyCompletion.clearLow')).toBeNull();
+    expect(screen.queryByText('settings.other.historyCompletion.clearLowHint')).toBeNull();
+    expect(screen.queryByText('settings.other.historyCompletion.manageHistory')).toBeNull();
+    expect(screen.queryByText('settings.other.historyCompletion.importance')).toBeNull();
+    expect(screen.queryByText('settings.other.historyCompletion.editor.addTitle')).toBeNull();
+    expect(screen.queryByText('settings.other.historyCompletion.editor.editTitle')).toBeNull();
+  });
+
+  it('sends set_followup_suggestion_enabled and syncs localStorage when toggled', () => {
+    const sendToJava = vi.fn();
+    window.sendToJava = sendToJava;
+    renderBehaviorTab();
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: 'settings.general.followupSuggestionLabel',
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    fireEvent.click(checkbox);
+
+    expect(sendToJava).toHaveBeenCalledWith(
+      'set_followup_suggestion_enabled:{"followupSuggestionEnabled":false}',
+    );
+    expect(localStorage.getItem('followupSuggestionEnabled')).toBe('false');
+    expect(checkbox.checked).toBe(false);
+  });
+
+  it('clears local input history, dispatches inputHistoryCleared, and shows the success toast', () => {
+    localStorage.setItem('chat-input-history', JSON.stringify(['/clear', 'hello']));
+    const cleared = vi.fn();
+    window.addEventListener('inputHistoryCleared', cleared);
+    try {
+      renderBehaviorTab();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'settings.general.clearInputHistoryBtn' }),
+      );
+
+      expect(localStorage.getItem('chat-input-history')).toBeNull();
+      expect(cleared).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('toast-spy').textContent).toContain(
+        'settings.general.inputHistoryClearedToast',
+      );
+    } finally {
+      window.removeEventListener('inputHistoryCleared', cleared);
+    }
   });
 });
 

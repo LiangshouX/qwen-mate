@@ -1,7 +1,14 @@
-import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import styles from './style.module.less';
 import type { DiffThemeMode } from '../../../utils/diffTheme';
 import type { UiFontConfig, CodeFontConfig } from '../hooks/useSettingsBasicActions';
+import {
+  PRECISION_STUDIO_BG_PRESETS,
+  PRECISION_STUDIO_BUBBLE_PRESETS,
+  type AppearanceColorsV2,
+  type ThemeSlotColors,
+} from '../../../utils/appearanceColors';
+import { AppIcon } from '../../common/AppIcon';
 import ThemeSection from './ThemeSection';
 import LanguageSection from './LanguageSection';
 import FontSizeSection from './FontSizeSection';
@@ -10,35 +17,15 @@ import CodeFontSection from './CodeFontSection';
 import DiffThemeSection from './DiffThemeSection';
 import ColorSettingSection from './ColorSettingSection';
 
-// Preset colors (module-level constants to avoid recreating on each render)
-const DARK_PRESETS = [
-  { color: '#1e1e1e', label: 'Default' },
-  { color: '#1a1b26', label: 'Tokyo Night' },
-  { color: '#282c34', label: 'One Dark' },
-  { color: '#2b2d30', label: 'JetBrains' },
-  { color: '#0d1117', label: 'GitHub Dark' },
-  { color: '#1e1f29', label: 'Dracula' },
-  { color: '#262335', label: 'SynthWave' },
-  { color: '#292d3e', label: 'Palenight' },
-];
+interface ColorPreset {
+  color: string;
+  label: string;
+}
 
-const LIGHT_PRESETS = [
-  { color: '#ffffff', label: 'Default' },
-  { color: '#fafafa', label: 'Soft White' },
-  { color: '#f5f5f5', label: 'Light Gray' },
-  { color: '#faf4ed', label: 'Rose Pine' },
-  { color: '#f6f8fa', label: 'GitHub Light' },
-  { color: '#fffbf0', label: 'Warm' },
-  { color: '#f0f4f8', label: 'Cool Blue' },
-  { color: '#f5f0eb', label: 'Solarized' },
-];
-
-const DEFAULT_DARK_BG = '#1e1e1e';
-const DEFAULT_LIGHT_BG = '#ffffff';
-
-// Shared chat header and status bar color presets
-const CHAT_BAR_DARK_PRESETS = [
-  { color: '#252526', label: 'Default' },
+// Shared chat header and status bar color presets (active-theme palette).
+// The first entry `''` is the native Precision Studio default (no inline override).
+const CHAT_BAR_DARK_PRESETS: ColorPreset[] = [
+  { color: '', label: '' },
   { color: '#1e3a5f', label: 'Midnight Blue' },
   { color: '#263f36', label: 'Forest' },
   { color: '#3b3151', label: 'Purple' },
@@ -48,8 +35,8 @@ const CHAT_BAR_DARK_PRESETS = [
   { color: '#3b3b3b', label: 'Graphite' },
 ];
 
-const CHAT_BAR_LIGHT_PRESETS = [
-  { color: '#f3f3f3', label: 'Default' },
+const CHAT_BAR_LIGHT_PRESETS: ColorPreset[] = [
+  { color: '', label: '' },
   { color: '#e5f0fb', label: 'Sky' },
   { color: '#e5f2e9', label: 'Mint' },
   { color: '#eee8f7', label: 'Lavender' },
@@ -59,34 +46,13 @@ const CHAT_BAR_LIGHT_PRESETS = [
   { color: '#e8e8e8', label: 'Graphite' },
 ];
 
+// Preview-only fallbacks for the color inputs when a slot is '' (native tokens win).
+const DEFAULT_DARK_BG = '#1e1e1e';
+const DEFAULT_LIGHT_BG = '#ffffff';
 const DEFAULT_DARK_CHAT_BAR = '#252526';
 const DEFAULT_LIGHT_CHAT_BAR = '#f3f3f3';
-
-// User message bubble color presets
-const USER_MSG_DARK_PRESETS = [
-  { color: '#005fb8', label: 'Default' },
-  { color: '#1a7f37', label: 'Green' },
-  { color: '#6e40c9', label: 'Purple' },
-  { color: '#9a6700', label: 'Amber' },
-  { color: '#cf222e', label: 'Red' },
-  { color: '#0e6b8a', label: 'Teal' },
-  { color: '#6b4c9a', label: 'Violet' },
-  { color: '#4a5568', label: 'Gray' },
-];
-
-const USER_MSG_LIGHT_PRESETS = [
-  { color: '#0078d4', label: 'Default' },
-  { color: '#1a7f37', label: 'Green' },
-  { color: '#8250df', label: 'Purple' },
-  { color: '#bf8700', label: 'Amber' },
-  { color: '#cf222e', label: 'Red' },
-  { color: '#0e8a9a', label: 'Teal' },
-  { color: '#7c5cbf', label: 'Violet' },
-  { color: '#57606a', label: 'Gray' },
-];
-
-const DEFAULT_DARK_USER_MSG = '#005fb8';
-const DEFAULT_LIGHT_USER_MSG = '#0078d4';
+const DEFAULT_DARK_USER_MSG = '#2b3445';
+const DEFAULT_LIGHT_USER_MSG = '#dce8fb';
 
 export interface AppearanceTabProps {
   theme: 'light' | 'dark' | 'system';
@@ -106,6 +72,16 @@ export interface AppearanceTabProps {
   onCodeFontSelectionChange?: (selection: string) => void;
   onSaveCodeFontCustomPath?: (path: string) => void;
   onBrowseCodeFontFile?: () => void;
+  /** R2-D5=A dual-slot theme state (preferred; owned by useSettingsThemeSync). */
+  resolvedTheme?: 'light' | 'dark';
+  appearanceColors?: AppearanceColorsV2;
+  onAppearanceColorChange?: (
+    key: keyof ThemeSlotColors,
+    color: string,
+    theme: 'light' | 'dark',
+  ) => void;
+  onResetCurrentThemeColors?: (theme: 'light' | 'dark') => void;
+  /** Legacy single-slot props kept for BasicTab compatibility. */
   chatBgColor?: string;
   onChatBgColorChange?: (color: string) => void;
   userMsgColor?: string;
@@ -130,6 +106,10 @@ const AppearanceTab = ({
   onCodeFontSelectionChange = () => {},
   onSaveCodeFontCustomPath = () => {},
   onBrowseCodeFontFile = () => {},
+  resolvedTheme: resolvedThemeProp,
+  appearanceColors,
+  onAppearanceColorChange,
+  onResetCurrentThemeColors,
   chatBgColor = '',
   onChatBgColorChange = () => {},
   userMsgColor = '',
@@ -139,10 +119,64 @@ const AppearanceTab = ({
   diffTheme = 'follow',
   onDiffThemeChange = () => {},
 }: AppearanceTabProps) => {
-  const resolvedTheme = useMemo(() => {
-    if (theme !== 'system') return theme;
-    return (document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || 'dark';
-  }, [theme]);
+  const { t } = useTranslation();
+
+  const resolvedTheme: 'light' | 'dark' =
+    resolvedThemeProp ??
+    (theme !== 'system'
+      ? theme
+      : ((typeof document !== 'undefined'
+          ? (document.documentElement.getAttribute('data-theme') as 'light' | 'dark' | null)
+          : null) || 'dark'));
+
+  const defaultPresetLabel = t('settings.appearance.presetDefault');
+  const buildPresets = (colors: string[], labels?: Record<string, string>): ColorPreset[] =>
+    colors.map((color) => ({
+      color,
+      label:
+        color === ''
+          ? defaultPresetLabel
+          : labels?.[color] ?? color,
+    }));
+
+  const chatBarPresets = (CHAT_BAR_DARK_PRESETS.map((preset) => ({
+    color: preset.color,
+    label: preset.color === '' ? defaultPresetLabel : preset.label,
+  })));
+  const chatBarPresetsLight = (CHAT_BAR_LIGHT_PRESETS.map((preset) => ({
+    color: preset.color,
+    label: preset.color === '' ? defaultPresetLabel : preset.label,
+  })));
+
+  // Dark themes edit colors.dark and light themes edit colors.light — each
+  // slot is fully independent so a dark bubble can never leak into Light.
+  const activeSlot: ThemeSlotColors = appearanceColors
+    ? appearanceColors[resolvedTheme]
+    : {
+        chatBg: chatBgColor,
+        chatBar: chatBarColor,
+        userBubble: userMsgColor,
+      };
+
+  const handleSlotColorChange = (key: keyof ThemeSlotColors, color: string) => {
+    if (onAppearanceColorChange) {
+      onAppearanceColorChange(key, color, resolvedTheme);
+      return;
+    }
+    if (key === 'chatBg') onChatBgColorChange(color);
+    else if (key === 'chatBar') onChatBarColorChange(color);
+    else onUserMsgColorChange(color);
+  };
+
+  const handleResetCurrentTheme = () => {
+    if (onResetCurrentThemeColors) {
+      onResetCurrentThemeColors(resolvedTheme);
+      return;
+    }
+    onChatBgColorChange('');
+    onChatBarColorChange('');
+    onUserMsgColorChange('');
+  };
 
   return (
     <div className={styles.tabContent}>
@@ -176,44 +210,67 @@ const AppearanceTab = ({
       {/* Diff theme */}
       <DiffThemeSection diffTheme={diffTheme} onDiffThemeChange={onDiffThemeChange} />
 
-      {/* Chat background color */}
+      {/* R2-D5=A active theme slot banner: dark edits colors.dark, light edits colors.light */}
+      <div className="appearance-slot-hint" data-testid="appearance-theme-slot-hint">
+        <AppIcon name="Palette" size={14} />
+        <span>
+          {t('settings.appearance.currentThemeSlotHint', {
+            theme: t(`settings.basic.theme.${resolvedTheme}`),
+          })}
+        </span>
+      </div>
+
+      {/* Chat background color (active theme slot) */}
       <ColorSettingSection
-        iconClassName="codicon codicon-paintcan"
+        icon="Palette"
         i18nPrefix="settings.basic.chatBgColor"
         resolvedTheme={resolvedTheme}
-        darkPresets={DARK_PRESETS}
-        lightPresets={LIGHT_PRESETS}
+        darkPresets={buildPresets(PRECISION_STUDIO_BG_PRESETS.dark)}
+        lightPresets={buildPresets(PRECISION_STUDIO_BG_PRESETS.light)}
         darkDefault={DEFAULT_DARK_BG}
         lightDefault={DEFAULT_LIGHT_BG}
-        color={chatBgColor}
-        onColorChange={onChatBgColorChange}
+        color={activeSlot.chatBg}
+        onColorChange={(color) => handleSlotColorChange('chatBg', color)}
       />
 
-      {/* Shared chat header and status bar color */}
+      {/* Shared chat header and status bar color (active theme slot) */}
       <ColorSettingSection
-        iconClassName="codicon codicon-layout"
+        icon="Monitor"
         i18nPrefix="settings.basic.chatBarColor"
         resolvedTheme={resolvedTheme}
-        darkPresets={CHAT_BAR_DARK_PRESETS}
-        lightPresets={CHAT_BAR_LIGHT_PRESETS}
+        darkPresets={chatBarPresets}
+        lightPresets={chatBarPresetsLight}
         darkDefault={DEFAULT_DARK_CHAT_BAR}
         lightDefault={DEFAULT_LIGHT_CHAT_BAR}
-        color={chatBarColor}
-        onColorChange={onChatBarColorChange}
+        color={activeSlot.chatBar}
+        onColorChange={(color) => handleSlotColorChange('chatBar', color)}
       />
 
-      {/* User message bubble color */}
+      {/* User message bubble color (active theme slot + WCAG adaptive contrast) */}
       <ColorSettingSection
-        iconClassName="codicon codicon-comment"
+        icon="MessageSquare"
         i18nPrefix="settings.basic.userMsgColor"
         resolvedTheme={resolvedTheme}
-        darkPresets={USER_MSG_DARK_PRESETS}
-        lightPresets={USER_MSG_LIGHT_PRESETS}
+        darkPresets={buildPresets(PRECISION_STUDIO_BUBBLE_PRESETS.dark)}
+        lightPresets={buildPresets(PRECISION_STUDIO_BUBBLE_PRESETS.light)}
         darkDefault={DEFAULT_DARK_USER_MSG}
         lightDefault={DEFAULT_LIGHT_USER_MSG}
-        color={userMsgColor}
-        onColorChange={onUserMsgColorChange}
+        color={activeSlot.userBubble}
+        onColorChange={(color) => handleSlotColorChange('userBubble', color)}
       />
+
+      {/* One-click reset for the current theme slot only */}
+      <div className="appearance-reset-row">
+        <button
+          type="button"
+          className="appearance-reset-btn"
+          data-testid="appearance-reset-current-theme"
+          onClick={handleResetCurrentTheme}
+        >
+          <AppIcon name="RotateCcw" size={14} />
+          <span>{t('settings.appearance.resetCurrentThemeColors')}</span>
+        </button>
+      </div>
     </div>
   );
 };

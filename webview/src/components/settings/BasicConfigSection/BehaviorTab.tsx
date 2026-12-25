@@ -1,5 +1,6 @@
 import styles from './style.module.less';
 import { useTranslation } from 'react-i18next';
+import { AppIcon } from '../../common/AppIcon';
 import { DEFAULT_PERMISSION_DIALOG_TIMEOUT_SECONDS } from '../../../utils/permissionDialogTimeout';
 import { PermissionDialogTimeoutSetting } from './PermissionDialogTimeoutSetting';
 import { ToggleSettingSection } from './ToggleSettingSection';
@@ -62,9 +63,6 @@ export interface BehaviorTabProps {
   /** Auto-collapse intermediate process steps (bound to UIStateContext.autoCollapseProcessEnabled). */
   autoCollapseProcessEnabled?: boolean;
   onAutoCollapseProcessEnabledChange?: (enabled: boolean) => void;
-  /** Legacy "other" page: input history completion. */
-  historyCompletionEnabled?: boolean;
-  onHistoryCompletionEnabledChange?: (enabled: boolean) => void;
 }
 
 const BehaviorTab = ({
@@ -110,8 +108,6 @@ const BehaviorTab = ({
   onPermissionDialogTimeoutChange = () => {},
   autoCollapseProcessEnabled = true,
   onAutoCollapseProcessEnabledChange = () => {},
-  historyCompletionEnabled = true,
-  onHistoryCompletionEnabledChange = () => {},
 }: BehaviorTabProps) => {
   const { t } = useTranslation();
 
@@ -120,7 +116,7 @@ const BehaviorTab = ({
       {/* Auto-collapse intermediate process steps (UIStateContext-backed) */}
       <div className={styles.streamingSection} data-testid="auto-collapse-process-setting">
         <div className={styles.fieldHeader}>
-          <span className="codicon codicon-fold" />
+          <AppIcon name="FoldVertical" size={16} />
           <span className={styles.fieldLabel}>{t('settings.general.autoCollapseProcessLabel')}</span>
         </div>
         <label className={styles.toggleWrapper}>
@@ -139,7 +135,7 @@ const BehaviorTab = ({
           </span>
         </label>
         <small className={styles.formHint}>
-          <span className="codicon codicon-info" />
+          <AppIcon name="Info" size={13} style={{ marginTop: 2, flexShrink: 0 }} />
           <span>{t('settings.general.autoCollapseProcessDesc')}</span>
         </small>
       </div>
@@ -157,7 +153,7 @@ const BehaviorTab = ({
 
       {/* Streaming configuration */}
       <ToggleSettingSection
-        icon="codicon-sync"
+        icon="RefreshCw"
         label={t('settings.basic.streaming.label')}
         checked={streamingEnabled}
         onChange={onStreamingEnabledChange}
@@ -168,7 +164,7 @@ const BehaviorTab = ({
 
       {/* Managed auto-memory configuration (方案 G) */}
       <ToggleSettingSection
-        icon="codicon-database"
+        icon="Database"
         label={t('settings.basic.managedMemory.label')}
         checked={managedMemoryEnabled}
         onChange={onManagedMemoryEnabledChange}
@@ -181,7 +177,7 @@ const BehaviorTab = ({
 
       {/* Auto open file configuration */}
       <ToggleSettingSection
-        icon="codicon-file"
+        icon="File"
         label={t('settings.basic.autoOpenFile.label')}
         checked={autoOpenFileEnabled}
         onChange={onAutoOpenFileEnabledChange}
@@ -192,7 +188,7 @@ const BehaviorTab = ({
 
       {/* Diff expanded by default configuration */}
       <ToggleSettingSection
-        icon="codicon-diff"
+        icon="FilePenLine"
         label={t('settings.basic.diffExpanded.label')}
         checked={diffExpandedByDefault}
         onChange={onDiffExpandedByDefaultChange}
@@ -203,7 +199,7 @@ const BehaviorTab = ({
 
       {/* Status bar widget toggle */}
       <ToggleSettingSection
-        icon="codicon-layout-statusbar"
+        icon="Monitor"
         label={t('settings.basic.statusBarWidget.label')}
         checked={statusBarWidgetEnabled}
         onChange={onStatusBarWidgetEnabledChange}
@@ -214,7 +210,7 @@ const BehaviorTab = ({
 
       {/* AI session title generation toggle */}
       <ToggleSettingSection
-        icon="codicon-sparkle"
+        icon="Sparkles"
         label={t('settings.other.aiTitleGeneration.label')}
         checked={aiTitleGenerationEnabled}
         onChange={onAiTitleGenerationEnabledChange}
@@ -227,7 +223,7 @@ const BehaviorTab = ({
           Positive semantics throughout (no inversions in JSX) — the storage
           layer in utils/skipNewSessionConfirm.ts owns the negation. */}
       <ToggleSettingSection
-        icon="codicon-comment-discussion"
+        icon="MessageSquare"
         label={t('settings.basic.newSessionConfirm.label')}
         checked={newSessionConfirmEnabled}
         onChange={onNewSessionConfirmEnabledChange}
@@ -238,7 +234,7 @@ const BehaviorTab = ({
 
       {/* Detailed output information toggle */}
       <ToggleSettingSection
-        icon="codicon-output"
+        icon="Terminal"
         label={t('settings.basic.detailedOutput.label')}
         checked={detailedOutputEnabled}
         onChange={onDetailedOutputEnabledChange}
@@ -270,12 +266,9 @@ const BehaviorTab = ({
         onAskUserQuestionSoundNotificationEnabledChange={onAskUserQuestionSoundNotificationEnabledChange}
       />
 
-      {/* ===== Input history completion (adopted from the legacy "other" page) ===== */}
-      <div className={styles.historyCompletionEmbed} data-testid="history-completion-embed">
-        <OtherSettingsSection
-          historyCompletionEnabled={historyCompletionEnabled}
-          onHistoryCompletionEnabledChange={onHistoryCompletionEnabledChange}
-        />
+      {/* ===== Smart follow-up suggestions (ghost text) + clear local input history (R2-D6=A) ===== */}
+      <div className={styles.historyCompletionEmbed} data-testid="followup-suggestion-embed">
+        <OtherSettingsSection />
       </div>
     </div>
   );

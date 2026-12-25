@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AppearanceTab from './AppearanceTab';
+import { useSettingsThemeSync } from '../hooks/useSettingsThemeSync';
 
 const changeLanguageMock = vi.fn();
 
@@ -14,9 +15,28 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
+/** Minimal host wiring the real dual-slot hook to AppearanceTab. */
+function DualSlotAppearanceHarness() {
+  const themeSync = useSettingsThemeSync();
+  return (
+    <AppearanceTab
+      theme={themeSync.themePreference}
+      onThemeChange={themeSync.setThemePreference}
+      fontSizeLevel={3}
+      onFontSizeLevelChange={() => {}}
+      resolvedTheme={themeSync.resolvedTheme}
+      appearanceColors={themeSync.appearanceColors}
+      onAppearanceColorChange={themeSync.setAppearanceColor}
+      onResetCurrentThemeColors={themeSync.resetCurrentThemeColors}
+    />
+  );
+}
+
 describe('AppearanceTab ui font selector', () => {
   afterEach(() => {
     localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('style');
   });
 
   const renderAppearanceTab = (overrides: Record<string, unknown> = {}) => render(
@@ -297,5 +317,63 @@ describe('AppearanceTab ui font selector', () => {
     }));
 
     expect(onChatBarColorChange).toHaveBeenCalledWith('');
+  });
+});
+
+describe('AppearanceTab dual-slot theme colors (R2-D5=A)', () => {
+  afterEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('style');
+  });
+
+  it('isolates dark/light slots, keeps WCAG adaptive text tokens live, and resets only the current theme', () => {
+    localStorage.setItem('theme', 'dark');
+    document.documentElement.setAttribute('data-theme', 'dark');
+
+    render(<DualSlotAppearanceHarness />);
+
+    // Active slot banner points at the dark slot.
+    expect(screen.getByTestId('appearance-theme-slot-hint')).toBeTruthy();
+    const root = document.documentElement;
+
+    // Pick dark green user bubble in Dark theme.
+    fireEvent.click(screen.getByRole('button', { name: '#1A7F37' }));
+
+    expect(root.style.getPropertyValue('--color-message-user-bg')).toBe('#1a7f37');
+    // Dark-ish bubble (L < 0.24) gets the bright WCAG foreground token.
+    expect(root.style.getPropertyValue('--color-message-user-text')).toBe('#F8FAFC');
+    expect(root.style.getPropertyValue('--color-message-user-border')).not.toBe('');
+
+    const afterDarkPick = JSON.parse(localStorage.getItem('appearanceColors.v2') || '{}');
+    expect(afterDarkPick.dark.userBubble).toBe('#1a7f37');
+    expect(afterDarkPick.light.userBubble).toBe('');
+
+    // Switch to Light: the light slot is independent → the dark green must not leak.
+    fireEvent.click(screen.getByText('settings.basic.theme.light'));
+    expect(root.style.getPropertyValue('--color-message-user-bg')).toBe('');
+    expect(root.style.getPropertyValue('--color-message-user-text')).toBe('');
+    expect(root.style.getPropertyValue('--color-message-user-border')).toBe('');
+
+    const afterLightSwitch = JSON.parse(localStorage.getItem('appearanceColors.v2') || '{}');
+    expect(afterLightSwitch.dark.userBubble).toBe('#1a7f37');
+    expect(afterLightSwitch.light.userBubble).toBe('');
+
+    // Back to Dark: the dark slot survived the round-trip untouched.
+    fireEvent.click(screen.getByText('settings.basic.theme.dark'));
+    expect(root.style.getPropertyValue('--color-message-user-bg')).toBe('#1a7f37');
+    expect(root.style.getPropertyValue('--color-message-user-text')).toBe('#F8FAFC');
+
+    // One-click reset removes every inline --color-message-user-* override.
+    fireEvent.click(screen.getByTestId('appearance-reset-current-theme'));
+    expect(root.style.getPropertyValue('--color-message-user-bg')).toBe('');
+    expect(root.style.getPropertyValue('--color-message-user-text')).toBe('');
+    expect(root.style.getPropertyValue('--color-message-user-border')).toBe('');
+    expect(root.style.getPropertyValue('--color-message-user-code-bg')).toBe('');
+    expect(root.style.getPropertyValue('--color-message-user-code-text')).toBe('');
+    expect(root.style.getPropertyValue('--color-message-user-code-border')).toBe('');
+
+    const afterReset = JSON.parse(localStorage.getItem('appearanceColors.v2') || '{}');
+    expect(afterReset.dark).toEqual({ chatBg: '', chatBar: '', userBubble: '' });
   });
 });
