@@ -89,6 +89,10 @@ public class SessionCallbackFacade {
         callbackHandler.notifyUserMessageUuidPatched(content, uuid);
     }
 
+    public void notifyFollowupSuggestion(String payload) {
+        callbackHandler.notifyFollowupSuggestion(payload);
+    }
+
     public void notifyQwenMateHistoryPageInfo(String sessionId, int fromTurn, int totalTurns, boolean hasMore, boolean cursorReset, String sessionTitle) {
         callbackHandler.notifyQwenMateHistoryPageInfo(sessionId, fromTurn, totalTurns, hasMore, cursorReset, sessionTitle);
     }

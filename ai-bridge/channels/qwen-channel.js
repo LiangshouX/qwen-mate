@@ -78,6 +78,8 @@ export async function handleQwenCommand(command, args, stdinData) {
           suggestion: result?.suggestion ?? null,
           promptId: result?.promptId || '',
           filterReason: result?.filterReason ?? null,
+          source: result?.source ?? 'none',
+          latencyMs: Number.isFinite(result?.latencyMs) ? Math.max(0, Math.round(result.latencyMs)) : 0,
         })
       );
       break;

@@ -392,6 +392,16 @@ public class SessionCallbackAdapter implements QwenMateSession.SessionCallback {
     }
 
     @Override
+    public void onFollowupSuggestion(String payload) {
+        if (isInactive() || payload == null || payload.trim().isEmpty()) {
+            return;
+        }
+        // Delivered only to this adapter's window via the per-session callback,
+        // never through a process-wide broadcast list (multi-tab isolation).
+        jsTarget.callJavaScript("onFollowupSuggestion", JsUtils.escapeJs(payload));
+    }
+
+    @Override
     public void onQwenMateHistoryPageInfo(String sessionId, int fromTurn, int totalTurns, boolean hasMore, boolean cursorReset, String sessionTitle) {
         if (isInactive()) {
             return;

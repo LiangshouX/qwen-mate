@@ -2,12 +2,15 @@ package com.qwenmate.ui.toolwindow;
 
 import com.intellij.ui.jcef.JBCefOSRHandlerFactory;
 import com.qwenmate.action.SendShortcutSync;
+import com.qwenmate.bridge.NodeDetector;
 import com.qwenmate.handler.core.HandlerContext;
 import com.qwenmate.handler.history.HistoryHandler;
+import com.qwenmate.handler.history.HistoryLocalMetadataStore;
 import com.qwenmate.handler.core.MessageDispatcher;
 import com.qwenmate.handler.PermissionHandler;
 import com.qwenmate.notifications.QwenMateNotifier;
 import com.qwenmate.permission.PermissionService;
+import com.qwenmate.provider.qwen.QwenHistoryReader;
 import com.qwenmate.provider.qwen.QwenSDKBridge;
 import com.qwenmate.provider.common.DaemonBridge;
 import com.qwenmate.provider.common.MessageCallback;
@@ -59,7 +62,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
 /**
  * Chat window instance. Coordinates UI components, session management,
@@ -106,7 +108,12 @@ public class QwenMateChatWindow {
     private static final long[] OSR_FIRST_FRAME_RETRY_BACKOFF_MS = {300L, 800L, 1500L};
     private final AtomicInteger osrFirstFrameRetryCount = new AtomicInteger();
     private volatile boolean hasPublishedFirstFrame = false;
-    private Consumer<String> followupSuggestionListener;
+    /** Delay between frontend first-frame ready and the silent history prewarm. */
+    private static final long HISTORY_PREWARM_DELAY_MS = 3000L;
+    private final Disposable historyPrewarmAlarmDisposable =
+            Disposer.newDisposable("ccgui-history-prewarm");
+    private final Alarm historyPrewarmAlarm =
+            new Alarm(Alarm.ThreadToUse.POOLED_THREAD, historyPrewarmAlarmDisposable);
     private final SurfaceFrameFence surfaceFrameFence;
     private final Disposable surfaceRefreshAlarmDisposable =
             Disposer.newDisposable("ccgui-osr-frame-fence-timeout");
@@ -294,13 +301,8 @@ public class QwenMateChatWindow {
                 tryConsumePendingSurfaceRefresh("watchdog_first_frame_self_heal");
             }
         });
-        this.followupSuggestionListener = payload ->
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    if (!disposed) {
-                        callJavaScript("onFollowupSuggestion", JsUtils.escapeJs(payload));
-                    }
-                });
-        com.qwenmate.session.QwenMessageHandler.addFollowupSuggestionListener(this.followupSuggestionListener);
+        // Follow-up suggestions are delivered per window through this window's bound
+        // session callback (SessionCallbackAdapter), never via the static broadcast list.
 
         this.session = new QwenMateSession(project, qwenSDKBridge);
 
@@ -1662,6 +1664,7 @@ public class QwenMateChatWindow {
         webviewEventQueue.readyChanged();
         flushPendingCodeSnippet();
         flushPendingFileReferences();
+        scheduleHistoryPrewarm();
         // No transcript replay here: the only caller that passes true is
         // handleFrontendReady, which replays immediately afterwards through
         // replayCurrentSessionStateToFrontend — a superset that also restores the
@@ -1680,6 +1683,44 @@ public class QwenMateChatWindow {
                     this::loadRestoredHistoryIfNeeded
             );
         });
+    }
+
+    /**
+     * Schedules the silent history prewarm 3000ms after the webview first frame is
+     * ready. Runs on a pooled background thread; re-arms on every ready transition.
+     */
+    private void scheduleHistoryPrewarm() {
+        try {
+            historyPrewarmAlarm.cancelAllRequests();
+            historyPrewarmAlarm.addRequest(this::runHistoryPrewarm, HISTORY_PREWARM_DELAY_MS);
+        } catch (Exception e) {
+            LOG.debug("Failed to schedule history prewarm: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Warms the current project's session index (all candidate chats dirs) plus the
+     * local favorites/titles metadata cache without touching the UI or spawning Node.
+     */
+    private void runHistoryPrewarm() {
+        if (disposed || handlerContext == null) {
+            return;
+        }
+        try {
+            String rawPath = handlerContext.resolveEffectiveWorkingDirectory();
+            if (rawPath == null || rawPath.isBlank()) {
+                return;
+            }
+            String nodePath = NodeDetector.getInstance().getCachedNodePath();
+            String projectPath = NodeDetector.isWslPath(nodePath)
+                    ? NodeDetector.convertToWslPath(rawPath)
+                    : rawPath;
+            new QwenHistoryReader().prewarmProjectSessionsAsync(projectPath);
+            HistoryLocalMetadataStore.getInstance().prewarm();
+            LOG.debug("History prewarm scheduled for project: " + projectPath);
+        } catch (Exception e) {
+            LOG.debug("History prewarm skipped: " + e.getMessage());
+        }
     }
 
     /**
@@ -2889,6 +2930,8 @@ public class QwenMateChatWindow {
         Disposer.dispose(surfaceRefreshAlarmDisposable);
         deferredReloadSafetyAlarm.cancelAllRequests();
         Disposer.dispose(safetyAlarmDisposable);
+        historyPrewarmAlarm.cancelAllRequests();
+        Disposer.dispose(historyPrewarmAlarmDisposable);
         if (sessionCallbackAdapter != null) {
             sessionCallbackAdapter.dispose();
         }
@@ -2899,10 +2942,6 @@ public class QwenMateChatWindow {
                 LOG.warn("Failed to remove daemon event listener: " + e.getMessage());
             }
             titleEventListener = null;
-        }
-        if (followupSuggestionListener != null) {
-            com.qwenmate.session.QwenMessageHandler.removeFollowupSuggestionListener(followupSuggestionListener);
-            followupSuggestionListener = null;
         }
 
         try {

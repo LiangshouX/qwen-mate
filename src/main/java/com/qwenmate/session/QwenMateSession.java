@@ -151,6 +151,14 @@ public class QwenMateSession {
         }
 
         /**
+         * Called with the JSON payload of a ghost follow-up suggestion
+         * ({@code {sessionId, suggestion, promptId}}) after a clean turn end.
+         * Routed per session instance so separate chat windows never cross-talk.
+         */
+        default void onFollowupSuggestion(String payload) {
+        }
+
+        /**
          * Called when history page metadata is available (for pagination).
          * @param sessionId the session ID
          * @param fromTurn the first turn index in the current page

@@ -16,13 +16,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -332,6 +338,130 @@ public class QwenHistoryReaderTest {
 
         assertTrue(Files.exists(outside));
         assertTrue(Files.exists(chatsDir.resolve("session-page.jsonl")));
+    }
+
+    // ===== multi-candidate chatsDir persistent index =====
+
+    @Test
+    public void secondaryCandidateChatsDirReusesPersistedIndexWithoutReparsing() throws IOException {
+        // A trailing separator yields two distinct sanitized project keys (canonical
+        // real path vs raw legacy path), so the reader probes two existing chats dirs:
+        // dirIndex=0 (canonical) and dirIndex=1 (legacy/secondary).
+        String projectWithLegacySeparator = projectPath.toString() + java.io.File.separator;
+        List<String> keys = QwenHistoryReader.projectKeyCandidates(projectWithLegacySeparator);
+        assertTrue("expected canonical and legacy project keys", keys.size() >= 2);
+        String primaryKey = keys.get(0);
+        String secondaryKey = keys.stream()
+                .filter(key -> !key.equalsIgnoreCase(primaryKey))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("missing distinct legacy project key"));
+        Path primaryDir = tempRoot.resolve(".qwen").resolve("projects").resolve(primaryKey).resolve("chats");
+        Path secondaryDir = tempRoot.resolve(".qwen").resolve("projects").resolve(secondaryKey).resolve("chats");
+        Files.createDirectories(primaryDir);
+        Files.createDirectories(secondaryDir);
+
+        String sessionId = "44444444-4444-4444-8444-444444444444";
+        String content = conversationRecord("user-1", null, "user",
+                "secondary prompt", "2026-10-01T10:00:00.000Z")
+                + "\n" + conversationRecord("assistant-1", "user-1", "assistant",
+                "secondary reply", "2026-10-01T10:00:30.000Z");
+        content = content.replace("session-1", sessionId);
+        Path secondaryFile = secondaryDir.resolve(sessionId + ".jsonl");
+        Files.writeString(secondaryFile, content, StandardCharsets.UTF_8);
+        long originalSize = Files.size(secondaryFile);
+        long fixedMtime = 1_760_000_000_000L;
+        Files.setLastModifiedTime(secondaryFile, FileTime.fromMillis(fixedMtime));
+        Files.setLastModifiedTime(secondaryDir, FileTime.fromMillis(fixedMtime - 60_000));
+        Files.setLastModifiedTime(primaryDir, FileTime.fromMillis(fixedMtime - 60_000));
+
+        Path cacheDir = tempRoot.resolve("index-cache-secondary");
+        SessionIndexManager indexManager = new SessionIndexManager(cacheDir);
+        QwenHistoryReader dirReader = new QwenHistoryReader(tempRoot.resolve(".qwen"), indexManager);
+
+        JsonObject first = new Gson().fromJson(
+                dirReader.getSessionsForProjectAsJson(projectWithLegacySeparator), JsonObject.class);
+        assertEquals(1, first.getAsJsonArray("sessions").size());
+        JsonObject firstSession = first.getAsJsonArray("sessions").get(0).getAsJsonObject();
+        assertEquals(sessionId, firstSession.get("sessionId").getAsString());
+        assertEquals("secondary prompt", firstSession.get("title").getAsString());
+        assertEquals(2, firstSession.get("messageCount").getAsInt());
+
+        SessionIndexManager.ProjectIndex saved =
+                indexManager.readSessionIndex().projects.get(projectWithLegacySeparator);
+        assertNotNull(saved);
+        assertNotNull("secondary candidate dir index must be persisted", saved.secondaryCandidates);
+        SessionIndexManager.ProjectIndex savedSecondary = saved.secondaryCandidates.get(secondaryKey);
+        assertNotNull(savedSecondary);
+        assertEquals(1, savedSecondary.sessions.size());
+        assertEquals(sessionId, savedSecondary.sessions.get(0).sessionId);
+
+        // Simulate a restart: drop the in-memory cache, corrupt the transcript bytes
+        // while preserving exact size + mtime. Index reuse returns the original entry;
+        // any re-parse would drop the session.
+        SessionIndexCache.getInstance().clearProject(projectWithLegacySeparator);
+        byte[] corrupt = new byte[(int) originalSize];
+        Arrays.fill(corrupt, (byte) 'x');
+        Files.write(secondaryFile, corrupt);
+        Files.setLastModifiedTime(secondaryFile, FileTime.fromMillis(fixedMtime));
+        Files.setLastModifiedTime(secondaryDir, FileTime.fromMillis(fixedMtime - 60_000));
+        Files.setLastModifiedTime(primaryDir, FileTime.fromMillis(fixedMtime - 60_000));
+
+        QwenHistoryReader restarted = new QwenHistoryReader(tempRoot.resolve(".qwen"), indexManager);
+        try {
+            JsonObject second = new Gson().fromJson(
+                    restarted.getSessionsForProjectAsJson(projectWithLegacySeparator), JsonObject.class);
+            JsonArray sessions = second.getAsJsonArray("sessions");
+            assertEquals("secondary dir index must be reused when mtime+size are unchanged",
+                    1, sessions.size());
+            JsonObject reused = sessions.get(0).getAsJsonObject();
+            assertEquals(sessionId, reused.get("sessionId").getAsString());
+            assertEquals("secondary prompt", reused.get("title").getAsString());
+            assertEquals(2, reused.get("messageCount").getAsInt());
+        } finally {
+            SessionIndexCache.getInstance().clearProject(projectWithLegacySeparator);
+        }
+    }
+
+    // ===== silent prewarm =====
+
+    @Test
+    public void prewarmProjectSessionsAsyncIsIdempotentAndSingleFlight() throws Exception {
+        writeFiveTurnSession("55555555-5555-4555-8555-555555555555");
+        Path cacheDir = tempRoot.resolve("index-cache-prewarm");
+        SessionIndexManager indexManager = new SessionIndexManager(cacheDir);
+        QwenHistoryReader prewarmReader = new QwenHistoryReader(tempRoot.resolve(".qwen"), indexManager);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger hookCalls = new AtomicInteger();
+        QwenHistoryReader.prewarmTestHook = () -> {
+            hookCalls.incrementAndGet();
+            entered.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        try {
+            CompletableFuture<Void> first = prewarmReader.prewarmProjectSessionsAsync(projectPath.toString());
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            // Separator/case/trailing-slash variants normalize to the same in-flight key.
+            String alias = projectPath.toString().replace('\\', '/') + "/";
+            CompletableFuture<Void> second = prewarmReader.prewarmProjectSessionsAsync(alias);
+            assertSame(first, second);
+            assertEquals(1, hookCalls.get());
+            release.countDown();
+            first.get(5, TimeUnit.SECONDS);
+        } finally {
+            QwenHistoryReader.prewarmTestHook = null;
+            release.countDown();
+        }
+        assertEquals(1, hookCalls.get());
+        SessionIndexManager.ProjectIndex index = indexManager.readSessionIndex().projects.get(projectPath.toString());
+        assertNotNull(index);
+        assertEquals(1, index.sessions.size());
+        assertEquals("55555555-5555-4555-8555-555555555555", index.sessions.get(0).sessionId);
+        SessionIndexCache.getInstance().clearProject(projectPath.toString());
     }
 
     // ===== helpers =====

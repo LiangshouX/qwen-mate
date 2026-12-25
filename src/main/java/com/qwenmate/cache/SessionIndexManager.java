@@ -122,6 +122,16 @@ public class SessionIndexManager {
         public List<SessionIndexEntry> sessions = new ArrayList<>();
 
         /**
+         * Durable indexes for the secondary candidate chats dirs of the same project
+         * ({@code projectKeyCandidates} beyond the first existing dir), keyed by the
+         * sanitized project directory name. Absent/null for legacy single-dir indexes.
+         * Each nested {@code ProjectIndex} uses the same mtime+size freshness contract
+         * as the primary index, so transcripts under every candidate dir are reused
+         * across restarts instead of being re-parsed.
+         */
+        public Map<String, ProjectIndex> secondaryCandidates;
+
+        /**
          * Returns the set of already-indexed session IDs.
          */
         public Set<String> getIndexedSessionIds() {

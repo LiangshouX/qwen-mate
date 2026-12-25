@@ -6,6 +6,8 @@ import { join } from 'node:path';
 
 import {
   FOLLOWUP_TIMEOUT_MS,
+  DIRECT_HTTP_TIMEOUT_MS,
+  TITLE_STAGGER_MAX_WAIT_MS,
   loadFollowupSettings,
   extractTipSuggestion,
   validateFollowupSuggestion,
@@ -15,7 +17,13 @@ import {
   clearCompletedTurnContextForTests,
   tryExtractImmediateFollowupTip,
   __setAskOneShotForTests,
+  __setDirectFetchForTests,
 } from './followup-suggestion-service.js';
+import {
+  maybeGenerateSessionTitle,
+  resetTitleTriggerStateForTests,
+  isSessionTitleInFlight,
+} from './session-title-service.js';
 import { emitFollowupSuggestion } from '../utils/marker-protocol.js';
 import { getQwenCommandList, handleQwenCommand } from '../channels/qwen-channel.js';
 
@@ -92,12 +100,12 @@ test('generateFollowupSuggestion returns an extracted Tip in zero tokens (0 LLM 
   });
 
   assert.equal(askCalls, 0, 'explicit Tip must not invoke the LLM');
-  assert.deepEqual(result, {
-    sessionId: 'sess-tip-en',
-    suggestion: 'npm test',
-    promptId: 'prompt-tip-en',
-    filterReason: null,
-  });
+  assert.equal(result.sessionId, 'sess-tip-en');
+  assert.equal(result.suggestion, 'npm test');
+  assert.equal(result.promptId, 'prompt-tip-en');
+  assert.equal(result.filterReason, null);
+  assert.equal(result.source, 'tip');
+  assert.ok(Number.isFinite(result.latencyMs) && result.latencyMs >= 0);
 });
 
 test('generateFollowupSuggestion extracts a Chinese Tip in zero tokens', async (t) => {
@@ -224,9 +232,11 @@ test('without fastModel, falls back to the current session model with disableThi
 
   assert.equal(captured.model, 'deepseek-chat');
   assert.equal(captured.disableThinking, true);
-  assert.equal(captured.timeoutMs, 6000);
+  assert.equal(captured.timeoutMs, 15000);
   assert.equal(result.suggestion, 'run the tests');
   assert.equal(result.filterReason, null);
+  assert.equal(result.source, 'sdk_oneshot');
+  assert.ok(Number.isFinite(result.latencyMs) && result.latencyMs >= 0);
 });
 
 test('__setAskOneShotForTests lets callers observe the default ask path', async (t) => {
@@ -442,7 +452,9 @@ test('filter 1: length and word-count bounds', () => {
   assertAccepted('/commit', '/commit');
 
   assertRejected('跑', 'too_few_words');
-  assertRejected('运'.repeat(31), 'too_many_words');
+  assertAccepted('运'.repeat(31), '运'.repeat(31));
+  assertAccepted('运'.repeat(50), '运'.repeat(50));
+  assertRejected('运'.repeat(51), 'too_many_words');
   assertRejected('hmm', 'too_few_words');
   assertRejected('maybe', 'too_few_words');
   assertRejected('one two three four five six seven eight nine ten eleven twelve thirteen', 'too_many_words');
@@ -836,6 +848,680 @@ test('qwen-channel accepts both generate_followup_suggestion and generateFollowu
     assert.equal(envelope.suggestion, 'run the tests');
     assert.equal(envelope.promptId, `prompt-${sessionId}`);
     assert.equal(envelope.filterReason, null);
+    assert.equal(envelope.source, 'sdk_oneshot');
+    assert.ok(Number.isFinite(envelope.latencyMs) && envelope.latencyMs >= 0);
   }
   assert.equal(asked.length, 2, 'one prediction per standalone command');
+});
+
+// ---------------------------------------------------------------------------
+// Direct HTTP fast lane (in-process fetch)
+// ---------------------------------------------------------------------------
+
+function jsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    body: null,
+    json: async () => body,
+  };
+}
+
+function directSettings({
+  bucket = 'openai',
+  modelId = 'deepseek-chat',
+  baseUrl = 'https://api.deepseek.com',
+  envKey = 'DEEPSEEK_API_KEY',
+  envValue = 'sk-real-test-key',
+  fastModel = modelId,
+  wireApi,
+  providerProtocol,
+  selectedType = 'openai',
+  modelName = modelId,
+  extraProviders,
+} = {}) {
+  const providerEntry = { id: modelId, name: modelId, baseUrl, envKey };
+  if (wireApi) providerEntry.wireApi = wireApi;
+  const settings = {
+    ui: { enableFollowupSuggestions: true },
+    security: { auth: { selectedType } },
+    model: { name: modelName, baseUrl },
+    modelProviders: {
+      [bucket]: [providerEntry],
+      ...(extraProviders || {}),
+    },
+    env: envValue === undefined ? {} : { [envKey]: envValue },
+  };
+  if (fastModel !== undefined && fastModel !== null) settings.fastModel = fastModel;
+  if (providerProtocol) settings.providerProtocol = providerProtocol;
+  return settings;
+}
+
+test('followup timing constants: 15s askOneShot fallback, 8s direct HTTP, 2.5s title stagger', () => {
+  assert.equal(FOLLOWUP_TIMEOUT_MS, 15000);
+  assert.equal(DIRECT_HTTP_TIMEOUT_MS, 8000);
+  assert.equal(TITLE_STAGGER_MAX_WAIT_MS, 2500);
+});
+
+test('direct HTTP fast lane posts to /chat/completions and reads only choices[0].message.content', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  const cwd = makeDir(t, 'followup-proj-');
+  writeQwenSettings(cwd, directSettings({ baseUrl: 'https://api.deepseek.com/', envValue: 'sk-real-test-key' }));
+  const captured = [];
+  let askCalls = 0;
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-direct-basic',
+    promptId: 'p-direct-basic',
+    lastUserPrompt: '修复解析器空指针',
+    lastAssistantText: '已修复空指针并补充测试。',
+    model: 'other-session-model',
+    cwd,
+    homeDir,
+    fetchFn: async (url, options) => {
+      captured.push({ url, options });
+      return jsonResponse(200, {
+        choices: [{ message: { content: '运行单元测试', reasoning_content: 'should be ignored' } }],
+      });
+    },
+    askFn: async () => {
+      askCalls += 1;
+      return 'should not run';
+    },
+  });
+
+  assert.equal(askCalls, 0);
+  assert.equal(captured.length, 1);
+  assert.equal(result.suggestion, '运行单元测试');
+  assert.equal(result.source, 'direct_http');
+  assert.equal(result.filterReason, null);
+  assert.ok(Number.isFinite(result.latencyMs) && result.latencyMs >= 0);
+
+  const { url, options } = captured[0];
+  assert.equal(url, 'https://api.deepseek.com/chat/completions');
+  assert.equal(options.method, 'POST');
+  assert.equal(options.headers['Content-Type'], 'application/json');
+  assert.equal(options.headers.Authorization, 'Bearer sk-real-test-key');
+  assert.ok(options.signal, 'AbortController signal must be attached');
+  const body = JSON.parse(options.body);
+  assert.equal(body.model, 'deepseek-chat', 'fastModel wins over the session model');
+  assert.equal(body.max_tokens, 64);
+  assert.equal(body.temperature, 0.2);
+  assert.equal(body.stream, false);
+  assert.deepEqual(body.thinking, { type: 'disabled' });
+  assert.equal(body.enable_thinking, undefined);
+  assert.equal(body.messages.length, 2);
+  assert.equal(body.messages[0].role, 'system');
+  assert.match(body.messages[0].content, /Predict what the user will naturally type next/);
+  assert.equal(body.messages[1].role, 'user');
+  assert.match(body.messages[1].content, /修复解析器空指针/);
+});
+
+test('direct HTTP attaches enable_thinking=false for DashScope endpoints via a custom OpenAI-compatible bucket', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  const cwd = makeDir(t, 'followup-proj-');
+  writeQwenSettings(
+    cwd,
+    directSettings({
+      bucket: 'mygw',
+      providerProtocol: { mygw: 'openai' },
+      modelId: 'qwen3-coder-flash',
+      baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      envKey: 'DASHSCOPE_API_KEY',
+      envValue: 'sk-dashscope-real',
+      selectedType: 'mygw',
+    })
+  );
+  let capturedBody = null;
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-direct-dashscope',
+    promptId: 'p-direct-dashscope',
+    lastUserPrompt: 'fix parser',
+    lastAssistantText: 'Fixed.',
+    cwd,
+    homeDir,
+    fetchFn: async (url, options) => {
+      capturedBody = JSON.parse(options.body);
+      return jsonResponse(200, { choices: [{ message: { content: 'run the tests' } }] });
+    },
+    askFn: async () => {
+      throw new Error('askOneShot must not run when direct lane succeeds');
+    },
+  });
+
+  assert.equal(result.suggestion, 'run the tests');
+  assert.equal(result.source, 'direct_http');
+  assert.equal(capturedBody.model, 'qwen3-coder-flash');
+  assert.equal(capturedBody.enable_thinking, false);
+  assert.equal(capturedBody.thinking, undefined);
+});
+
+test('direct HTTP uses thinking={type:disabled} for MiMo and GLM endpoints', async (t) => {
+  const endpoints = [
+    { baseUrl: 'https://api.xiaomimimo.com/v1', modelId: 'mimo-v2-flash' },
+    { baseUrl: 'https://open.bigmodel.cn/api/paas/v4', modelId: 'glm-4.7' },
+  ];
+  for (const { baseUrl, modelId } of endpoints) {
+    const homeDir = makeDir(t, 'followup-home-');
+    const cwd = makeDir(t, 'followup-proj-');
+    writeQwenSettings(cwd, directSettings({ baseUrl, modelId, envValue: 'sk-real-key' }));
+    let capturedBody = null;
+    const result = await generateFollowupSuggestion({
+      sessionId: `sess-direct-${modelId}`,
+      promptId: `p-direct-${modelId}`,
+      lastUserPrompt: 'fix parser',
+      lastAssistantText: 'Fixed.',
+      cwd,
+      homeDir,
+      fetchFn: async (url, options) => {
+        capturedBody = JSON.parse(options.body);
+        return jsonResponse(200, { choices: [{ message: { content: 'run the tests' } }] });
+      },
+      askFn: async () => 'should not run',
+    });
+    assert.equal(result.source, 'direct_http', modelId);
+    assert.deepEqual(capturedBody.thinking, { type: 'disabled' }, modelId);
+    assert.equal(capturedBody.enable_thinking, undefined, modelId);
+  }
+});
+
+test('direct HTTP ignores reasoning_content when content is absent', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  const cwd = makeDir(t, 'followup-proj-');
+  writeQwenSettings(cwd, directSettings({ envValue: 'sk-real-key' }));
+  let askCalls = 0;
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-direct-reasoning-only',
+    promptId: 'p-direct-reasoning-only',
+    lastUserPrompt: 'fix parser',
+    lastAssistantText: 'Fixed.',
+    cwd,
+    homeDir,
+    fetchFn: async () => jsonResponse(200, {
+      choices: [{ message: { content: null, reasoning_content: 'run the tests' } }],
+    }),
+    askFn: async () => {
+      askCalls += 1;
+      return 'should not run';
+    },
+  });
+  assert.equal(askCalls, 0);
+  assert.equal(result.suggestion, null);
+  assert.equal(result.filterReason, 'empty');
+  assert.equal(result.source, 'direct_http');
+});
+
+test('direct HTTP 400/422 strips thinkingOffFields and retries once with pure OpenAI body', async (t) => {
+  for (const status of [400, 422]) {
+    const homeDir = makeDir(t, 'followup-home-');
+    const cwd = makeDir(t, 'followup-proj-');
+    writeQwenSettings(cwd, directSettings({ envValue: 'sk-retry-key' }));
+    const bodies = [];
+    let askCalls = 0;
+    const result = await generateFollowupSuggestion({
+      sessionId: `sess-retry-${status}`,
+      promptId: `p-retry-${status}`,
+      lastUserPrompt: 'fix bug',
+      lastAssistantText: 'Fixed.',
+      cwd,
+      homeDir,
+      fetchFn: async (url, options) => {
+        bodies.push(JSON.parse(options.body));
+        if (bodies.length === 1) {
+          return jsonResponse(status, { error: { message: 'thinking not supported' } });
+        }
+        return jsonResponse(200, { choices: [{ message: { content: 'run the tests' } }] });
+      },
+      askFn: async () => {
+        askCalls += 1;
+        return 'should not run';
+      },
+    });
+    assert.equal(bodies.length, 2, `retry once on ${status}`);
+    assert.deepEqual(bodies[0].thinking, { type: 'disabled' });
+    assert.equal(bodies[1].thinking, undefined, 'retry body must be pure OpenAI schema');
+    assert.equal(bodies[1].model, bodies[0].model);
+    assert.equal(bodies[1].messages.length, 2);
+    assert.equal(askCalls, 0);
+    assert.equal(result.suggestion, 'run the tests');
+    assert.equal(result.source, 'direct_http');
+  }
+});
+
+test('direct HTTP 400 without thinkingOffFields does not retry and falls back to askOneShot', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  const cwd = makeDir(t, 'followup-proj-');
+  writeQwenSettings(
+    cwd,
+    directSettings({
+      modelId: 'gpt-4o-mini',
+      baseUrl: 'https://api.openai.com/v1',
+      envKey: 'OPENAI_API_KEY',
+      envValue: 'sk-openai-real',
+    })
+  );
+  let fetchCalls = 0;
+  let askCalls = 0;
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-no-retry',
+    promptId: 'p-no-retry',
+    lastUserPrompt: 'fix bug',
+    lastAssistantText: 'Fixed.',
+    cwd,
+    homeDir,
+    fetchFn: async (url, options) => {
+      fetchCalls += 1;
+      const body = JSON.parse(options.body);
+      assert.equal(body.thinking, undefined);
+      assert.equal(body.enable_thinking, undefined);
+      return jsonResponse(400, { error: { message: 'bad request' } });
+    },
+    askFn: async () => {
+      askCalls += 1;
+      return '运行测试';
+    },
+  });
+  assert.equal(fetchCalls, 1);
+  assert.equal(askCalls, 1);
+  assert.equal(result.suggestion, '运行测试');
+  assert.equal(result.source, 'sdk_oneshot');
+});
+
+test('direct HTTP network/5xx/auth/retry failures fall back to askOneShot with sdk_oneshot', async (t) => {
+  const scenarios = [
+    { name: 'network', fetchFn: async () => { throw new Error('ECONNREFUSED'); }, expectedFetchCalls: 1 },
+    { name: '500', fetchFn: async () => jsonResponse(500, { error: 'boom' }), expectedFetchCalls: 1 },
+    { name: '401', fetchFn: async () => jsonResponse(401, { error: 'unauthorized' }), expectedFetchCalls: 1 },
+    { name: '400-retry-failed', fetchFn: async () => jsonResponse(400, { error: 'bad' }), expectedFetchCalls: 2 },
+  ];
+  for (const scenario of scenarios) {
+    const homeDir = makeDir(t, 'followup-home-');
+    const cwd = makeDir(t, 'followup-proj-');
+    writeQwenSettings(cwd, directSettings({ envValue: 'sk-real-key' }));
+    let fetchCalls = 0;
+    let askCalls = 0;
+    const result = await generateFollowupSuggestion({
+      sessionId: `sess-fallback-${scenario.name}`,
+      promptId: `p-fallback-${scenario.name}`,
+      lastUserPrompt: 'fix bug',
+      lastAssistantText: 'Fixed.',
+      cwd,
+      homeDir,
+      fetchFn: async (url, options) => {
+        fetchCalls += 1;
+        return scenario.fetchFn(url, options);
+      },
+      askFn: async () => {
+        askCalls += 1;
+        return '运行测试';
+      },
+    });
+    assert.equal(fetchCalls, scenario.expectedFetchCalls, scenario.name);
+    assert.equal(askCalls, 1, scenario.name);
+    assert.equal(result.suggestion, '运行测试', scenario.name);
+    assert.equal(result.source, 'sdk_oneshot', scenario.name);
+    assert.equal(result.filterReason, null, scenario.name);
+  }
+});
+
+test('__setDirectFetchForTests injects the direct lane fetch stub', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  const cwd = makeDir(t, 'followup-proj-');
+  writeQwenSettings(cwd, directSettings({ envValue: 'sk-real-key' }));
+  t.after(() => __setDirectFetchForTests(null));
+  __setDirectFetchForTests(async () => jsonResponse(200, {
+    choices: [{ message: { content: '运行单元测试' } }],
+  }));
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-direct-hook',
+    promptId: 'p-direct-hook',
+    lastUserPrompt: 'fix bug',
+    lastAssistantText: 'Fixed.',
+    cwd,
+    homeDir,
+    askFn: async () => 'should not run',
+  });
+  assert.equal(result.suggestion, '运行单元测试');
+  assert.equal(result.source, 'direct_http');
+});
+
+test('non-chat protocols (qwen-oauth, anthropic, gemini, vertex-ai, responses) skip direct HTTP and use askOneShot', async (t) => {
+  const cases = [
+    {
+      name: 'qwen-oauth',
+      model: 'qwen3-coder-plus',
+      settings: {
+        ui: { enableFollowupSuggestions: true },
+        security: { auth: { selectedType: 'qwen-oauth' } },
+        model: { name: 'qwen3-coder-plus', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+        env: { OPENAI_API_KEY: 'sk-should-not-be-used' },
+      },
+    },
+    {
+      name: 'anthropic',
+      model: 'claude-sonnet',
+      settings: {
+        ui: { enableFollowupSuggestions: true },
+        security: { auth: { selectedType: 'anthropic' } },
+        fastModel: 'claude-sonnet',
+        modelProviders: { anthropic: [{ id: 'claude-sonnet', baseUrl: 'https://api.anthropic.com', envKey: 'ANTHROPIC_API_KEY' }] },
+        env: { ANTHROPIC_API_KEY: 'sk-ant-real' },
+      },
+    },
+    {
+      name: 'gemini',
+      model: 'gemini-2.5-pro',
+      settings: {
+        ui: { enableFollowupSuggestions: true },
+        security: { auth: { selectedType: 'gemini' } },
+        fastModel: 'gemini-2.5-pro',
+        modelProviders: { gemini: [{ id: 'gemini-2.5-pro', baseUrl: 'https://generativelanguage.googleapis.com', envKey: 'GEMINI_API_KEY' }] },
+        env: { GEMINI_API_KEY: 'sk-gemini-real' },
+      },
+    },
+    {
+      name: 'vertex-ai',
+      model: 'gemini-2.5-pro',
+      settings: {
+        ui: { enableFollowupSuggestions: true },
+        security: { auth: { selectedType: 'vertex-ai' } },
+        fastModel: 'gemini-2.5-pro',
+        modelProviders: { 'vertex-ai': [{ id: 'gemini-2.5-pro', baseUrl: 'https://aiplatform.googleapis.com', envKey: 'VERTEX_KEY' }] },
+        env: { VERTEX_KEY: 'sk-vertex-real' },
+      },
+    },
+    {
+      name: 'responses-wireApi',
+      model: 'deepseek-chat',
+      settings: directSettings({ wireApi: 'responses', envValue: 'sk-real-key' }),
+    },
+    {
+      name: 'openai-responses-bucket',
+      model: 'gpt-5-mini',
+      settings: {
+        ui: { enableFollowupSuggestions: true },
+        security: { auth: { selectedType: 'openai-responses' } },
+        fastModel: 'gpt-5-mini',
+        modelProviders: { 'openai-responses': [{ id: 'gpt-5-mini', baseUrl: 'https://api.openai.com/v1', envKey: 'OPENAI_API_KEY' }] },
+        env: { OPENAI_API_KEY: 'sk-openai-real' },
+      },
+    },
+  ];
+
+  for (const testCase of cases) {
+    const homeDir = makeDir(t, 'followup-home-');
+    const cwd = makeDir(t, 'followup-proj-');
+    writeQwenSettings(cwd, testCase.settings);
+    let fetchCalls = 0;
+    let askCalls = 0;
+    const result = await generateFollowupSuggestion({
+      sessionId: `sess-proto-${testCase.name}`,
+      promptId: `p-proto-${testCase.name}`,
+      lastUserPrompt: 'fix bug',
+      lastAssistantText: 'Fixed.',
+      model: testCase.model,
+      cwd,
+      homeDir,
+      fetchFn: async () => {
+        fetchCalls += 1;
+        return jsonResponse(200, { choices: [{ message: { content: 'wrong path' } }] });
+      },
+      askFn: async () => {
+        askCalls += 1;
+        return '运行测试';
+      },
+    });
+    assert.equal(fetchCalls, 0, `${testCase.name} must not use direct HTTP`);
+    assert.equal(askCalls, 1, `${testCase.name} must use askOneShot`);
+    assert.equal(result.suggestion, '运行测试', testCase.name);
+    assert.equal(result.source, 'sdk_oneshot', testCase.name);
+  }
+});
+
+test('direct API key priority is project env > user env > process.env and placeholders are rejected', async (t) => {
+  const envKey = 'QWENMATE_FOLLOWUP_TEST_API_KEY';
+  const original = process.env[envKey];
+  try {
+    const homeDir = makeDir(t, 'followup-home-');
+    const cwd = makeDir(t, 'followup-proj-');
+    const userSettings = directSettings({
+      envKey,
+      envValue: 'user-env-key',
+      baseUrl: 'https://api.deepseek.com',
+    });
+    writeQwenSettings(homeDir, userSettings);
+    writeQwenSettings(cwd, { env: { [envKey]: 'project-env-key' } });
+    process.env[envKey] = 'process-env-key';
+
+    const seenKeys = [];
+    const fetchFn = async (url, options) => {
+      seenKeys.push(options.headers.Authorization);
+      return jsonResponse(200, { choices: [{ message: { content: 'run the tests' } }] });
+    };
+    const baseParams = {
+      sessionId: 'sess-priority',
+      lastUserPrompt: 'fix bug',
+      lastAssistantText: 'Fixed.',
+      model: 'deepseek-chat',
+      cwd,
+      homeDir,
+      fetchFn,
+      askFn: async () => 'run the tests',
+    };
+
+    let result = await generateFollowupSuggestion({ ...baseParams, promptId: 'p-priority-1' });
+    assert.equal(result.source, 'direct_http');
+    assert.equal(seenKeys.at(-1), 'Bearer project-env-key');
+
+    writeQwenSettings(cwd, { env: { [envKey]: `\${${envKey}}` } });
+    result = await generateFollowupSuggestion({ ...baseParams, promptId: 'p-priority-2' });
+    assert.equal(result.source, 'direct_http');
+    assert.equal(seenKeys.at(-1), 'Bearer user-env-key');
+
+    writeQwenSettings(homeDir, { ...userSettings, env: { [envKey]: 'your-api-key-here' } });
+    result = await generateFollowupSuggestion({ ...baseParams, promptId: 'p-priority-3' });
+    assert.equal(result.source, 'direct_http');
+    assert.equal(seenKeys.at(-1), 'Bearer process-env-key');
+
+    process.env[envKey] = 'sk-...';
+    const keysBefore = seenKeys.length;
+    let asks = 0;
+    result = await generateFollowupSuggestion({
+      ...baseParams,
+      promptId: 'p-priority-4',
+      askFn: async () => {
+        asks += 1;
+        return 'run the tests';
+      },
+    });
+    assert.equal(seenKeys.length, keysBefore, 'placeholder key must not trigger direct HTTP');
+    assert.equal(asks, 1);
+    assert.equal(result.source, 'sdk_oneshot');
+  } finally {
+    if (original === undefined) {
+      delete process.env[envKey];
+    } else {
+      process.env[envKey] = original;
+    }
+  }
+});
+
+test('direct target model follows fastModel > session model > settings.model.name', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  const cwd = makeDir(t, 'followup-proj-');
+  const baseUrl = 'https://api.deepseek.com';
+  const settings = {
+    ui: { enableFollowupSuggestions: true },
+    security: { auth: { selectedType: 'openai' } },
+    model: { name: 'm-name', baseUrl },
+    modelProviders: {
+      openai: ['m-fast', 'm-session', 'm-name'].map((id) => ({
+        id,
+        name: id,
+        baseUrl,
+        envKey: 'DEEPSEEK_API_KEY',
+      })),
+    },
+    env: { DEEPSEEK_API_KEY: 'sk-real-key' },
+  };
+  const seenModels = [];
+  const common = {
+    homeDir,
+    cwd,
+    lastUserPrompt: 'fix bug',
+    lastAssistantText: 'Fixed.',
+    fetchFn: async (url, options) => {
+      seenModels.push(JSON.parse(options.body).model);
+      return jsonResponse(200, { choices: [{ message: { content: 'run the tests' } }] });
+    },
+    askFn: async () => 'should not run',
+  };
+
+  writeQwenSettings(cwd, { ...settings, fastModel: 'm-fast' });
+  let result = await generateFollowupSuggestion({ ...common, sessionId: 'sess-order-1', promptId: 'p-order-1', model: 'm-session' });
+  assert.equal(result.source, 'direct_http');
+  assert.equal(seenModels.at(-1), 'm-fast');
+
+  writeQwenSettings(cwd, settings);
+  result = await generateFollowupSuggestion({ ...common, sessionId: 'sess-order-2', promptId: 'p-order-2', model: 'm-session' });
+  assert.equal(result.source, 'direct_http');
+  assert.equal(seenModels.at(-1), 'm-session');
+
+  result = await generateFollowupSuggestion({ ...common, sessionId: 'sess-order-3', promptId: 'p-order-3', model: null });
+  assert.equal(result.source, 'direct_http');
+  assert.equal(seenModels.at(-1), 'm-name');
+});
+
+// ---------------------------------------------------------------------------
+// <think> stripping + title stagger
+// ---------------------------------------------------------------------------
+
+test('parseSuggestionResponse strips closed and unclosed <think> blocks before parsing', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  writeQwenSettings(homeDir, { ui: { enableFollowupSuggestions: true } });
+  const cases = [
+    ['<think>plan the answer</think>run the tests', 'run the tests', null],
+    ['<THINK>multi\nline</THINK>\n  run the tests', 'run the tests', null],
+    ['run the tests<think>unclosed tail reasoning', 'run the tests', null],
+    ['<think>reasoning only, nothing after', null, 'empty'],
+    ['<think>a</think><think>b</think>{"suggestion":"run the tests"}', 'run the tests', null],
+  ];
+  for (let i = 0; i < cases.length; i += 1) {
+    const [raw, expected, expectedReason] = cases[i];
+    const result = await generateFollowupSuggestion({
+      sessionId: `sess-think-${i}`,
+      promptId: `p-think-${i}`,
+      lastUserPrompt: 'fix bug',
+      lastAssistantText: 'Fixed.',
+      homeDir,
+      askFn: async () => raw,
+    });
+    if (expected) {
+      assert.equal(result.suggestion, expected, `case ${i}`);
+      assert.equal(result.filterReason, null, `case ${i}`);
+    } else {
+      assert.equal(result.suggestion, null, `case ${i}`);
+      assert.equal(result.filterReason, expectedReason || 'empty', `case ${i}`);
+    }
+    assert.equal(result.source, 'sdk_oneshot', `case ${i}`);
+    assert.ok(Number.isFinite(result.latencyMs), `case ${i}`);
+  }
+});
+
+test('askOneShot fallback staggers behind an in-flight title generation for the same session', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  writeQwenSettings(homeDir, { ui: { enableFollowupSuggestions: true } });
+  resetTitleTriggerStateForTests();
+  t.after(() => resetTitleTriggerStateForTests());
+
+  let releaseTitle;
+  const titleGate = new Promise((resolve) => {
+    releaseTitle = resolve;
+  });
+  const titlePromise = maybeGenerateSessionTitle(
+    'fix parser',
+    'sess-stagger',
+    null,
+    'deepseek-chat',
+    async () => {
+      await titleGate;
+      return true;
+    }
+  );
+  assert.equal(isSessionTitleInFlight('sess-stagger'), true);
+
+  let askCalls = 0;
+  let askAt = 0;
+  const startedAt = Date.now();
+  const suggestionPromise = generateFollowupSuggestion({
+    sessionId: 'sess-stagger',
+    promptId: 'p-stagger',
+    lastUserPrompt: 'fix parser',
+    lastAssistantText: 'Fixed.',
+    model: 'deepseek-chat',
+    homeDir,
+    askFn: async () => {
+      askCalls += 1;
+      askAt = Date.now();
+      return 'run the tests';
+    },
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(askCalls, 0, 'must wait while title generation is in flight');
+
+  releaseTitle();
+  await titlePromise;
+  const result = await suggestionPromise;
+
+  assert.equal(askCalls, 1);
+  assert.ok(askAt - startedAt >= 100, 'ask must have been delayed behind the title');
+  assert.equal(result.suggestion, 'run the tests');
+  assert.equal(result.source, 'sdk_oneshot');
+  assert.equal(isSessionTitleInFlight('sess-stagger'), false);
+});
+
+test('title stagger waits at most TITLE_STAGGER_MAX_WAIT_MS (2500ms)', async (t) => {
+  const homeDir = makeDir(t, 'followup-home-');
+  writeQwenSettings(homeDir, { ui: { enableFollowupSuggestions: true } });
+  resetTitleTriggerStateForTests();
+  t.after(() => resetTitleTriggerStateForTests());
+
+  let releaseTitle;
+  const titleGate = new Promise((resolve) => {
+    releaseTitle = resolve;
+  });
+  const titlePromise = maybeGenerateSessionTitle(
+    'fix parser',
+    'sess-stagger-cap',
+    null,
+    'deepseek-chat',
+    async () => {
+      await titleGate;
+      return true;
+    }
+  );
+  assert.equal(isSessionTitleInFlight('sess-stagger-cap'), true);
+
+  let askCalls = 0;
+  const startedAt = Date.now();
+  const result = await generateFollowupSuggestion({
+    sessionId: 'sess-stagger-cap',
+    promptId: 'p-stagger-cap',
+    lastUserPrompt: 'fix parser',
+    lastAssistantText: 'Fixed.',
+    homeDir,
+    askFn: async () => {
+      askCalls += 1;
+      return 'run the tests';
+    },
+  });
+  const waited = Date.now() - startedAt;
+  assert.equal(askCalls, 1);
+  assert.equal(result.source, 'sdk_oneshot');
+  assert.ok(waited >= TITLE_STAGGER_MAX_WAIT_MS - 150, `waited ${waited}ms, expected near ${TITLE_STAGGER_MAX_WAIT_MS}ms`);
+  assert.ok(waited < TITLE_STAGGER_MAX_WAIT_MS + 1500, `waited ${waited}ms, should not exceed the cap by much`);
+  assert.equal(isSessionTitleInFlight('sess-stagger-cap'), true, 'title still running when cap elapsed');
+
+  releaseTitle();
+  await titlePromise;
 });

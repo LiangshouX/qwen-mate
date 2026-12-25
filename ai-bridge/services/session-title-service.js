@@ -631,6 +631,18 @@ export async function maybeGenerateSessionTitle(
 }
 
 /**
+ * Read-only query used by the follow-up suggestion service to detect when a
+ * title generation is running for the same session, so the fallback one-shot
+ * call can stagger behind it instead of competing for a cold CLI process.
+ *
+ * @param {string} sessionId
+ * @returns {boolean}
+ */
+export function isSessionTitleInFlight(sessionId) {
+  return typeof sessionId === 'string' && sessionId.length > 0 && titleInFlightSessions.has(sessionId);
+}
+
+/**
  * Reset the per-session dedupe/throttle state. Exposed for tests.
  */
 export function resetTitleTriggerStateForTests() {

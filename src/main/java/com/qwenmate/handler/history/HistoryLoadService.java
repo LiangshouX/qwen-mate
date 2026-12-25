@@ -9,6 +9,7 @@ import com.qwenmate.cache.SessionIndexManager;
 import com.qwenmate.provider.qwen.QwenHistoryReader;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
@@ -27,11 +28,19 @@ class HistoryLoadService {
     private static final Logger LOG = Logger.getInstance(HistoryLoadService.class);
 
     private final HandlerContext context;
-    private final NodeJsServiceCaller nodeJsServiceCaller;
+    private final HistoryLocalMetadataStore metadataStore;
 
     HistoryLoadService(HandlerContext context, NodeJsServiceCaller nodeJsServiceCaller) {
+        this(context, nodeJsServiceCaller, HistoryLocalMetadataStore.getInstance());
+    }
+
+    /** Test seam: injects an isolated metadata store; no Node.js caller is retained. */
+    HistoryLoadService(HandlerContext context, NodeJsServiceCaller nodeJsServiceCaller,
+                       HistoryLocalMetadataStore metadataStore) {
         this.context = context;
-        this.nodeJsServiceCaller = nodeJsServiceCaller;
+        // nodeJsServiceCaller is kept only for constructor compatibility with HistoryHandler;
+        // history loading merges favorites/titles in-process without spawning Node.js.
+        this.metadataStore = metadataStore;
     }
 
     /**
@@ -146,37 +155,50 @@ class HistoryLoadService {
 
     /**
      * Enhance history data: add favorite info to each session.
+     * Favorites are read in-process through {@link HistoryLocalMetadataStore}
+     * (mtime+size cached), never through a Node.js subprocess.
      */
-    private String enhanceHistoryWithFavorites(String historyJson, String currentProvider) {
+    String enhanceHistoryWithFavorites(String historyJson, String currentProvider) {
         try {
-            // Load favorite data
-            String favoritesJson = nodeJsServiceCaller.callNodeJsFavoritesService("loadFavorites", "");
+            // Load favorite data (pure Java, zero subprocesses)
+            JsonObject favorites = metadataStore.loadFavorites();
 
-            // Parse history data and favorite data
+            // Parse history data
             JsonObject history = new Gson().fromJson(historyJson, JsonObject.class);
-            JsonObject favorites = new Gson().fromJson(favoritesJson, JsonObject.class);
+            if (history == null) {
+                return historyJson;
+            }
 
             // Add favorite info and provider info to each session
             if (history.has("sessions") && history.get("sessions").isJsonArray()) {
                 JsonArray sessions = history.getAsJsonArray("sessions");
                 for (int i = 0; i < sessions.size(); i++) {
-                    JsonObject session = sessions.get(i).getAsJsonObject();
-                    String sessionId = session.get("sessionId").getAsString();
+                    JsonElement sessionElement = sessions.get(i);
+                    if (!sessionElement.isJsonObject()) {
+                        continue;
+                    }
+                    JsonObject session = sessionElement.getAsJsonObject();
+                    String sessionId = stringMember(session, "sessionId");
 
                     // Add provider info
                     session.addProperty("provider", currentProvider);
 
-                    if (favorites.has(sessionId)) {
-                        JsonObject favoriteInfo = favorites.getAsJsonObject(sessionId);
+                    JsonElement favoriteElement = sessionId != null ? favorites.get(sessionId) : null;
+                    if (favoriteElement != null && !favoriteElement.isJsonNull()) {
                         session.addProperty("isFavorited", true);
-                        session.addProperty("favoritedAt", favoriteInfo.get("favoritedAt").getAsLong());
+                        if (favoriteElement.isJsonObject()) {
+                            Long favoritedAt = longMember(favoriteElement.getAsJsonObject(), "favoritedAt");
+                            if (favoritedAt != null) {
+                                session.addProperty("favoritedAt", favoritedAt);
+                            }
+                        }
                     } else {
                         session.addProperty("isFavorited", false);
                     }
                 }
             }
 
-            // Also add favorite data to the history data
+            // Also expose the whole favorites map at the top level (legacy contract)
             history.add("favorites", favorites);
 
             return new Gson().toJson(history);
@@ -188,32 +210,44 @@ class HistoryLoadService {
     }
 
     /**
-     * Enhance history data: add custom titles to each session.
+     * Enhance history data: backfill session titles from the local title store with
+     * priority {@code customTitle > aiTitle > original title}. Only a non-blank
+     * {@code customTitle} marks the session as {@code hasCustomTitle = true}.
      */
-    private String enhanceHistoryWithTitles(String historyJson) {
+    String enhanceHistoryWithTitles(String historyJson) {
         try {
-            // Load title data
-            String titlesJson = nodeJsServiceCaller.callNodeJsTitlesService("loadTitles");
+            // Load title data (pure Java, zero subprocesses)
+            JsonObject titles = metadataStore.loadTitles();
 
-            // Parse history data and title data
+            // Parse history data
             JsonObject history = new Gson().fromJson(historyJson, JsonObject.class);
-            JsonObject titles = new Gson().fromJson(titlesJson, JsonObject.class);
+            if (history == null) {
+                return historyJson;
+            }
 
-            // Add custom title to each session
             if (history.has("sessions") && history.get("sessions").isJsonArray()) {
                 JsonArray sessions = history.getAsJsonArray("sessions");
                 for (int i = 0; i < sessions.size(); i++) {
-                    JsonObject session = sessions.get(i).getAsJsonObject();
-                    String sessionId = session.get("sessionId").getAsString();
-
-                    if (titles.has(sessionId)) {
-                        JsonObject titleInfo = titles.getAsJsonObject(sessionId);
-                        // If a custom title exists, override the original title
-                        if (titleInfo.has("customTitle")) {
-                            String customTitle = titleInfo.get("customTitle").getAsString();
-                            session.addProperty("title", customTitle);
-                            session.addProperty("hasCustomTitle", true);
-                        }
+                    JsonElement sessionElement = sessions.get(i);
+                    if (!sessionElement.isJsonObject()) {
+                        continue;
+                    }
+                    JsonObject session = sessionElement.getAsJsonObject();
+                    String sessionId = stringMember(session, "sessionId");
+                    JsonElement titleElement = sessionId != null ? titles.get(sessionId) : null;
+                    if (titleElement == null || !titleElement.isJsonObject()) {
+                        continue;
+                    }
+                    JsonObject titleInfo = titleElement.getAsJsonObject();
+                    String customTitle = nonBlankStringMember(titleInfo, "customTitle");
+                    if (customTitle != null) {
+                        session.addProperty("title", customTitle);
+                        session.addProperty("hasCustomTitle", true);
+                        continue;
+                    }
+                    String aiTitle = nonBlankStringMember(titleInfo, "aiTitle");
+                    if (aiTitle != null) {
+                        session.addProperty("title", aiTitle);
                     }
                 }
             }
@@ -224,5 +258,30 @@ class HistoryLoadService {
             LOG.warn("[HistoryHandler] 增强标题数据失败，返回原始数据: " + e.getMessage());
             return historyJson;
         }
+    }
+
+    private static String stringMember(JsonObject object, String key) {
+        JsonElement element = object.get(key);
+        if (element != null && element.isJsonPrimitive()) {
+            return element.getAsString();
+        }
+        return null;
+    }
+
+    private static String nonBlankStringMember(JsonObject object, String key) {
+        String value = stringMember(object, key);
+        return value != null && !value.isBlank() ? value : null;
+    }
+
+    private static Long longMember(JsonObject object, String key) {
+        JsonElement element = object.get(key);
+        if (element != null && element.isJsonPrimitive()) {
+            try {
+                return element.getAsLong();
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 }

@@ -85,15 +85,26 @@ class QwenHistoryIndexService {
         }
 
         Map<String, QwenHistoryReader.SessionInfo> bySessionId = new LinkedHashMap<>();
-        SessionIndexManager.ProjectIndex projectIndex = indexManager.readSessionIndex().projects.get(projectPath);
-        SessionIndexManager.UpdateType updateType = indexManager.getUpdateType(projectIndex, primaryChatsDir);
+        SessionIndexManager.ProjectIndex rootIndex = indexManager.readSessionIndex().projects.get(projectPath);
+        Map<String, SessionIndexManager.ProjectIndex> previousSecondaries = secondaryCandidatesOf(rootIndex);
 
-        List<SessionIndexManager.SessionIndexEntry> refreshedEntries = new ArrayList<>();
+        SessionIndexManager.ProjectIndex refreshedPrimary = null;
+        boolean primaryDirty = false;
+        boolean anyDirty = false;
+        Map<String, SessionIndexManager.ProjectIndex> refreshedSecondaries = new LinkedHashMap<>();
+        StringBuilder updateTypes = new StringBuilder();
+
         for (int dirIndex = 0; dirIndex < chatsDirs.size(); dirIndex++) {
             Path chatsDir = chatsDirs.get(dirIndex);
-            boolean indexed = dirIndex == 0;
+            boolean primary = dirIndex == 0;
+            String secondaryKey = primary ? null : secondaryDirKey(chatsDir);
+            SessionIndexManager.ProjectIndex dirIndexEntry =
+                    primary ? rootIndex : previousSecondaries.get(secondaryKey);
+            SessionIndexManager.UpdateType updateType = indexManager.getUpdateType(dirIndexEntry, chatsDir);
             Map<String, SessionIndexManager.SessionIndexEntry> existingById =
-                    indexed && projectIndex != null ? indexEntriesById(projectIndex) : Map.of();
+                    dirIndexEntry != null ? indexEntriesById(dirIndexEntry) : Map.of();
+            List<SessionIndexManager.SessionIndexEntry> refreshedEntries = new ArrayList<>();
+            boolean dirDirty = updateType != SessionIndexManager.UpdateType.NONE;
 
             for (Path file : listSessionFiles(chatsDir)) {
                 String sessionId = sessionIdOf(file);
@@ -102,8 +113,7 @@ class QwenHistoryIndexService {
                 }
                 BasicFileAttributes attrs = readAttributes(file);
                 SessionIndexManager.SessionIndexEntry existing = existingById.get(sessionId);
-                boolean reusable = indexed
-                        && updateType != SessionIndexManager.UpdateType.FULL
+                boolean reusable = updateType != SessionIndexManager.UpdateType.FULL
                         && existing != null
                         && attrs != null
                         && existing.fileLastModified == attrs.lastModifiedTime().toMillis()
@@ -115,32 +125,80 @@ class QwenHistoryIndexService {
                     bySessionId.putIfAbsent(sessionId, toSessionInfo(existing, attrs));
                     continue;
                 }
+                dirDirty = true;
                 SessionIndexManager.SessionIndexEntry entry = indexSession(file, sessionId, attrs);
-                if (indexed && entry != null) {
-                    refreshedEntries.add(entry);
-                }
                 if (entry != null) {
+                    refreshedEntries.add(entry);
                     bySessionId.putIfAbsent(sessionId, toSessionInfo(entry, attrs));
                 }
             }
+
+            if (dirDirty) {
+                SessionIndexManager.ProjectIndex refreshed = new SessionIndexManager.ProjectIndex();
+                // Match SessionIndexManager.getUpdateType's own file count (all *.jsonl,
+                // including non-session files) so unchanged dirs report UpdateType.NONE.
+                refreshed.fileCount = countJsonlFiles(chatsDir);
+                refreshed.lastDirScanTime = System.currentTimeMillis();
+                refreshed.sessions = refreshedEntries;
+                if (primary) {
+                    primaryDirty = true;
+                    refreshedPrimary = refreshed;
+                } else {
+                    refreshedSecondaries.put(secondaryKey, refreshed);
+                }
+                anyDirty = true;
+            } else if (!primary && dirIndexEntry != null) {
+                refreshedSecondaries.put(secondaryKey, dirIndexEntry);
+            }
+            if (dirIndex > 0) {
+                updateTypes.append(',');
+            }
+            updateTypes.append(updateType);
+        }
+        if (!previousSecondaries.isEmpty()
+                && !previousSecondaries.keySet().equals(refreshedSecondaries.keySet())) {
+            // A candidate dir disappeared: drop its persisted entries on the next save.
+            anyDirty = true;
         }
 
-        if (updateType != SessionIndexManager.UpdateType.NONE) {
-            SessionIndexManager.ProjectIndex refreshed = new SessionIndexManager.ProjectIndex();
-            // Match SessionIndexManager.getUpdateType's own file count (all *.jsonl,
-            // including non-session files) so unchanged projects report UpdateType.NONE.
-            refreshed.fileCount = countJsonlFiles(primaryChatsDir);
-            refreshed.lastDirScanTime = System.currentTimeMillis();
-            refreshed.sessions = refreshedEntries;
-            indexManager.saveProjectIndex(projectPath, refreshed);
+        if (anyDirty) {
+            SessionIndexManager.ProjectIndex saved;
+            if (primaryDirty) {
+                saved = refreshedPrimary;
+            } else {
+                saved = new SessionIndexManager.ProjectIndex();
+                saved.fileCount = rootIndex.fileCount;
+                saved.lastDirScanTime = rootIndex.lastDirScanTime;
+                saved.sessions = rootIndex.sessions;
+            }
+            if (!refreshedSecondaries.isEmpty()) {
+                saved.secondaryCandidates = refreshedSecondaries;
+            }
+            indexManager.saveProjectIndex(projectPath, saved);
         }
 
         List<QwenHistoryReader.SessionInfo> sessions = new ArrayList<>(bySessionId.values());
         sessions.sort(Comparator.comparingLong((QwenHistoryReader.SessionInfo info) -> info.lastTimestamp).reversed());
         SessionIndexCache.getInstance().updateSessionCache(projectPath, primaryChatsDir, sessions);
         LOG.info("[QwenHistoryIndexService] Project " + projectPath + ": " + sessions.size()
-                + " sessions (updateType=" + updateType + ")");
+                + " sessions (updateType=" + updateTypes + ")");
         return sessions;
+    }
+
+    private static Map<String, SessionIndexManager.ProjectIndex> secondaryCandidatesOf(
+            SessionIndexManager.ProjectIndex rootIndex
+    ) {
+        if (rootIndex == null || rootIndex.secondaryCandidates == null) {
+            return Map.of();
+        }
+        return rootIndex.secondaryCandidates;
+    }
+
+    /** Stable key for a secondary candidate chats dir: its sanitized project dir name. */
+    private static String secondaryDirKey(Path chatsDir) {
+        Path projectDir = chatsDir != null ? chatsDir.getParent() : null;
+        Path name = projectDir != null ? projectDir.getFileName() : null;
+        return name != null ? name.toString() : String.valueOf(chatsDir);
     }
 
     /**

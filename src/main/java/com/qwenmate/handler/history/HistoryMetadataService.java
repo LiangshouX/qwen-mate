@@ -50,6 +50,8 @@ class HistoryMetadataService {
 
             } catch (Exception e) {
                 LOG.error("[HistoryHandler] 切换收藏状态失败: " + e.getMessage(), e);
+            } finally {
+                invalidateLocalMetadata();
             }
         });
     }
@@ -98,6 +100,7 @@ class HistoryMetadataService {
                     context.executeJavaScriptQueued(jsCode);
                 });
             } finally {
+                invalidateLocalMetadata();
                 titleFileLock.unlock();
             }
         });
@@ -116,8 +119,22 @@ class HistoryMetadataService {
             } catch (Exception e) {
                 LOG.warn("[HistoryHandler] Failed to delete orphaned title: " + e.getMessage());
             } finally {
+                invalidateLocalMetadata();
                 titleFileLock.unlock();
             }
         });
+    }
+
+    /**
+     * Drops the pure-Java metadata cache after a write so the next history load
+     * observes the updated favorites/titles immediately (even when the filesystem
+     * timestamp granularity would keep mtime+size unchanged).
+     */
+    private static void invalidateLocalMetadata() {
+        try {
+            HistoryLocalMetadataStore.getInstance().invalidate();
+        } catch (RuntimeException e) {
+            LOG.debug("[HistoryHandler] Failed to invalidate local metadata cache: " + e.getMessage());
+        }
     }
 }

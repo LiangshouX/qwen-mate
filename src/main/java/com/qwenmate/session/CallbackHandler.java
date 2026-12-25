@@ -169,6 +169,15 @@ public class CallbackHandler {
     }
 
     /**
+     * Notify of a ghost follow-up suggestion payload for this session instance.
+     */
+    public void notifyFollowupSuggestion(String payload) {
+        if (callback != null) {
+            callback.onFollowupSuggestion(payload);
+        }
+    }
+
+    /**
      * Notify of history page metadata (for pagination).
      */
     public void notifyQwenMateHistoryPageInfo(String sessionId, int fromTurn, int totalTurns, boolean hasMore, boolean cursorReset, String sessionTitle) {

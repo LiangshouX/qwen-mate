@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -59,6 +61,13 @@ public class QwenHistoryReader {
     private final Gson gson = new Gson();
     private final QwenHistoryIndexService indexService;
 
+    /** In-flight prewarm tasks keyed by resolved qwen home + normalized project path. */
+    private static final ConcurrentHashMap<String, CompletableFuture<Void>> PREWARM_IN_FLIGHT =
+            new ConcurrentHashMap<>();
+
+    /** Test seam: invoked at the start of the async prewarm task (before reading). */
+    static volatile Runnable prewarmTestHook;
+
     private static Path defaultQwenHome() {
         return Paths.get(NodeDetector.resolveHomeForFileOps(), QWEN_DIR);
     }
@@ -74,6 +83,61 @@ public class QwenHistoryReader {
     /** Test seam: keeps the durable index inside the fixture directory. */
     QwenHistoryReader(Path qwenHome, SessionIndexManager indexManager) {
         this.indexService = new QwenHistoryIndexService(qwenHome, indexManager);
+    }
+
+    /**
+     * Idempotent, single-flight background warm-up of one project's session list.
+     *
+     * <p>Concurrent calls for the same normalized project path share the in-flight
+     * future; the entry is removed once the run finishes so a later call (e.g. after a
+     * deep search) can warm the refreshed index again. Never throws: failures are
+     * swallowed and the returned future completes normally.</p>
+     *
+     * @param projectPath project working directory
+     * @return future completed when the warm-up run for this path finishes
+     */
+    public CompletableFuture<Void> prewarmProjectSessionsAsync(String projectPath) {
+        if (projectPath == null || projectPath.isBlank()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        String key = prewarmKey(projectPath);
+        CompletableFuture<Void> existing = PREWARM_IN_FLIGHT.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        CompletableFuture<Void> created = new CompletableFuture<>();
+        CompletableFuture<Void> raced = PREWARM_IN_FLIGHT.putIfAbsent(key, created);
+        if (raced != null) {
+            return raced;
+        }
+        CompletableFuture.runAsync(() -> {
+            try {
+                Runnable hook = prewarmTestHook;
+                if (hook != null) {
+                    hook.run();
+                }
+                indexService.readProjectSessions(projectPath);
+            } catch (Throwable t) {
+                LOG.debug("[QwenHistoryReader] Prewarm skipped for " + projectPath + ": " + t.getMessage());
+            } finally {
+                PREWARM_IN_FLIGHT.remove(key, created);
+                created.complete(null);
+            }
+        });
+        return created;
+    }
+
+    /** Normalizes the project path for prewarm de-duplication (slashes / case / trailing slash). */
+    private String prewarmKey(String projectPath) {
+        String normalized = projectPath.trim().replace('\\', '/');
+        while (normalized.length() > 1 && normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if (normalized.length() >= 2 && normalized.charAt(1) == ':') {
+            normalized = normalized.toLowerCase(Locale.ROOT);
+        }
+        String home = indexService.qwenHome().toAbsolutePath().normalize().toString();
+        return home + "\n" + normalized;
     }
 
     /** One session's summary row for the history panel. */

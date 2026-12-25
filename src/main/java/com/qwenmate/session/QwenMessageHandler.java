@@ -41,9 +41,10 @@ public class QwenMessageHandler implements MessageCallback {
     private final MessageMerger messageMerger = new MessageMerger();
 
     /**
-     * Frontend sinks for ghost follow-up suggestions ({@code window.onFollowupSuggestion}),
-     * registered by open chat windows. Kept outside the session callback adapter so the
-     * suggestion can be delivered from the stdout marker without widening that interface.
+     * Legacy static listeners for ghost follow-up suggestions. Production chat windows
+     * now receive suggestions through their per-session callback
+     * ({@link QwenMateSession.SessionCallback#onFollowupSuggestion(String)}); this list is
+     * retained only for backward compatibility with existing tests.
      */
     private static final List<Consumer<String>> FOLLOWUP_SUGGESTION_LISTENERS = new CopyOnWriteArrayList<>();
 
@@ -279,9 +280,11 @@ public class QwenMessageHandler implements MessageCallback {
     }
 
     /**
-     * Deliver a ghost follow-up suggestion payload to the frontend listeners
-     * ({@code window.onFollowupSuggestion(escapedJson)}). Respects the persisted switch and
-     * deduplicates duplicate deliveries within one turn.
+     * Deliver a ghost follow-up suggestion payload to the bound session callback
+     * (instance-level window delivery, {@code window.onFollowupSuggestion(escapedJson)}).
+     * The legacy static listener list is still notified for backward compatibility
+     * with existing tests, but chat windows no longer subscribe to it.
+     * Respects the persisted switch and deduplicates duplicate deliveries within one turn.
      */
     private void handleFollowupSuggestion(String content) {
         if (content == null || content.trim().isEmpty()) {
@@ -295,6 +298,7 @@ public class QwenMessageHandler implements MessageCallback {
         }
         followupSuggestionDeliveredThisTurn = true;
         String payload = content.trim();
+        callbackHandler.notifyFollowupSuggestion(payload);
         for (Consumer<String> listener : FOLLOWUP_SUGGESTION_LISTENERS) {
             try {
                 listener.accept(payload);

@@ -910,7 +910,7 @@ public class QwenSDKBridge extends BaseSDKBridge {
                                 }
                                 return;
                             }
-                            lineBuffer.append(line);
+                            lineBuffer.append(line).append('\n');
                         }
 
                         @Override
@@ -925,35 +925,71 @@ public class QwenSDKBridge extends BaseSDKBridge {
 
                         @Override
                         public void onComplete(boolean success) {
-                            if (delivered || !success || lineBuffer.length() == 0) {
-                                return;
-                            }
-                            try {
-                                JsonObject obj = gson.fromJson(lineBuffer.toString().trim(), JsonObject.class);
-                                if (obj == null || !obj.has("suggestion") || obj.get("suggestion").isJsonNull()) {
-                                    return;
+                            JsonObject obj = null;
+                            String trimmed = lineBuffer.toString().trim();
+                            if (!trimmed.isEmpty()) {
+                                try {
+                                    obj = gson.fromJson(trimmed, JsonObject.class);
+                                } catch (Exception ignored) {
+                                    obj = null; // Non-JSON command output — nothing to forward.
                                 }
+                            }
+                            if (!delivered && success && obj != null
+                                    && obj.has("suggestion") && !obj.get("suggestion").isJsonNull()
+                                    && obj.get("suggestion").isJsonPrimitive()) {
                                 String suggestion = obj.get("suggestion").getAsString();
-                                if (suggestion == null || suggestion.isBlank()) {
-                                    return;
+                                if (suggestion != null && !suggestion.isBlank()) {
+                                    JsonObject payload = new JsonObject();
+                                    if (sessionId != null && !sessionId.isEmpty()) {
+                                        payload.addProperty("sessionId", sessionId);
+                                    }
+                                    payload.addProperty("suggestion", suggestion);
+                                    if (obj.has("promptId") && !obj.get("promptId").isJsonNull()) {
+                                        payload.add("promptId", obj.get("promptId"));
+                                    }
+                                    delivered = true;
+                                    callback.onMessage("followup_suggestion", gson.toJson(payload));
                                 }
-                                JsonObject payload = new JsonObject();
-                                if (sessionId != null && !sessionId.isEmpty()) {
-                                    payload.addProperty("sessionId", sessionId);
-                                }
-                                payload.addProperty("suggestion", suggestion);
-                                if (obj.has("promptId") && !obj.get("promptId").isJsonNull()) {
-                                    payload.add("promptId", obj.get("promptId"));
-                                }
-                                callback.onMessage("followup_suggestion", gson.toJson(payload));
-                            } catch (Exception ignored) {
-                                // Non-JSON command output — nothing to forward.
                             }
+                            // Single-line redacted telemetry: never includes prompt text or credentials.
+                            String source = followupEnvelopeField(obj, "source", "none");
+                            String latencyMs = followupEnvelopeField(obj, "latencyMs", "0");
+                            String filterReason = followupEnvelopeField(
+                                    obj, "filterReason", success ? "none" : "dispatch_failed");
+                            LOG.info("[Qwen][Followup] sessionId=" + sanitizeFollowupLogValue(sessionId, "none")
+                                    + " source=" + source
+                                    + " latencyMs=" + latencyMs
+                                    + " delivered=" + delivered
+                                    + " filterReason=" + filterReason);
                         }
                     });
         } catch (Exception e) {
             LOG.debug("[Qwen] generateFollowupSuggestion dispatch skipped: " + e.getMessage());
         }
+    }
+
+    /** Reads one sanitized scalar out of the follow-up result envelope for logging. */
+    private static String followupEnvelopeField(JsonObject obj, String key, String fallback) {
+        if (obj == null || !obj.has(key)) {
+            return fallback;
+        }
+        JsonElement value = obj.get(key);
+        if (value == null || value.isJsonNull() || !value.isJsonPrimitive()) {
+            return fallback;
+        }
+        return sanitizeFollowupLogValue(value.getAsString(), fallback);
+    }
+
+    /** Collapses whitespace/newlines and bounds length so the log stays single-line and redacted. */
+    private static String sanitizeFollowupLogValue(String value, String fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        String cleaned = value.replaceAll("[\\r\\n\\t]+", "_").trim();
+        if (cleaned.isEmpty()) {
+            return fallback;
+        }
+        return cleaned.length() > 80 ? cleaned.substring(0, 80) + "..." : cleaned;
     }
 
     /**
