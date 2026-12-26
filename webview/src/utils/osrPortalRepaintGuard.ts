@@ -9,9 +9,17 @@ export const OSR_REPAINT_ON_UNMOUNT_ATTR = 'data-osr-repaint-on-unmount';
  * word-boundary match keeps the whole hyphenated token together so e.g.
  * `confirm-dialog-overlay`, `qm-view-overlay`, `context-menu`, or
  * `preview-backdrop` all qualify.
+ *
+ * Unmount-triggered floating layers are matched precisely: `popover`,
+ * `popconfirm`, `selector-dropdown` and `dropdown-menu` are conditionally
+ * mounted on click and would otherwise leave a stale OSR framebuffer region.
+ * `tooltip` and a bare `menu` are deliberately NOT matched — always-present
+ * `:hover` tooltips (`.token-tooltip`, `.copy-tooltip`) and sidebar rows
+ * (`.settings-menu-item`) would otherwise trigger high-frequency micro-repaints
+ * on ordinary pointer movement.
  */
 const OVERLAY_CLASS_RE =
-  /\b[\w-]*(?:overlay|dialog|modal|backdrop|context-menu|preview)[\w-]*\b/i;
+  /\b[\w-]*(?:overlay|dialog|modal|backdrop|context-menu|preview|popover|popconfirm|selector-dropdown|dropdown-menu)[\w-]*\b/i;
 
 function hasOverlaySemantics(element: Element): boolean {
   if (element.hasAttribute(OSR_REPAINT_ON_UNMOUNT_ATTR)) return true;

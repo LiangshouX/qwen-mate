@@ -36,11 +36,23 @@ public class WebviewWatchdog {
      * before a still-unpublished first OSR frame is treated as stalled and self-healed.
      */
     static final long FIRST_FRAME_READY_VISIBLE_TIMEOUT_MS = 8_000L;
+    /**
+     * Second-stage escalation threshold: when the 8s self-heal did not land a first OSR
+     * frame either, a visible, non-streaming, still-unpublished OSR page is reloaded once
+     * per page lifecycle.
+     */
+    static final long FIRST_FRAME_ESCALATION_RELOAD_TIMEOUT_MS = 25_000L;
 
     private volatile boolean hasPublishedFirstFrame = false;
     private volatile long frontendReadyAtMs = 0L;
     private final AtomicBoolean firstFrameSelfHealTriggered = new AtomicBoolean();
+    // Deliberately NOT reset by markFrontendReady(): an automatic reload re-announces
+    // readiness, so resetting here would loop the escalation forever. Only a published
+    // first frame or an explicit manual restart restores the escalation budget.
+    private final AtomicBoolean firstFrameReloadEscalated = new AtomicBoolean();
     private volatile Runnable onFirstFrameSelfHeal = () -> { };
+    /** Whether the active browser renders off-screen (OSR). Defaults to true for legacy tests. */
+    private volatile BooleanSupplier osrModeCheck = () -> true;
 
     private volatile long lastHeartbeatAtMs;
     private volatile long lastRafAtMs;
@@ -233,6 +245,7 @@ public class WebviewWatchdog {
     public void markFirstFramePublished() {
         hasPublishedFirstFrame = true;
         firstFrameSelfHealTriggered.set(false);
+        firstFrameReloadEscalated.set(false);
     }
 
     /** Whether the current frontend page has published at least one full first frame. */
@@ -245,9 +258,24 @@ public class WebviewWatchdog {
         this.onFirstFrameSelfHeal = onFirstFrameSelfHeal != null ? onFirstFrameSelfHeal : () -> { };
     }
 
+    /**
+     * Gate the OSR first-frame monitor (8s self-heal and 25s single reload escalation).
+     * Windowed (non-OSR) JCEF never publishes an OSR frame, so callers inject a check
+     * that reports whether the current browser is off-screen rendered. A null supplier
+     * restores the default (monitor enabled) used by standalone watchdog tests.
+     */
+    public void setOsrModeCheck(BooleanSupplier osrModeCheck) {
+        this.osrModeCheck = osrModeCheck != null ? osrModeCheck : () -> true;
+    }
+
     /** Visible-duration threshold used by the first-frame self-heal monitor (test seam). */
     static long firstFrameReadyVisibleTimeoutMs() {
         return FIRST_FRAME_READY_VISIBLE_TIMEOUT_MS;
+    }
+
+    /** Reload-escalation threshold used by the OSR first-frame monitor (test seam). */
+    static long firstFrameEscalationReloadTimeoutMs() {
+        return FIRST_FRAME_ESCALATION_RELOAD_TIMEOUT_MS;
     }
 
     /** Give an activated tab one heartbeat window before evaluating stale metadata. */
@@ -266,8 +294,17 @@ public class WebviewWatchdog {
     public void resetForManualRestart() {
         hasPublishedFirstFrame = false;
         firstFrameSelfHealTriggered.set(false);
+        firstFrameReloadEscalated.set(false);
         resetRecoveryState();
         resetTimestamps();
+    }
+
+    private boolean osrModeEnabled() {
+        try {
+            return osrModeCheck.getAsBoolean();
+        } catch (RuntimeException | LinkageError e) {
+            return true;
+        }
     }
 
     void checkHealth() {
@@ -286,7 +323,9 @@ public class WebviewWatchdog {
 
         // First-frame monitor: frontend is ready and the window has been visible for 8s
         // without any published OSR frame -> log a WARN and trigger one surface refresh.
-        if (frontendReady && !hasPublishedFirstFrame && frontendReadyAtMs > 0) {
+        // Windowed (non-OSR) browsers are gated out here: they publish through the
+        // windowed surface refresh path and would only produce false first-frame alarms.
+        if (osrModeEnabled() && frontendReady && !hasPublishedFirstFrame && frontendReadyAtMs > 0) {
             long readyAgeMs = now - frontendReadyAtMs;
             if (readyAgeMs >= FIRST_FRAME_READY_VISIBLE_TIMEOUT_MS
                     && firstFrameSelfHealTriggered.compareAndSet(false, true)) {
@@ -298,6 +337,18 @@ public class WebviewWatchdog {
                 } catch (RuntimeException e) {
                     LOG.debug("[WebviewWatchdog] First-frame self-heal trigger failed: " + e.getMessage(), e);
                 }
+            }
+            // Second stage: the surface-refresh self-heal did not land a first OSR frame
+            // either. After 25s of visible readiness without active streaming, escalate
+            // ONCE per page lifecycle to reloadWebview. The escalation lock survives
+            // markFrontendReady() so the automatic reload cannot re-arm this branch.
+            if (readyAgeMs >= FIRST_FRAME_ESCALATION_RELOAD_TIMEOUT_MS
+                    && !streamActiveCheck.isStreamActive()
+                    && firstFrameReloadEscalated.compareAndSet(false, true)) {
+                LOG.warn("[WebviewWatchdog] First OSR frame still unpublished after " + readyAgeMs
+                        + "ms; escalating once to reloadWebview");
+                lastRecoveryAtMs = now;
+                recoveryExecutor.accept(onReloadWebview);
             }
         }
 

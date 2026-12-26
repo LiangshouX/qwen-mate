@@ -3,6 +3,7 @@ package com.qwenmate.usage;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.qwenmate.provider.qwen.QwenInternalSessionFilter;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -16,9 +17,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -137,7 +140,14 @@ public final class UsageDataStore {
             }
         }
 
-        List<JsonObject> liveRecords = loadLiveSessions(qwenDir, persistedEndMsBySession);
+        // Internal askOneShot sessions never count as usage, whether their row was
+        // already flushed to usage_record.jsonl or is still only a live transcript.
+        Set<String> internalSessionIds = new HashSet<>();
+        List<JsonObject> liveRecords = loadLiveSessions(qwenDir, persistedEndMsBySession, internalSessionIds);
+        if (!internalSessionIds.isEmpty()) {
+            persistedLines.removeIf(record -> internalSessionIds.contains(record.get("sessionId").getAsString()));
+            liveRecords.removeIf(record -> internalSessionIds.contains(record.get("sessionId").getAsString()));
+        }
 
         Map<String, JsonObject> merged = new LinkedHashMap<>();
         for (JsonObject record : persistedLines) {
@@ -201,7 +211,8 @@ public final class UsageDataStore {
      * A transcript overrides its persisted record only when
      * {@code mtimeMs > persistedTimestamp + 2_000L}.
      */
-    private static List<JsonObject> loadLiveSessions(Path qwenDir, Map<String, Long> persistedEndMsBySession) {
+    private static List<JsonObject> loadLiveSessions(Path qwenDir, Map<String, Long> persistedEndMsBySession,
+                                                     Set<String> internalSessionIds) {
         List<JsonObject> result = new ArrayList<>();
         Path projectsDir = qwenDir.resolve("projects");
         if (!Files.isDirectory(projectsDir)) {
@@ -228,6 +239,13 @@ public final class UsageDataStore {
                         try {
                             java.nio.file.attribute.BasicFileAttributes attrs =
                                     Files.readAttributes(chat, java.nio.file.attribute.BasicFileAttributes.class);
+                            // Classify every transcript BEFORE the persisted-session tolerance
+                            // shortcut: legacy dirty rows already flushed to usage_record.jsonl
+                            // (e.g. 794a49fc…) must still be excluded from the merged totals.
+                            if (QwenInternalSessionFilter.isInternalOneShotTranscriptFile(chat, attrs)) {
+                                internalSessionIds.add(sessionId);
+                                continue;
+                            }
                             long mtimeMs = attrs.lastModifiedTime().toMillis();
                             if (persisted) {
                                 Long persistedEndMs = persistedEndMsBySession.get(sessionId);
@@ -290,6 +308,9 @@ public final class UsageDataStore {
         }
         try {
             BasicFileAttributes attrs = Files.readAttributes(chat, BasicFileAttributes.class);
+            if (QwenInternalSessionFilter.isInternalOneShotTranscriptFile(chat, attrs)) {
+                return new JsonArray();
+            }
             String key = chat.toAbsolutePath().toString();
             long mtime = attrs.lastModifiedTime().toMillis();
             long size = attrs.size();

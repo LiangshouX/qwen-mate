@@ -3,9 +3,11 @@ package com.qwenmate.ui;
 import org.junit.Test;
 
 import javax.swing.JPanel;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import static org.junit.Assert.assertEquals;
@@ -279,6 +281,204 @@ public class WebviewWatchdogTest {
         assertTrue(watchdog.hasPublishedFirstFrame());
     }
 
+    /** Verifies the 25s second-stage escalation threshold constant. */
+    @Test
+    public void firstFrameEscalationThresholdIs25Seconds() {
+        assertEquals(25_000L, WebviewWatchdog.firstFrameEscalationReloadTimeoutMs());
+        assertEquals(25_000L, WebviewWatchdog.FIRST_FRAME_ESCALATION_RELOAD_TIMEOUT_MS);
+        assertTrue(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs()
+                > WebviewWatchdog.firstFrameReadyVisibleTimeoutMs());
+    }
+
+    /** Verifies non-OSR (windowed) platforms never enter the first-frame monitor or escalation. */
+    @Test
+    public void nonOsrModeSkipsFirstFrameSelfHealAndEscalation() {
+        AtomicLong now = new AtomicLong(1_000L);
+        AtomicInteger reloads = new AtomicInteger();
+        AtomicInteger recreates = new AtomicInteger();
+        AtomicInteger selfHeals = new AtomicInteger();
+        ShowingPanel panel = new ShowingPanel(true);
+        WebviewWatchdog watchdog = createReadyWatchdog(panel, now, reloads, recreates);
+        watchdog.setOsrModeCheck(() -> false);
+        watchdog.setFirstFrameSelfHeal(selfHeals::incrementAndGet);
+        watchdog.markFrontendReady();
+
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs() + 5_000L);
+        watchdog.checkHealth();
+
+        assertEquals(0, selfHeals.get());
+        assertEquals(0, reloads.get());
+        assertEquals(0, recreates.get());
+    }
+
+    /** Exposes the OSR monitor again once the browser reports off-screen rendering. */
+    @Test
+    public void osrModeCheckCanBeToggledBackOn() {
+        AtomicLong now = new AtomicLong(1_000L);
+        AtomicInteger reloads = new AtomicInteger();
+        AtomicInteger recreates = new AtomicInteger();
+        AtomicInteger selfHeals = new AtomicInteger();
+        AtomicBoolean osrMode = new AtomicBoolean(false);
+        ShowingPanel panel = new ShowingPanel(true);
+        WebviewWatchdog watchdog = createReadyWatchdog(panel, now, reloads, recreates);
+        watchdog.setOsrModeCheck(osrMode::get);
+        watchdog.setFirstFrameSelfHeal(selfHeals::incrementAndGet);
+        watchdog.markFrontendReady();
+
+        now.addAndGet(10_000L);
+        watchdog.checkHealth();
+        assertEquals(0, selfHeals.get());
+
+        osrMode.set(true);
+        watchdog.checkHealth();
+        assertEquals(1, selfHeals.get());
+        assertEquals(0, reloads.get());
+
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs() - 10_000L);
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+    }
+
+    /** Verifies OSR 8s self-heal, then exactly one 25s reload escalation. */
+    @Test
+    public void osrFirstFrameSelfHealAt8sThenSingleReloadEscalationAt25s() {
+        AtomicLong now = new AtomicLong(1_000L);
+        AtomicInteger reloads = new AtomicInteger();
+        AtomicInteger recreates = new AtomicInteger();
+        AtomicInteger selfHeals = new AtomicInteger();
+        ShowingPanel panel = new ShowingPanel(true);
+        WebviewWatchdog watchdog = createReadyWatchdog(panel, now, reloads, recreates);
+        watchdog.setFirstFrameSelfHeal(selfHeals::incrementAndGet);
+        watchdog.markFrontendReady();
+
+        now.addAndGet(WebviewWatchdog.firstFrameReadyVisibleTimeoutMs() - 1);
+        watchdog.checkHealth();
+        assertEquals(0, selfHeals.get());
+        assertEquals(0, reloads.get());
+
+        now.addAndGet(1);
+        watchdog.checkHealth();
+        assertEquals(1, selfHeals.get());
+        assertEquals(0, reloads.get());
+
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs()
+                - WebviewWatchdog.firstFrameReadyVisibleTimeoutMs() - 1);
+        watchdog.checkHealth();
+        assertEquals(0, reloads.get());
+
+        now.addAndGet(1);
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+        assertEquals(1, selfHeals.get());
+        assertEquals(0, recreates.get());
+
+        // The escalation is one-shot: further ticks without a frame do not reload again.
+        now.addAndGet(5_000L);
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+        assertEquals(1, selfHeals.get());
+    }
+
+    /** Verifies active streaming suppresses the 25s reload escalation until streaming ends. */
+    @Test
+    public void streamingSuppressesFirstFrameReloadEscalation() {
+        AtomicLong now = new AtomicLong(1_000L);
+        AtomicInteger reloads = new AtomicInteger();
+        AtomicInteger recreates = new AtomicInteger();
+        AtomicInteger selfHeals = new AtomicInteger();
+        AtomicBoolean streaming = new AtomicBoolean(true);
+        ShowingPanel panel = new ShowingPanel(true);
+        WebviewWatchdog watchdog = createReadyWatchdog(panel, now, reloads, recreates, streaming::get);
+        watchdog.setFirstFrameSelfHeal(selfHeals::incrementAndGet);
+        watchdog.markFrontendReady();
+
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs());
+        watchdog.checkHealth();
+        assertEquals(1, selfHeals.get());
+        assertEquals(0, reloads.get());
+
+        now.addAndGet(5_000L);
+        watchdog.checkHealth();
+        assertEquals(0, reloads.get());
+
+        streaming.set(false);
+        now.addAndGet(5_000L);
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+
+        now.addAndGet(5_000L);
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+    }
+
+    /** Verifies an automatic reload (markFrontendReady again) cannot re-arm the escalation loop. */
+    @Test
+    public void automaticReloadDoesNotRearmEscalationAcrossFrontendReady() {
+        AtomicLong now = new AtomicLong(1_000L);
+        AtomicInteger reloads = new AtomicInteger();
+        AtomicInteger recreates = new AtomicInteger();
+        AtomicInteger selfHeals = new AtomicInteger();
+        ShowingPanel panel = new ShowingPanel(true);
+        WebviewWatchdog watchdog = createReadyWatchdog(panel, now, reloads, recreates);
+        watchdog.setFirstFrameSelfHeal(selfHeals::incrementAndGet);
+        watchdog.markFrontendReady();
+
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs());
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+        assertEquals(1, selfHeals.get());
+
+        // Automatic reload re-announces readiness. The escalation lock must survive it.
+        watchdog.markFrontendReady();
+        now.addAndGet(WebviewWatchdog.firstFrameReadyVisibleTimeoutMs());
+        watchdog.checkHealth();
+        assertEquals(2, selfHeals.get());
+        assertEquals(1, reloads.get());
+
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs()
+                - WebviewWatchdog.firstFrameReadyVisibleTimeoutMs());
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+
+        now.addAndGet(10_000L);
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+
+        // A published first frame restores the escalation budget for a later page.
+        watchdog.markFirstFramePublished();
+        watchdog.markFrontendReady();
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs());
+        watchdog.checkHealth();
+        assertEquals(2, reloads.get());
+        assertEquals(0, recreates.get());
+    }
+
+    /** Verifies a user-initiated manual restart restores the escalation budget. */
+    @Test
+    public void manualRestartRestoresEscalationBudget() {
+        AtomicLong now = new AtomicLong(1_000L);
+        AtomicInteger reloads = new AtomicInteger();
+        AtomicInteger recreates = new AtomicInteger();
+        ShowingPanel panel = new ShowingPanel(true);
+        WebviewWatchdog watchdog = createReadyWatchdog(panel, now, reloads, recreates);
+        watchdog.markFrontendReady();
+
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs());
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+
+        watchdog.resetForManualRestart();
+        watchdog.markFrontendReady();
+        now.addAndGet(WebviewWatchdog.firstFrameEscalationReloadTimeoutMs() - 1);
+        watchdog.checkHealth();
+        assertEquals(1, reloads.get());
+
+        now.addAndGet(1);
+        watchdog.checkHealth();
+        assertEquals(2, reloads.get());
+        assertEquals(0, recreates.get());
+    }
+
     private static WebviewWatchdog exhaustedWatchdog() {
         WebviewWatchdog watchdog = createWatchdog();
         assertTrue(watchdog.tryAcquireRecoveryPermit(false));
@@ -338,13 +538,23 @@ public class WebviewWatchdogTest {
             AtomicInteger reloads,
             AtomicInteger recreates
     ) {
+        return createReadyWatchdog(panel, now, reloads, recreates, () -> false);
+    }
+
+    private static WebviewWatchdog createReadyWatchdog(
+            JPanel panel,
+            AtomicLong now,
+            AtomicInteger reloads,
+            AtomicInteger recreates,
+            BooleanSupplier streamActive
+    ) {
         return new WebviewWatchdog(
                 panel,
                 () -> true,
                 reloads::incrementAndGet,
                 recreates::incrementAndGet,
                 () -> false,
-                () -> false,
+                streamActive::getAsBoolean,
                 () -> true,
                 now::get,
                 Runnable::run,

@@ -108,6 +108,40 @@ describe('osrPortalRepaintGuard', () => {
     expect(forceWebviewRepaint).not.toHaveBeenCalled();
   });
 
+  it.each([
+    'selector-dropdown',
+    'dropdown-menu',
+    'status-panel-popover',
+    'file-context-confirm-popover',
+    'inline-popconfirm',
+  ])('repaints after unmounting the floating layer class .%s', async (className) => {
+    render(createElement(GuardHarness));
+
+    const layer = document.createElement('div');
+    layer.className = className;
+    document.body.appendChild(layer);
+    layer.remove();
+    await flushMutationObservers();
+
+    expect(forceWebviewRepaint).toHaveBeenCalledWith('overlay-unmount');
+  });
+
+  it.each([
+    'token-tooltip',
+    'copy-tooltip',
+    'settings-menu-item',
+  ])('never repaints when hover tooltip or settings menu class .%s unmounts', async (className) => {
+    render(createElement(GuardHarness));
+
+    const node = document.createElement('div');
+    node.className = className;
+    document.body.appendChild(node);
+    node.remove();
+    await flushMutationObservers();
+
+    expect(forceWebviewRepaint).not.toHaveBeenCalled();
+  });
+
   it('stops observing after the hook unmounts', async () => {
     const { unmount } = render(createElement(GuardHarness));
     unmount();
@@ -133,6 +167,24 @@ describe('osrPortalRepaintGuard', () => {
     const plain = document.createElement('span');
     plain.className = 'message-row';
     expect(isOsrOverlayNode(plain)).toBe(false);
+
+    for (const className of [
+      'selector-dropdown',
+      'dropdown-menu',
+      'status-panel-popover',
+      'file-context-confirm-popover',
+      'inline-popconfirm',
+    ]) {
+      const floating = document.createElement('div');
+      floating.className = className;
+      expect(isOsrOverlayNode(floating)).toBe(true);
+    }
+
+    for (const className of ['token-tooltip', 'copy-tooltip', 'settings-menu-item']) {
+      const hoverOnly = document.createElement('div');
+      hoverOnly.className = className;
+      expect(isOsrOverlayNode(hoverOnly)).toBe(false);
+    }
 
     const text = document.createTextNode('plain text');
     expect(isOsrOverlayNode(text)).toBe(false);

@@ -58,9 +58,9 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -104,12 +104,13 @@ public class QwenMateChatWindow {
     private final SurfacePresentationCoordinator surfacePresentationCoordinator =
             new SurfacePresentationCoordinator();
     private static final long OSR_FRAME_FENCE_TIMEOUT_MS = 2500L;
-    /** Backoff delays (ms) for auto re-arming the OSR fence before the first frame lands. */
-    private static final long[] OSR_FIRST_FRAME_RETRY_BACKOFF_MS = {300L, 800L, 1500L};
-    private final AtomicInteger osrFirstFrameRetryCount = new AtomicInteger();
+    /** Backoff, exhaustion and generation policy for auto re-arming the OSR first-frame fence. */
+    private final OsrFirstFrameRetryPolicy osrFirstFrameRetryPolicy = new OsrFirstFrameRetryPolicy();
     private volatile boolean hasPublishedFirstFrame = false;
     /** Delay between frontend first-frame ready and the silent history prewarm. */
     private static final long HISTORY_PREWARM_DELAY_MS = 3000L;
+    /** Handle of the last history prewarm task; cancelled on the next prewarm or dispose. */
+    private volatile CompletableFuture<?> historyPrewarmFuture = null;
     private final Disposable historyPrewarmAlarmDisposable =
             Disposer.newDisposable("ccgui-history-prewarm");
     private final Alarm historyPrewarmAlarm =
@@ -300,6 +301,12 @@ public class QwenMateChatWindow {
                         "watchdog_first_frame_self_heal");
                 tryConsumePendingSurfaceRefresh("watchdog_first_frame_self_heal");
             }
+        });
+        // Only off-screen rendered browsers publish OSR frames. Windowed platforms skip the
+        // first-frame monitor entirely so they can never log false 25s/8s first-frame alarms.
+        this.webviewWatchdog.setOsrModeCheck(() -> {
+            JBCefBrowser b = browser;
+            return b != null && b.isOffScreenRendering();
         });
         // Follow-up suggestions are delivered per window through this window's bound
         // session callback (SessionCallbackAdapter), never via the static broadcast list.
@@ -711,6 +718,10 @@ public class QwenMateChatWindow {
                 () -> isSurfaceRefreshEligible(currentBrowser),
                 () -> refreshCurrentWebviewSurface(currentBrowser));
         if (consumed) {
+            // Windowed JCEF publishes through the coordinator path above; record the first
+            // frame here so the watchdog never treats a non-OSR page as unpublished.
+            hasPublishedFirstFrame = true;
+            webviewWatchdog.markFirstFramePublished();
             LOG.info("[WebviewSurface] Consumed pending surface refresh"
                     + ", reason=" + pendingReason
                     + ", trigger=" + trigger
@@ -983,36 +994,37 @@ public class QwenMateChatWindow {
      * (large history hydration, JCEF first-paint warmup) recovers without user action.
      */
     private void maybeScheduleOsrFirstFrameRetry(SurfaceFrameFence.Attempt attempt) {
-        if (disposed || hasPublishedFirstFrame || attempt == null) {
-            return;
-        }
-        int retryIndex = osrFirstFrameRetryCount.get();
-        if (retryIndex >= OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length) {
+        boolean eligible = !disposed && !hasPublishedFirstFrame && attempt != null;
+        OsrFirstFrameRetryPolicy.Decision decision = osrFirstFrameRetryPolicy.nextRetry(eligible);
+        if (decision.isExhausted()) {
             LOG.warn("[WebviewSurface] OSR first-frame fence retries exhausted"
-                    + " (" + OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length + "/"
-                    + OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length + "); awaiting next trigger"
+                    + " (" + OsrFirstFrameRetryPolicy.MAX_ATTEMPTS + "/"
+                    + OsrFirstFrameRetryPolicy.MAX_ATTEMPTS + "); awaiting next trigger"
                     + ", project=" + project.getName());
             return;
         }
-        if (!osrFirstFrameRetryCount.compareAndSet(retryIndex, retryIndex + 1)) {
+        if (!decision.isScheduled()) {
             return;
         }
-        long delayMs = OSR_FIRST_FRAME_RETRY_BACKOFF_MS[retryIndex];
-        int retryNumber = retryIndex + 1;
+        OsrFirstFrameRetryPolicy.Retry retry = decision.retry();
+        long delayMs = retry.delayMs();
+        int retryNumber = retry.retryNumber();
         JBCefBrowser attemptBrowser = attempt.browser();
         long readyEpoch = attempt.readyEpoch();
         LOG.warn("[WebviewSurface] First OSR frame not published before fence timeout;"
                 + " auto re-arming in " + delayMs + "ms (retry " + retryNumber + "/"
-                + OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length + ", serial=" + attempt.serial()
+                + retry.totalRetries() + ", serial=" + attempt.serial()
                 + ", project=" + project.getName() + ")");
         surfaceRefreshAlarm.addRequest(() -> {
-            if (disposed || hasPublishedFirstFrame || browser != attemptBrowser
-                    || !frontendReadyTransitions.isCurrentReady(readyEpoch)) {
+            boolean readyCurrent = frontendReadyTransitions.isCurrentReady(readyEpoch);
+            boolean stillEligible = !disposed && !hasPublishedFirstFrame
+                    && browser == attemptBrowser && readyCurrent;
+            if (!osrFirstFrameRetryPolicy.isRetryCurrent(retry, readyCurrent, stillEligible)) {
                 return;
             }
             String trigger = "osr_first_frame_retry_" + retryNumber;
             LOG.info("[WebviewSurface] Re-arming OSR full-frame fence"
-                    + ", retry=" + retryNumber + "/" + OSR_FIRST_FRAME_RETRY_BACKOFF_MS.length
+                    + ", retry=" + retryNumber + "/" + retry.totalRetries()
                     + ", trigger=" + trigger + ", project=" + project.getName());
             requestSurfaceRefresh(attemptBrowser, readyEpoch, 0L, trigger);
             tryConsumePendingSurfaceRefresh(trigger);
@@ -1660,7 +1672,7 @@ public class QwenMateChatWindow {
         }
         hasEverBeenFrontendReady = true;
         hasPublishedFirstFrame = false;
-        osrFirstFrameRetryCount.set(0);
+        osrFirstFrameRetryPolicy.reset();
         webviewEventQueue.readyChanged();
         flushPendingCodeSnippet();
         flushPendingFileReferences();
@@ -1706,6 +1718,7 @@ public class QwenMateChatWindow {
         if (disposed || handlerContext == null) {
             return;
         }
+        cancelHistoryPrewarm();
         try {
             String rawPath = handlerContext.resolveEffectiveWorkingDirectory();
             if (rawPath == null || rawPath.isBlank()) {
@@ -1715,11 +1728,25 @@ public class QwenMateChatWindow {
             String projectPath = NodeDetector.isWslPath(nodePath)
                     ? NodeDetector.convertToWslPath(rawPath)
                     : rawPath;
-            new QwenHistoryReader().prewarmProjectSessionsAsync(projectPath);
+            historyPrewarmFuture = new QwenHistoryReader().prewarmProjectSessionsAsync(projectPath);
             HistoryLocalMetadataStore.getInstance().prewarm();
             LOG.debug("History prewarm scheduled for project: " + projectPath);
         } catch (Exception e) {
             LOG.debug("History prewarm skipped: " + e.getMessage());
+        }
+    }
+
+    /** Cancels the in-flight history prewarm task, if any, without letting cancel failures escape. */
+    private void cancelHistoryPrewarm() {
+        CompletableFuture<?> prewarm = historyPrewarmFuture;
+        historyPrewarmFuture = null;
+        if (prewarm == null || prewarm.isDone()) {
+            return;
+        }
+        try {
+            prewarm.cancel(true);
+        } catch (Exception e) {
+            LOG.debug("Failed to cancel history prewarm: " + e.getMessage());
         }
     }
 
@@ -2931,6 +2958,7 @@ public class QwenMateChatWindow {
         deferredReloadSafetyAlarm.cancelAllRequests();
         Disposer.dispose(safetyAlarmDisposable);
         historyPrewarmAlarm.cancelAllRequests();
+        cancelHistoryPrewarm();
         Disposer.dispose(historyPrewarmAlarmDisposable);
         if (sessionCallbackAdapter != null) {
             sessionCallbackAdapter.dispose();

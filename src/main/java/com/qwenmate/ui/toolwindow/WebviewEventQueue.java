@@ -182,10 +182,12 @@ final class WebviewEventQueue<T> {
     }
 
     /**
-     * Throttled warning for events dropped because no webview is available. The
-     * enqueue path can be hit at streaming frequency while the tool window has no
-     * browser yet, so the warning is rate-limited instead of silent. Teardown is
-     * excluded: dropping there is expected, not diagnostic.
+     * Throttled debug record for events dropped because no webview is available yet.
+     * The enqueue path can be hit at streaming frequency while the tool window has no
+     * browser mounted (early startup); those events are replayed in full on frontend
+     * ready, so warning-level noise here would only mislead troubleshooting. Queue
+     * overflow drops stay at warning level. Teardown is excluded: dropping there is
+     * expected, not diagnostic.
      */
     private void warnBrowserUnavailable(String eventKind) {
         if (disposed || disposedSupplier.getAsBoolean()) {
@@ -196,7 +198,7 @@ final class WebviewEventQueue<T> {
             return;
         }
         lastUnavailableWarnNanos = now;
-        LOG.warn("Dropping webview event (" + eventKind + ") because no browser is available yet");
+        LOG.debug("Dropping webview event (" + eventKind + ") because no browser is available yet");
     }
 
     private boolean enqueue(JsCall<T> call) {

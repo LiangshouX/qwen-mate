@@ -122,14 +122,20 @@ class QwenHistoryIndexService {
                         && existing.model != null;
                 if (reusable) {
                     refreshedEntries.add(existing);
-                    bySessionId.putIfAbsent(sessionId, toSessionInfo(existing, attrs));
+                    // Internal one-shot sessions stay alive in the durable index (so the next
+                    // scan is still UpdateType.NONE) but are never surfaced to the panel.
+                    if (!isInternalOneShotEntry(existing, file, attrs)) {
+                        bySessionId.putIfAbsent(sessionId, toSessionInfo(existing, attrs));
+                    }
                     continue;
                 }
                 dirDirty = true;
                 SessionIndexManager.SessionIndexEntry entry = indexSession(file, sessionId, attrs);
                 if (entry != null) {
                     refreshedEntries.add(entry);
-                    bySessionId.putIfAbsent(sessionId, toSessionInfo(entry, attrs));
+                    if (!isInternalOneShotEntry(entry, file, attrs)) {
+                        bySessionId.putIfAbsent(sessionId, toSessionInfo(entry, attrs));
+                    }
                 }
             }
 
@@ -228,11 +234,37 @@ class QwenHistoryIndexService {
             // "" records "extracted but absent" (same convention as entrypoint) so the
             // incremental scan does not re-parse model-less transcripts forever.
             entry.model = session.model != null ? session.model : "";
+            if (QwenInternalSessionFilter.isInternalOneShotSession(session)) {
+                // Keep the entry in the durable index so later reads reuse it without
+                // re-parsing; the read path hides it from the returned session list.
+                entry.entrypoint = QwenInternalSessionFilter.INTERNAL_ONESHOT_ENTRYPOINT;
+            }
             return entry;
         } catch (Exception e) {
             LOG.warn("[QwenHistoryIndexService] Failed to index session " + sessionId + ": " + e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * Whether an index entry describes a hidden internal one-shot session: either a
+     * freshly indexed entry carrying the synthetic entrypoint, or an RC5-era cached
+     * entry whose title/transcript matches the strict one-shot signature.
+     */
+    private static boolean isInternalOneShotEntry(
+            SessionIndexManager.SessionIndexEntry entry,
+            Path file,
+            BasicFileAttributes attrs
+    ) {
+        if (entry == null) {
+            return false;
+        }
+        if (QwenInternalSessionFilter.INTERNAL_ONESHOT_ENTRYPOINT.equals(entry.entrypoint)) {
+            return true;
+        }
+        return entry.messageCount <= 2
+                && (QwenInternalSessionFilter.isInternalOneShotPrompt(entry.title)
+                || QwenInternalSessionFilter.isInternalOneShotTranscriptFile(file, attrs));
     }
 
     private static QwenHistoryReader.SessionInfo toSessionInfo(

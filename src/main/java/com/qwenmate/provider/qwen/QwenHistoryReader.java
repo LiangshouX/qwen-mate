@@ -10,6 +10,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.util.concurrency.AppExecutorUtil;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -28,8 +29,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -90,8 +94,12 @@ public class QwenHistoryReader {
      *
      * <p>Concurrent calls for the same normalized project path share the in-flight
      * future; the entry is removed once the run finishes so a later call (e.g. after a
-     * deep search) can warm the refreshed index again. Never throws: failures are
-     * swallowed and the returned future completes normally.</p>
+     * deep search) can warm the refreshed index again. The work runs on the IDE managed
+     * application executor (never the common fork-join pool), reports a single
+     * {@code [Qwen][History] prewarm} timing line on completion, and honours
+     * {@link CompletableFuture#cancel(boolean)} from window teardown: a cancelled run
+     * skips its log silently and the returned future is cancelled. Non-cancellation
+     * failures are logged as a warning and never propagate.</p>
      *
      * @param projectPath project working directory
      * @return future completed when the warm-up run for this path finishes
@@ -105,26 +113,59 @@ public class QwenHistoryReader {
         if (existing != null) {
             return existing;
         }
-        CompletableFuture<Void> created = new CompletableFuture<>();
-        CompletableFuture<Void> raced = PREWARM_IN_FLIGHT.putIfAbsent(key, created);
+        AtomicReference<CompletableFuture<Void>> futureRef = new AtomicReference<>();
+        CompletableFuture<Void> task;
+        try {
+            task = CompletableFuture.runAsync(
+                    () -> runPrewarmTask(projectPath, futureRef.get()),
+                    AppExecutorUtil.getAppExecutorService());
+        } catch (RuntimeException e) {
+            LOG.warn("[Qwen][History] prewarm failed for " + projectPath + ": " + e.getMessage());
+            return CompletableFuture.completedFuture(null);
+        }
+        futureRef.set(task);
+        CompletableFuture<Void> raced = PREWARM_IN_FLIGHT.putIfAbsent(key, task);
         if (raced != null) {
+            task.cancel(true);
             return raced;
         }
-        CompletableFuture.runAsync(() -> {
-            try {
-                Runnable hook = prewarmTestHook;
-                if (hook != null) {
-                    hook.run();
-                }
-                indexService.readProjectSessions(projectPath);
-            } catch (Throwable t) {
-                LOG.debug("[QwenHistoryReader] Prewarm skipped for " + projectPath + ": " + t.getMessage());
-            } finally {
-                PREWARM_IN_FLIGHT.remove(key, created);
-                created.complete(null);
+        task.whenComplete((ignored, error) -> PREWARM_IN_FLIGHT.remove(key, task));
+        return task;
+    }
+
+    private void runPrewarmTask(String projectPath, CompletableFuture<Void> handle) {
+        long startedAtNanos = System.nanoTime();
+        try {
+            if (isPrewarmCancelled(handle)) {
+                return;
             }
-        });
-        return created;
+            Runnable hook = prewarmTestHook;
+            if (hook != null) {
+                hook.run();
+            }
+            List<SessionInfo> sessions = indexService.readProjectSessions(projectPath);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAtNanos);
+            if (isPrewarmCancelled(handle) || Thread.currentThread().isInterrupted()) {
+                return;
+            }
+            LOG.info("[Qwen][History] prewarm project=" + projectPath
+                    + " sessions=" + sessions.size()
+                    + " elapsedMs=" + elapsedMs);
+        } catch (CancellationException e) {
+            // Cancelled by window teardown or a newer prewarm: skip silently.
+        } catch (Throwable t) {
+            if (t instanceof InterruptedException) {
+                return;
+            }
+            if (isPrewarmCancelled(handle) || Thread.currentThread().isInterrupted()) {
+                return;
+            }
+            LOG.warn("[Qwen][History] prewarm failed for " + projectPath + ": " + t.getMessage());
+        }
+    }
+
+    private static boolean isPrewarmCancelled(CompletableFuture<Void> handle) {
+        return handle != null && handle.isCancelled();
     }
 
     /** Normalizes the project path for prewarm de-duplication (slashes / case / trailing slash). */
