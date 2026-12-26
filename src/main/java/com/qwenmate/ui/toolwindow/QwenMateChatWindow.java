@@ -904,6 +904,39 @@ public class QwenMateChatWindow {
         }
     }
 
+    private void onRequestSurfaceInvalidate(String reason) {
+        Runnable apply = () -> {
+            if (disposed) {
+                return;
+            }
+            JBCefBrowser currentBrowser = browser;
+            if (currentBrowser == null) {
+                return;
+            }
+            try {
+                CefBrowser cefBrowser = currentBrowser.getCefBrowser();
+                if (cefBrowser != null) {
+                    cefBrowser.invalidate();
+                }
+            } catch (Exception | LinkageError e) {
+                LOG.debug("Ignoring surface invalidate request without a live CEF browser: " + reason, e);
+            }
+            if (disposed) {
+                return;
+            }
+            mainPanel.repaint();
+            Component browserComponent = currentBrowser.getComponent();
+            if (browserComponent != null) {
+                browserComponent.repaint();
+            }
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            apply.run();
+        } else {
+            ApplicationManager.getApplication().invokeLater(apply);
+        }
+    }
+
     private void handleFirstOsrFrameDrained(SurfaceFrameFence.Attempt attempt) {
         ApplicationManager.getApplication().invokeLater(() -> {
             if (!isCurrentOsrSurfaceRefresh(attempt)
@@ -3346,6 +3379,11 @@ public class QwenMateChatWindow {
             @Override
             public void onSurfaceDamageApplied(String token, String phase, boolean applied) {
                 QwenMateChatWindow.this.onSurfaceDamageApplied(token, phase, applied);
+            }
+
+            @Override
+            public void onRequestSurfaceInvalidate(String reason) {
+                QwenMateChatWindow.this.onRequestSurfaceInvalidate(reason);
             }
 
             @Override

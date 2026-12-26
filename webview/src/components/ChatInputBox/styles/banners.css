@@ -194,6 +194,12 @@
   overflow-y: auto;
 }
 
+@media (max-height: 520px) {
+  .message-queue {
+    max-height: min(120px, 18vh);
+  }
+}
+
 .message-queue-item {
   display: flex;
   align-items: center;

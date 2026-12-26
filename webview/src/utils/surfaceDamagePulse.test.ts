@@ -4,6 +4,7 @@ import {
   beginSurfaceDamagePulse,
   cancelSurfaceDamagePulse,
   finishSurfaceDamagePulse,
+  performGenericSurfaceDamage,
   replaceSurfaceDamagePulse,
   runAfterSurfaceDamagePulse,
 } from './surfaceDamagePulse';
@@ -104,5 +105,30 @@ describe('surfaceDamagePulse', () => {
     expect(bridgeMessages).toHaveBeenLastCalledWith(
       'surface_damage_applied:{"token":"attempt-b","phase":"A","applied":false}',
     );
+  });
+
+  it('generic repaint clears #app zoom and requests native surface invalidation', () => {
+    const app = document.getElementById('app') as HTMLElement;
+    expect(app.style.getPropertyValue('zoom')).toBe('1.4');
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent').mockReturnValue(true);
+
+    expect(performGenericSurfaceDamage(app, 'generic-unit')).toBe(true);
+
+    expect(app.style.zoom).toBe('');
+    expect(app.style.getPropertyValue('zoom')).toBe('');
+    expect(bridgeMessages).toHaveBeenLastCalledWith('request_surface_invalidate:generic-unit');
+    expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'resize' }));
+  });
+
+  it('generic repaint stays deferred while a tokenized pulse is active', () => {
+    const app = document.getElementById('app') as HTMLElement;
+    expect(beginSurfaceDamagePulse('attempt-a')).toBe(true);
+    bridgeMessages.mockClear();
+
+    expect(performGenericSurfaceDamage(app, 'deferred')).toBe(false);
+    expect(bridgeMessages).not.toHaveBeenCalled();
+    expect(app.style.getPropertyValue('zoom')).toBe('1.4');
+
+    expect(cancelSurfaceDamagePulse('attempt-a')).toBe(true);
   });
 });

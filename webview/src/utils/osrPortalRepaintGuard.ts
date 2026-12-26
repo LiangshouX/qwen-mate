@@ -19,7 +19,7 @@ export const OSR_REPAINT_ON_UNMOUNT_ATTR = 'data-osr-repaint-on-unmount';
  * on ordinary pointer movement.
  */
 const OVERLAY_CLASS_RE =
-  /\b[\w-]*(?:overlay|dialog|modal|backdrop|context-menu|preview|popover|popconfirm|selector-dropdown|dropdown-menu)[\w-]*\b/i;
+  /\b[\w-]*(?:overlay|dialog|modal|backdrop|context-menu|preview|popover|popconfirm|selector-dropdown|completion-dropdown|dropdown-menu)[\w-]*\b/i;
 
 function hasOverlaySemantics(element: Element): boolean {
   if (element.hasAttribute(OSR_REPAINT_ON_UNMOUNT_ATTR)) return true;

@@ -18,7 +18,7 @@ public class WindowEventHandler extends BaseMessageHandler {
         "heartbeat", "tab_loading_changed", "tab_status_changed",
         "create_new_session", "frontend_ready", "history_dom_committed",
         "history_render_complete", "surface_damage_applied",
-        "refresh_slash_commands"
+        "request_surface_invalidate", "refresh_slash_commands"
     };
 
     /**
@@ -32,6 +32,7 @@ public class WindowEventHandler extends BaseMessageHandler {
         void onFrontendReady();
         void onHistoryRenderComplete(long commitEpoch);
         void onSurfaceDamageApplied(String token, String phase, boolean applied);
+        void onRequestSurfaceInvalidate(String reason);
         void onRefreshSlashCommands();
     }
 
@@ -68,6 +69,9 @@ public class WindowEventHandler extends BaseMessageHandler {
                 return true;
             case "surface_damage_applied":
                 handleSurfaceDamageApplied(content);
+                return true;
+            case "request_surface_invalidate":
+                callback.onRequestSurfaceInvalidate(content == null ? "" : content.trim());
                 return true;
             case "refresh_slash_commands":
                 callback.onRefreshSlashCommands();

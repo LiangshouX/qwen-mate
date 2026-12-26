@@ -656,7 +656,9 @@ if (typeof window !== 'undefined') {
 }
 
 // Render the React application
-ReactDOM.createRoot(document.getElementById('app') as HTMLElement).render(
+const appRoot = document.getElementById('app') as HTMLElement;
+appRoot.style.removeProperty('zoom');
+ReactDOM.createRoot(appRoot).render(
   <ErrorBoundary>
     <UIStateProvider>
       <SessionProvider>

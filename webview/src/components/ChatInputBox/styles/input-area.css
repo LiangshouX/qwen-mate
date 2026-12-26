@@ -5,7 +5,7 @@
   position: relative;
   padding: 6px 8px;
   min-height: 20px;
-  max-height: 240px;
+  max-height: min(240px, calc(100vh - 180px));
   overflow-y: auto;
 }
 
@@ -113,6 +113,8 @@
 
 .input-editable {
   min-height: calc(1.5em * 4);
+  max-height: min(240px, calc(100vh - 180px));
+  overflow-y: auto;
   outline: none;
   color: var(--text-primary);
   font-size: calc(14px * var(--font-scale, 1));
@@ -120,6 +122,12 @@
   line-height: 1.5;
   word-wrap: break-word;
   white-space: pre-wrap;
+}
+
+@media (max-height: 520px) {
+  .input-editable {
+    min-height: calc(1.5em * 2);
+  }
 }
 
 .input-editable:empty::before {

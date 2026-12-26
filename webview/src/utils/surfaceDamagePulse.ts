@@ -31,15 +31,6 @@ function acknowledgePhase(token: string, phase: SurfaceDamagePhase, applied: boo
   sendBridgeEvent('surface_damage_applied', JSON.stringify({ token, phase, applied }));
 }
 
-function parseEffectiveScale(scale: string): number {
-  const parsed = Number.parseFloat(scale || '1');
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
-}
-
-function relativeNudge(scale: string): string {
-  return String(parseEffectiveScale(scale) * 0.999);
-}
-
 function getOrCreateSentinel(): HTMLElement | null {
   const existing = document.getElementById(SENTINEL_ID);
   if (existing) return existing;
@@ -183,16 +174,16 @@ export function runAfterSurfaceDamagePulse(waiter: () => void): boolean {
 }
 
 /**
- * Performs one generic zoom nudge while the coordinator is unowned.
+ * Performs one generic surface repaint while the coordinator is unowned.
+ * CSS zoom is never written to #app: it poisons fixed positioning and causes
+ * OSR compositing flashes. Instead we ask Java to invalidate the CEF surface.
  * The caller must retry later when this returns false.
  */
-export function performGenericSurfaceDamage(app: HTMLElement, restoreScale: string): boolean {
+export function performGenericSurfaceDamage(app: HTMLElement, reason = 'generic-repaint'): boolean {
   if (activePulse) return false;
-  const appStyle = app.style as CSSStyleDeclaration & { zoom?: string };
-  const restore = restoreScale || appStyle.zoom || '1';
-  appStyle.zoom = relativeNudge(restore);
+  app.style.removeProperty('zoom');
   void app.offsetHeight;
-  appStyle.zoom = restore;
+  sendBridgeEvent('request_surface_invalidate', reason);
   window.dispatchEvent(new Event('resize'));
   return true;
 }

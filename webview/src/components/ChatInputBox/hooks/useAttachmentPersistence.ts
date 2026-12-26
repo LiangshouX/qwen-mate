@@ -2,23 +2,36 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { Attachment } from '../types.js';
 import { debugLog, debugError } from '../../../utils/debug.js';
 
-/** localStorage key for chat input attachments draft */
+/** Storage key for chat input attachments draft (scoped per tab via sessionStorage). */
 export const ATTACHMENTS_DRAFT_KEY = 'chat-input-attachments-draft';
 
 /** Maximum size for serialized attachments draft (2MB) */
 const MAX_DRAFT_SIZE = 2097152; // 2 * 1024 * 1024
 
 /**
- * Check if localStorage is available and working
+ * Prefer sessionStorage so each JBCefBrowser tab gets its own draft bucket and
+ * independent tab instances can never overwrite or clear each other's unsent
+ * attachments. localStorage is only a best-effort fallback when sessionStorage
+ * is unavailable.
  */
-function canUseLocalStorage(): boolean {
+function getDraftStorage(): Storage | null {
   try {
-    const testKey = '__localStorage_test__';
-    window.localStorage.setItem(testKey, 'test');
-    window.localStorage.removeItem(testKey);
-    return true;
+    const storage = window.sessionStorage;
+    const testKey = '__attachmentDraftStorageTest__';
+    storage.setItem(testKey, 'test');
+    storage.removeItem(testKey);
+    return storage;
   } catch {
-    return false;
+    // fall through to localStorage fallback
+  }
+  try {
+    const storage = window.localStorage;
+    const testKey = '__attachmentDraftStorageTest__';
+    storage.setItem(testKey, 'test');
+    storage.removeItem(testKey);
+    return storage;
+  } catch {
+    return null;
   }
 }
 
@@ -53,19 +66,20 @@ function isValidAttachment(obj: unknown): obj is Attachment {
 }
 
 /**
- * Save attachments draft to localStorage
+ * Save attachments draft to tab-scoped storage.
  * WARNING: Stores base64-encoded image data which can be large.
  * If size exceeds MAX_DRAFT_SIZE, silently skips save to prevent quota errors.
  */
 function saveAttachmentsDraft(attachments: Attachment[]): void {
-  if (!canUseLocalStorage()) {
+  const storage = getDraftStorage();
+  if (!storage) {
     return;
   }
 
   try {
     if (attachments.length === 0) {
       // If no attachments, remove the draft
-      window.localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
+      storage.removeItem(ATTACHMENTS_DRAFT_KEY);
       debugLog('[AttachmentPersistence] Draft cleared');
     } else {
       const serialized = JSON.stringify(attachments);
@@ -79,7 +93,7 @@ function saveAttachmentsDraft(attachments: Attachment[]): void {
         return;
       }
 
-      window.localStorage.setItem(ATTACHMENTS_DRAFT_KEY, serialized);
+      storage.setItem(ATTACHMENTS_DRAFT_KEY, serialized);
       debugLog(`[AttachmentPersistence] Draft saved, count: ${attachments.length}, size: ${(serialized.length / 1024).toFixed(1)}KB`);
     }
   } catch (error) {
@@ -92,16 +106,17 @@ function saveAttachmentsDraft(attachments: Attachment[]): void {
 }
 
 /**
- * Load attachments draft from localStorage
- * Validates each attachment structure to prevent crashes from corrupted data
+ * Load attachments draft from tab-scoped storage.
+ * Validates each attachment structure to prevent crashes from corrupted data.
  */
 function loadAttachmentsDraft(): Attachment[] {
-  if (!canUseLocalStorage()) {
+  const storage = getDraftStorage();
+  if (!storage) {
     return [];
   }
 
   try {
-    const stored = window.localStorage.getItem(ATTACHMENTS_DRAFT_KEY);
+    const stored = storage.getItem(ATTACHMENTS_DRAFT_KEY);
     if (!stored) {
       return [];
     }
@@ -109,7 +124,7 @@ function loadAttachmentsDraft(): Attachment[] {
     const parsed = JSON.parse(stored);
     if (!Array.isArray(parsed)) {
       debugError('[AttachmentPersistence] Invalid draft format, expected array');
-      window.localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
+      storage.removeItem(ATTACHMENTS_DRAFT_KEY);
       return [];
     }
 
@@ -132,7 +147,7 @@ function loadAttachmentsDraft(): Attachment[] {
     debugError('[AttachmentPersistence] Failed to load draft:', error);
     // Clear corrupted data
     try {
-      window.localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
+      storage.removeItem(ATTACHMENTS_DRAFT_KEY);
     } catch {
       // Ignore cleanup errors
     }
@@ -168,11 +183,12 @@ export interface UseAttachmentPersistenceReturn {
 }
 
 /**
- * useAttachmentPersistence - Persist input box attachments to localStorage
+ * useAttachmentPersistence - Persist input box attachments to tab-scoped storage
  *
  * IMPORTANT: This hook stores attachment metadata AND base64-encoded image data
- * in localStorage, which has limited quota (typically 5-10MB per domain).
- * Large images or multiple attachments may exceed the 2MB limit and fail to persist.
+ * in sessionStorage (per JBCefBrowser tab) with localStorage fallback. Storage
+ * has limited quota (typically 5-10MB), so large images may exceed the 2MB
+ * limit and fail to persist.
  *
  * Current Limitations:
  * - Max draft size: 2MB (base64 images can be 1-5MB each)
@@ -238,8 +254,9 @@ export function useAttachmentPersistence({
 
   // Clear draft (stable reference - no dependencies)
   const clearDraft = useCallback(() => {
-    if (canUseLocalStorage()) {
-      window.localStorage.removeItem(ATTACHMENTS_DRAFT_KEY);
+    const storage = getDraftStorage();
+    if (storage) {
+      storage.removeItem(ATTACHMENTS_DRAFT_KEY);
       debugLog('[AttachmentPersistence] Draft cleared manually');
     }
   }, []);

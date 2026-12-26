@@ -114,12 +114,14 @@ test('leaving the chat before debounce preserves the latest draft', async ({ pag
   await page.locator('.input-editable').evaluate((editable) => {
     editable.textContent = 'draft saved while leaving';
     editable.dispatchEvent(new InputEvent('input', { inputType: 'insertText', bubbles: true }));
-    const settingsButton = document.querySelector('.header .codicon-settings-gear')?.closest('button');
+    const settingsButton = document.querySelector('.header .header-right .icon-button:last-child');
     settingsButton?.click();
   });
-  await expect(page.locator('.input-editable')).toHaveCount(0);
+  await expect(page.locator('[data-view-overlay="settings"]')).toBeVisible();
+  await expect(page.locator('[data-app-chat-shell]')).toHaveAttribute('aria-hidden', 'true');
   await page.locator('button:has(.codicon-arrow-left)').click();
 
+  await expect(page.locator('[data-view-overlay="settings"]')).toHaveCount(0);
   await expect(page.locator('.input-editable')).toHaveText('draft saved while leaving');
   expect(await sentMessages(page)).toEqual([]);
 });

@@ -110,6 +110,7 @@ describe('osrPortalRepaintGuard', () => {
 
   it.each([
     'selector-dropdown',
+    'completion-dropdown',
     'dropdown-menu',
     'status-panel-popover',
     'file-context-confirm-popover',
@@ -170,6 +171,7 @@ describe('osrPortalRepaintGuard', () => {
 
     for (const className of [
       'selector-dropdown',
+      'completion-dropdown',
       'dropdown-menu',
       'status-panel-popover',
       'file-context-confirm-popover',

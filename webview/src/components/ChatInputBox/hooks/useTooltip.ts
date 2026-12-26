@@ -73,7 +73,7 @@ export function useTooltip({ containerRef }: UseTooltipOptions = {}): UseTooltip
         // Use small floating tooltip (same effect as context-item)
         const rect = triggerEl.getBoundingClientRect();
         // Use #app's rect as reference - both rects are in the same coordinate space
-        const { width: viewportWidth, top: viewportTop, left: viewportLeft, fixedPosDivisor } = getAppViewport();
+        const { width: viewportWidth, top: viewportTop, left: viewportLeft } = getAppViewport();
         const triggerCenterX = rect.left - viewportLeft + rect.width / 2; // Trigger center X coordinate (relative to #app)
 
         // Estimate tooltip width (based on text length)
@@ -106,8 +106,8 @@ export function useTooltip({ containerRef }: UseTooltipOptions = {}): UseTooltip
         setTooltip({
           visible: true,
           text,
-          top: (rect.top - viewportTop) / fixedPosDivisor,
-          left: tooltipLeft / fixedPosDivisor,
+          top: rect.top - viewportTop,
+          left: tooltipLeft,
           tx,
           arrowLeft,
           isBar: false,

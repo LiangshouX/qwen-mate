@@ -1,101 +1,48 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { getLogicalOffsetTop } from './viewport';
+import { getAppViewport, getLogicalOffsetTop } from './viewport';
 
-describe('getLogicalOffsetTop', () => {
+function rect(top: number, left: number, width: number, height: number): DOMRect {
+  return {
+    top,
+    left,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+describe('viewport', () => {
   let appEl: HTMLElement;
-  let originalInnerHeight: number;
 
   beforeEach(() => {
     appEl = document.createElement('div');
-    originalInnerHeight = window.innerHeight;
-    vi.spyOn(document, 'getElementById').mockImplementation(
-      (id: string) => (id === 'app' ? appEl : null) as HTMLElement | null,
-    );
-    vi.spyOn(appEl, 'getBoundingClientRect');
+    appEl.id = 'app';
+    document.body.appendChild(appEl);
   });
 
   afterEach(() => {
-    Object.defineProperty(window, 'innerHeight', {
-      configurable: true,
-      writable: true,
-      value: originalInnerHeight,
-    });
+    document.body.innerHTML = '';
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
-  const setAppRect = (height: number) => {
-    vi.mocked(appEl.getBoundingClientRect).mockReturnValue({
-      height,
-      width: 800,
-      top: 0,
-      left: 0,
-      right: 800,
-      bottom: height,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect);
-  };
-
-  const setZoom = (zoom: string) => {
-    vi.stubGlobal(
-      'getComputedStyle',
-      () => ({ zoom }) as unknown as CSSStyleDeclaration,
-    );
-  };
-
-  const makeEl = (top: number) => {
+  const makeEl = (top: number, left = 0) => {
     const el = document.createElement('div');
-    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
-      top,
-      height: 0,
-      width: 0,
-      left: 0,
-      right: 0,
-      bottom: top,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    } as DOMRect);
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect(top, left, 0, 0));
     return el;
   };
 
-  it('returns the raw delta when zoom is 1 (no #app zoom)', () => {
-    setZoom('1');
-    setAppRect(1000);
-    const node = makeEl(200);
-    const container = makeEl(50);
-    // 200 - 50 = 150, no compensation
-    expect(getLogicalOffsetTop(node, container)).toBe(150);
-  });
-
-  it('divides the delta by zoom on newer JCEF (appRect.height == innerHeight)', () => {
-    // The user's case: 90% zoom, newer variant where gBCR returns zoomed values.
-    setZoom('0.9');
-    Object.defineProperty(window, 'innerHeight', {
-      configurable: true,
-      writable: true,
-      value: 1000,
-    });
-    setAppRect(1000); // == innerHeight -> newer variant
-    const node = makeEl(200);
-    const container = makeEl(50);
-    // raw delta 150 is zoom-scaled; /0.9 = 166.66... (the true layout delta)
-    expect(getLogicalOffsetTop(node, container)).toBeCloseTo(166.667, 2);
-  });
-
-  it('returns the raw delta on older JCEF (appRect.height != innerHeight)', () => {
-    // Older builds return unzoomed layout values: appRect.height = innerHeight / zoom.
-    setZoom('0.9');
-    Object.defineProperty(window, 'innerHeight', {
-      configurable: true,
-      writable: true,
-      value: 1000,
-    });
-    setAppRect(1111); // 1000 / 0.9 ~ 1111, != innerHeight -> older variant
+  it('returns the raw delta without applying any #app zoom compensation', () => {
     const node = makeEl(200);
     const container = makeEl(50);
     expect(getLogicalOffsetTop(node, container)).toBe(150);
+  });
+
+  it('uses the #app bounding rect as the viewport reference', () => {
+    vi.spyOn(appEl, 'getBoundingClientRect').mockReturnValue(rect(0, 0, 800, 1000));
+    expect(getAppViewport()).toEqual({ width: 800, height: 1000, top: 0, left: 0 });
   });
 });

@@ -14,7 +14,7 @@ import {
 let repaintScheduled = false;
 let pendingCallbacks: Array<() => void> = [];
 
-export function forceWebviewRepaint(_reason?: string, onRepaint?: () => void): void {
+export function forceWebviewRepaint(reason?: string, onRepaint?: () => void): void {
   if (onRepaint) {
     pendingCallbacks.push(onRepaint);
   }
@@ -34,10 +34,8 @@ export function forceWebviewRepaint(_reason?: string, onRepaint?: () => void): v
       pendingCallbacks = [];
       return;
     }
-    const expectedScale = getComputedStyle(document.documentElement)
-      .getPropertyValue('--font-scale')
-      .trim();
-    if (!performGenericSurfaceDamage(app, expectedScale)) {
+    app.style.removeProperty('zoom');
+    if (!performGenericSurfaceDamage(app, reason ?? 'generic-repaint')) {
       runAfterSurfaceDamagePulse(repaint);
       return;
     }

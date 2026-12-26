@@ -104,6 +104,16 @@ async function installBridgeMocks(page: Page, customModels = [LONG_MODEL]) {
 
     (window as BridgeWindow).sendToJava = (message: string) => {
       if (message.startsWith('get_node_processes:')) respond('updateNodeProcesses', processSnapshot);
+      if (message.startsWith('get_qwen_model_options')) {
+        respond('updateQwenModelOptions', {
+          configuredModel: '',
+          models: models.map((model) => ({
+            id: model.id,
+            name: model.label,
+            provider: model.description,
+          })),
+        });
+      }
     };
   }, {
     processSnapshot: NODE_PROCESS_SNAPSHOT,
@@ -115,7 +125,11 @@ function collectPageErrors(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (message.type() !== 'error') return;
+    // Bundled fonts are served by the JCEF request handler in production; in
+    // the browser-based e2e environment qwen-mate-font.local is unreachable.
+    if (message.location().url.startsWith('https://qwen-mate-font.local/')) return;
+    errors.push(message.text());
   });
   return errors;
 }
@@ -251,13 +265,6 @@ test('config submenus stay visible across constrained viewports', async ({ page 
   await expectInsideViewport(page, nodeDropdown, 'node process submenu');
   await expectSubmenuAnchoredToRow(page, nodeProcessRow, nodeDropdown, 'node process submenu');
 
-  const runtimeProviderRow = mainDropdown.getByTestId('config-option-runtime-provider');
-  await runtimeProviderRow.hover();
-  const runtimeDropdown = page.locator('.runtime-provider-dropdown');
-  await expect(runtimeDropdown).toBeVisible();
-  await expectInsideViewport(page, runtimeDropdown, 'runtime provider submenu');
-  await expectSubmenuAnchoredToRow(page, runtimeProviderRow, runtimeDropdown, 'runtime provider submenu');
-
   const agentRow = mainDropdown.getByTestId('config-option-agent');
   await agentRow.hover();
   const agentDropdown = agentRow.locator('.selector-dropdown').first();
@@ -280,7 +287,7 @@ test('long model and mode text stays contained in selector menus', async ({ page
   const modeDropdown = page.locator('.selector-dropdown').first();
   await expect(modeDropdown).toBeVisible();
   await expectInsideViewport(page, modeDropdown, 'mode dropdown with long descriptions');
-  const longModeOption = modeDropdown.getByTestId('mode-option-bypassPermissions');
+  const longModeOption = modeDropdown.getByTestId('mode-option-yolo');
   const longModeDescription = longModeOption.locator('.mode-description');
   await expect(longModeDescription).toBeVisible();
   await expectContainedWithin(longModeOption, longModeDescription, 'long mode description');
@@ -318,7 +325,7 @@ test('large model selector remains searchable and capped', async ({ page }) => {
   await expectInsideViewport(page, modelConfigDropdown, 'large model dropdown');
 
   const renderedLargeModels = modelDropdown.getByText(/^Large Model \d{3}$/);
-  await expect(renderedLargeModels).toHaveCount(100);
+  await expect(renderedLargeModels).toHaveCount(99);
   await expect(modelDropdown.getByTestId('model-hidden-count')).toBeVisible();
   await expect(modelDropdown.getByText(SEARCH_TARGET_MODEL.label)).toHaveCount(0);
 

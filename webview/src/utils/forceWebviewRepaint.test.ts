@@ -7,25 +7,28 @@ import {
   finishSurfaceDamagePulse,
 } from './surfaceDamagePulse';
 
+const FONT_SCALES = ['0.8', '0.9', '1.0', '1.1', '1.2', '1.4'];
+
 describe('forceWebviewRepaint', () => {
   let rafQueue: FrameRequestCallback[] = [];
-  let fontScale = '1.1';
+  let bridgeMessages: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     rafQueue = [];
-    fontScale = '1.1';
+    bridgeMessages = vi.fn();
+    window.sendToJava = bridgeMessages;
+    document.body.innerHTML = '<div id="app" style="zoom: 1.4"></div>';
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
       rafQueue.push(cb);
       return rafQueue.length;
     });
-    vi.stubGlobal('getComputedStyle', () => ({
-      getPropertyValue: () => fontScale,
-    }) as unknown as CSSStyleDeclaration);
   });
 
   afterEach(() => {
     cancelSurfaceDamagePulse('strict-attempt');
+    delete window.sendToJava;
+    document.body.innerHTML = '';
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -39,32 +42,23 @@ describe('forceWebviewRepaint', () => {
     }
   };
 
-  it('toggles inline zoom and dispatches resize after a double rAF', () => {
-    const zoomWrites: string[] = [];
-    const app = {
-      style: {
-        set zoom(v: string) { zoomWrites.push(v); },
-        get zoom() { return zoomWrites[zoomWrites.length - 1] ?? ''; },
-      },
-      offsetHeight: 0,
-    } as unknown as HTMLElement;
-
-    vi.spyOn(document, 'getElementById').mockImplementation((id) => (
-      id === 'app' ? app : document.querySelector(`#${id}`)
-    ));
+  it.each(FONT_SCALES)('clears #app zoom and requests native surface invalidation at font scale %s', (scale) => {
+    document.documentElement.style.setProperty('--font-scale', scale);
+    const app = document.getElementById('app') as HTMLElement;
+    expect(app.style.getPropertyValue('zoom')).toBe('1.4');
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent').mockReturnValue(true);
 
-    forceWebviewRepaint('unit-test');
+    forceWebviewRepaint(`font-scale-${scale}`);
 
-    // The nudge is deferred until React finishes its unmount/reflow (double rAF).
-    expect(zoomWrites).toHaveLength(0);
+    // The invalidation is deferred until React finishes its unmount/reflow (double rAF).
+    expect(bridgeMessages).not.toHaveBeenCalled();
     expect(dispatchSpy).not.toHaveBeenCalled();
 
     flushRaf();
 
-    // zoom is forced to '1' then restored to the --font-scale value, forcing
-    // Chromium/JCEF to re-rasterize the whole viewport.
-    expect(zoomWrites).toEqual(['1.0989', '1.1']);
+    expect(app.style.zoom).toBe('');
+    expect(app.style.getPropertyValue('zoom')).toBe('');
+    expect(bridgeMessages).toHaveBeenCalledWith(`request_surface_invalidate:font-scale-${scale}`);
     const resizeDispatched = dispatchSpy.mock.calls.some(
       ([evt]) => evt instanceof Event && evt.type === 'resize'
     );
@@ -72,13 +66,7 @@ describe('forceWebviewRepaint', () => {
   });
 
   it('invokes the completion callback once after repaint instead of when scheduled', () => {
-    const app = {
-      style: { zoom: '' },
-      offsetHeight: 0,
-    } as unknown as HTMLElement;
     const onRepaint = vi.fn();
-
-    vi.spyOn(document, 'getElementById').mockReturnValue(app);
     forceWebviewRepaint('history-render-complete', onRepaint);
 
     expect(onRepaint).not.toHaveBeenCalled();
@@ -90,7 +78,7 @@ describe('forceWebviewRepaint', () => {
   });
 
   it('is a no-op and does not throw when #app is missing', () => {
-    vi.spyOn(document, 'getElementById').mockReturnValue(null);
+    document.body.innerHTML = '';
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
 
     expect(() => {
@@ -98,104 +86,91 @@ describe('forceWebviewRepaint', () => {
       flushRaf();
     }).not.toThrow();
     expect(dispatchSpy).not.toHaveBeenCalled();
+    expect(bridgeMessages).not.toHaveBeenCalled();
   });
 
   it('uses a timer fallback when JCEF does not deliver animation frames', () => {
-    const zoomWrites: string[] = [];
-    const app = {
-      style: {
-        set zoom(v: string) { zoomWrites.push(v); },
-        get zoom() { return zoomWrites[zoomWrites.length - 1] ?? ''; },
-      },
-      offsetHeight: 0,
-    } as unknown as HTMLElement;
-
-    vi.spyOn(document, 'getElementById').mockReturnValue(app);
+    const app = document.getElementById('app') as HTMLElement;
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent').mockReturnValue(true);
 
     forceWebviewRepaint('tab-activated');
     vi.advanceTimersByTime(50);
 
-    expect(zoomWrites).toEqual(['1.0989', '1.1']);
+    expect(app.style.zoom).toBe('');
+    expect(bridgeMessages).toHaveBeenCalledWith('request_surface_invalidate:tab-activated');
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'resize' }));
   });
 
-  it('uses a distinct zoom nudge for repeated repaints at 100 percent scale', () => {
-    fontScale = '1';
-    const zoomWrites: string[] = [];
-    const app = {
-      style: {
-        set zoom(v: string) { zoomWrites.push(v); },
-        get zoom() { return zoomWrites[zoomWrites.length - 1] ?? '1'; },
-      },
-      offsetHeight: 0,
-    } as unknown as HTMLElement;
-
-    vi.spyOn(document, 'getElementById').mockReturnValue(app);
+  it('keeps #app zoom cleared across repeated repaints', () => {
+    const app = document.getElementById('app') as HTMLElement;
 
     forceWebviewRepaint('first-activation');
     flushRaf();
+    expect(app.style.zoom).toBe('');
+
+    app.style.setProperty('zoom', '1.2');
     forceWebviewRepaint('second-activation');
     flushRaf();
+    expect(app.style.zoom).toBe('');
+    expect(bridgeMessages).toHaveBeenCalledWith('request_surface_invalidate:first-activation');
+    expect(bridgeMessages).toHaveBeenCalledWith('request_surface_invalidate:second-activation');
+  });
 
-    expect(zoomWrites).toEqual(['0.999', '1', '0.999', '1']);
+  it('silently degrades without a Java bridge while still dispatching resize', () => {
+    delete window.sendToJava;
+    const app = document.getElementById('app') as HTMLElement;
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent').mockReturnValue(true);
+
+    expect(() => {
+      forceWebviewRepaint('browser-only');
+      flushRaf();
+    }).not.toThrow();
+    expect(app.style.zoom).toBe('');
+    expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'resize' }));
   });
 
   it('coalesces generic repaints until a strict two-frame pulse has finished', async () => {
-    fontScale = '1';
-    const zoomWrites: string[] = [];
-    const app = {
-      style: {
-        set zoom(v: string) { zoomWrites.push(v); },
-        get zoom() { return zoomWrites[zoomWrites.length - 1] ?? ''; },
-      },
-      offsetHeight: 0,
-    } as unknown as HTMLElement;
+    const app = document.getElementById('app') as HTMLElement;
+    app.style.setProperty('zoom', '1.2');
     const firstCallback = vi.fn();
     const secondCallback = vi.fn();
-    vi.spyOn(document, 'getElementById').mockImplementation((id) => (
-      id === 'app' ? app : document.querySelector(`#${id}`)
-    ));
 
     expect(beginSurfaceDamagePulse('strict-attempt')).toBe(true);
+    bridgeMessages.mockClear();
     forceWebviewRepaint('dialog-close', firstCallback);
     forceWebviewRepaint('tab-activated', secondCallback);
-    expect(zoomWrites).toEqual([]);
+    expect(bridgeMessages).not.toHaveBeenCalled();
 
     expect(advanceSurfaceDamagePulse('strict-attempt')).toBe(true);
     expect(finishSurfaceDamagePulse('strict-attempt')).toBe(true);
     await Promise.resolve();
     flushRaf();
+    vi.advanceTimersByTime(50);
 
-    expect(zoomWrites).toEqual(['0.999', '1']);
+    expect(app.style.zoom).toBe('');
+    expect(bridgeMessages).toHaveBeenCalledWith('request_surface_invalidate:dialog-close');
     expect(firstCallback).toHaveBeenCalledTimes(1);
     expect(secondCallback).toHaveBeenCalledTimes(1);
   });
 
   it('rechecks ownership when a pulse begins after generic repaint scheduling', async () => {
-    fontScale = '1';
-    const zoomWrites: string[] = [];
-    const app = {
-      style: {
-        set zoom(v: string) { zoomWrites.push(v); },
-        get zoom() { return zoomWrites[zoomWrites.length - 1] ?? ''; },
-      },
-      offsetHeight: 0,
-    } as unknown as HTMLElement;
-    vi.spyOn(document, 'getElementById').mockImplementation((id) => (
-      id === 'app' ? app : document.querySelector(`#${id}`)
-    ));
+    const app = document.getElementById('app') as HTMLElement;
 
     forceWebviewRepaint('scheduled-before-pulse');
     expect(beginSurfaceDamagePulse('strict-attempt')).toBe(true);
     flushRaf();
     vi.advanceTimersByTime(50);
 
-    expect(zoomWrites).toEqual([]);
+    expect(bridgeMessages).not.toHaveBeenCalledWith(
+      expect.stringContaining('request_surface_invalidate:scheduled-before-pulse')
+    );
     expect(advanceSurfaceDamagePulse('strict-attempt')).toBe(true);
     expect(finishSurfaceDamagePulse('strict-attempt')).toBe(true);
     await Promise.resolve();
+    flushRaf();
+    vi.advanceTimersByTime(50);
 
-    expect(zoomWrites).toEqual(['0.999', '1']);
+    expect(bridgeMessages).toHaveBeenCalledWith('request_surface_invalidate:scheduled-before-pulse');
+    expect(app.style.zoom).toBe('');
   });
 });

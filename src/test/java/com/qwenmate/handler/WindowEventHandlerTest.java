@@ -49,6 +49,22 @@ public class WindowEventHandlerTest {
         assertEquals("4:5:6:7:B:true", observed.get());
     }
 
+    /** Verifies that generic repaint requests forward the trimmed invalidation reason. */
+    @Test
+    public void dispatchesRequestSurfaceInvalidateCallback() {
+        AtomicReference<String> observed = new AtomicReference<>();
+        HandlerContext context = new HandlerContext(null, null, null, new NoOpJsCallback());
+        WindowEventHandler handler = new WindowEventHandler(context, new NoOpCallback() {
+            @Override
+            public void onRequestSurfaceInvalidate(String reason) {
+                observed.set(reason);
+            }
+        });
+
+        assertTrue(handler.handle("request_surface_invalidate", "  history-render-complete  "));
+        assertEquals("history-render-complete", observed.get());
+    }
+
     /** No-op JavaScript collaborator used by the handler context in this isolated dispatch test. */
     private static final class NoOpJsCallback implements HandlerContext.JsCallback {
         @Override
@@ -75,6 +91,7 @@ public class WindowEventHandlerTest {
                 String phase,
                 boolean applied
         ) { }
+        @Override public void onRequestSurfaceInvalidate(String reason) { }
         @Override public void onRefreshSlashCommands() { }
     }
 }

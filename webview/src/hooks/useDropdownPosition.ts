@@ -197,17 +197,16 @@ export function useDropdownPosition({
     };
   }
 
-  const { fixedPosDivisor } = getAppViewport();
   return {
     positionedStyle: {
       position: 'fixed',
-      left: (positionState.left ?? 0) / fixedPosDivisor,
-      bottom: (positionState.bottom ?? 0) / fixedPosDivisor,
+      left: positionState.left ?? 0,
+      bottom: positionState.bottom ?? 0,
       zIndex: 10000,
       ['--selector-enter-x' as string]: '0px',
       ['--selector-enter-y' as string]: '6px',
     },
-    maxHeight: (positionState.maxHeight ?? 0) / fixedPosDivisor,
+    maxHeight: positionState.maxHeight ?? 0,
     maxWidth: undefined,
     submenuOverlap,
     recalculate,

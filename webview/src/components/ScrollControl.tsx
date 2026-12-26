@@ -33,8 +33,8 @@ export const ScrollControl = memo(({ containerRef, inputAreaRef }: ScrollControl
     if (inputAreaRef?.current) {
       const inputRect = inputAreaRef.current.getBoundingClientRect();
       // Use #app's rect as reference - both rects are in the same coordinate space
-      const { height: viewportHeight, top: viewportTop, fixedPosDivisor } = getAppViewport();
-      const newBottom = (viewportHeight - (inputRect.top - viewportTop) + 20) / fixedPosDivisor;
+      const { height: viewportHeight, top: viewportTop } = getAppViewport();
+      const newBottom = viewportHeight - (inputRect.top - viewportTop) + 20;
       setBottomOffset(newBottom);
     }
   }, [inputAreaRef]);

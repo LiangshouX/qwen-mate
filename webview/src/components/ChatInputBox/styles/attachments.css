@@ -7,6 +7,8 @@
   gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--input-border);
+  max-height: min(112px, 22vh);
+  overflow-y: auto;
 }
 
 .attachment-list:empty {

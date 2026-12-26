@@ -10,7 +10,9 @@
   z-index: 1001;
   max-height: 300px;
   overflow-y: auto;
-  min-width: 280px;
+  min-width: min(280px, calc(100vw - 20px));
+  max-width: calc(100vw - 20px);
+  box-sizing: border-box;
 }
 
 /* Scrollbar styles */

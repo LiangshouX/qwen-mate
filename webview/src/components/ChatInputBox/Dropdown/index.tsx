@@ -63,16 +63,16 @@ export const Dropdown = ({
 
   // Use #app's bounding rect as the reference viewport.
   // Both #app's rect and position (from getBoundingClientRect on child elements)
-  // are in the same coordinate space, so they can be safely compared regardless
-  // of the zoom factor applied to #app.
-  const { width: viewportWidth, height: viewportHeight, top: viewportTop, left: viewportLeft, fixedPosDivisor } = getAppViewport();
+  // share the same coordinate space.
+  const { width: viewportWidth, height: viewportHeight, top: viewportTop, left: viewportLeft } = getAppViewport();
+  const edgePadding = 10;
+  const clampedWidth = Math.min(width, Math.max(180, viewportWidth - edgePadding * 2));
 
   // Calculate left position, ensure it doesn't exceed viewport right edge
   let left = position.left - viewportLeft + offsetX;
-  const edgePadding = 10;
 
-  if (left + width + edgePadding > viewportWidth) {
-    left = viewportWidth - width - edgePadding;
+  if (left + clampedWidth + edgePadding > viewportWidth) {
+    left = viewportWidth - clampedWidth - edgePadding;
   }
 
   // Ensure it doesn't exceed viewport left edge
@@ -88,9 +88,9 @@ export const Dropdown = ({
 
   const style: React.CSSProperties = {
     position: 'fixed',
-    bottom: `${bottomValue / fixedPosDivisor}px`,
-    left: left / fixedPosDivisor,
-    width,
+    bottom: `${bottomValue}px`,
+    left,
+    width: clampedWidth,
     zIndex: 1001,
   };
 

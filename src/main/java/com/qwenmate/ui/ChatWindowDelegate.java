@@ -105,6 +105,7 @@ public class ChatWindowDelegate {
         void setFrontendReady(boolean ready);
         void onHistoryRenderComplete(long commitEpoch);
         void onSurfaceDamageApplied(String token, String phase, boolean applied);
+        void onRequestSurfaceInvalidate(String reason);
         void setSlashCommandsFetched(boolean fetched);
         void setFetchedSlashCommandsCount(int count);
         void persistTabSessionState();
@@ -335,6 +336,9 @@ public class ChatWindowDelegate {
                     boolean applied
             ) {
                 host.onSurfaceDamageApplied(token, phase, applied);
+            }
+            @Override public void onRequestSurfaceInvalidate(String reason) {
+                host.onRequestSurfaceInvalidate(reason);
             }
             @Override public void onRefreshSlashCommands() {
                 host.getSessionLifecycleManager().fetchSlashCommandsOnStartup();
