@@ -232,6 +232,27 @@ describe('AppearanceTab ui font selector', () => {
     expect(screen.getAllByText('settings.font.modeModernPresetHint').length).toBeGreaterThanOrEqual(2);
   });
 
+  it('renders the modern preset hint once per font section when the backend confirms the preset', () => {
+    renderAppearanceTab({
+      uiFontConfig: {
+        mode: 'modernPreset',
+        effectiveMode: 'modernPreset',
+        fontFamily: 'Geist',
+        fontSize: 14,
+        lineSpacing: 1.35,
+      },
+      codeFontConfig: {
+        mode: 'modernPreset',
+        effectiveMode: 'modernPreset',
+        fontFamily: 'Geist Mono',
+        fontSize: 14,
+        lineSpacing: 1.35,
+      },
+    });
+
+    expect(screen.getAllByText('settings.font.modeModernPresetHint')).toHaveLength(2);
+  });
+
   it('notifies selection changes immediately for custom font mode', () => {
     const onUiFontSelectionChange = vi.fn();
 

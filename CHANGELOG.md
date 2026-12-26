@@ -7,6 +7,7 @@ Maintenance release fixing font-scale rendering artifacts, narrow-window input l
 Fixed:
 
 - Fixed ghost dropdown/dialog artifacts in OSR mode and after changing the interface font size: generic repaints no longer apply CSS zoom to the app root and now request a native browser surface invalidation
+- Fixed the bundled Geist modern preset hint appearing twice under each font selector in Settings
 - Fixed completion and selector dropdowns overflowing very narrow tool windows, and prevented attachment, message-queue, and editor areas from pushing the input box or send button out of short windows
 - Fixed inline input-history completion suffixes lingering beside the placeholder after submitting or clearing the chat input
 - Fixed unsent chat-input attachments leaking between side-by-side chat tabs; attachment drafts are now isolated per tab

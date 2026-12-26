@@ -67,6 +67,8 @@ const UiFontSection = ({
         : t('settings.basic.editorFont.statusFollowEditor', {
           font: uiFontConfig?.fontFamily || currentUiFontDisplayName,
         }));
+  const showInlineModernPresetHint = selectedUiFontOption === 'modernPreset'
+    && (Boolean(localizedUiFontWarning) || effectiveUiFontMode !== 'modernPreset');
 
   const handleUiFontSelectionChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     const nextSelection = event.target.value as UiFontMode;
@@ -116,7 +118,7 @@ const UiFontSection = ({
         </option>
       </select>
 
-      {selectedUiFontOption === 'modernPreset' && (
+      {showInlineModernPresetHint && (
         <small className={`${styles.formHint} ${styles.inlineHint}`}>
           <span className="codicon codicon-info" />
           <span>{t('settings.font.modeModernPresetHint')}</span>

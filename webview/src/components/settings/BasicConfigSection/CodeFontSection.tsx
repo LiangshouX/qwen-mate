@@ -67,6 +67,8 @@ const CodeFontSection = ({
         : t('settings.basic.codeFont.statusFollowEditor', {
           font: editorFontConfig?.fontFamily || currentCodeFontDisplayName,
         }));
+  const showInlineModernPresetHint = selectedCodeFontOption === 'modernPreset'
+    && (Boolean(localizedCodeFontWarning) || effectiveCodeFontMode !== 'modernPreset');
 
   return (
     <div className={styles.editorFontSection}>
@@ -108,7 +110,7 @@ const CodeFontSection = ({
         </option>
       </select>
 
-      {selectedCodeFontOption === 'modernPreset' && (
+      {showInlineModernPresetHint && (
         <small className={`${styles.formHint} ${styles.inlineHint}`}>
           <span className="codicon codicon-info" />
           <span>{t('settings.font.modeModernPresetHint')}</span>
