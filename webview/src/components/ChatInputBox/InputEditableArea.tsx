@@ -99,7 +99,7 @@ export function InputEditableArea({
         aria-label={placeholder}
         spellCheck={false}
         data-placeholder={placeholder}
-        data-completion-suffix={completionSuffix}
+        data-completion-suffix={completionSuffix || undefined}
         onInput={(e) => {
           // JCEF may misreport isComposing. The pipeline uses composition events
           // and inputType to recover when compositionend goes missing.

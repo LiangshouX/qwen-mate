@@ -296,14 +296,19 @@ export function useChatInputTextPipeline({
     notifyInput(isVisuallyEmpty(text) ? '' : text);
   }, [getTextContent, notifyInput]);
 
+  const clearInlineCompletionRef = useRef(inlineCompletion.clear);
+  clearInlineCompletionRef.current = inlineCompletion.clear;
+
   const clearInput = useCallback(() => {
+    clearInlineCompletionRef.current();
+    invalidateCache();
     if (editableRef.current) {
       editableRef.current.innerHTML = '';
       editableRef.current.style.height = 'auto';
       setHasContent(false);
       notifyInput('');
     }
-  }, [editableRef, notifyInput, setHasContent]);
+  }, [editableRef, invalidateCache, notifyInput, setHasContent]);
 
   // Wrap composition handlers to sync sharedComposingRef (used by completion detection)
   // Both refs are now set synchronously — no RAF, no race conditions.

@@ -141,7 +141,7 @@
 }
 
 /* Inline history completion hint - displays gray suggestion text after user input */
-.input-editable[data-completion-suffix]::after {
+.input-editable:not(:empty)[data-completion-suffix]:not([data-completion-suffix=""])::after {
   content: attr(data-completion-suffix);
   color: var(--input-placeholder);
   opacity: 0.6;

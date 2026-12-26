@@ -485,4 +485,29 @@ describe('ChatInputBox event wiring', () => {
     expect(onInput).toHaveBeenLastCalledWith('npm run build');
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it('clears inline history completion suffix and pending debounce timer when submitting input', async () => {
+    localStorage.setItem(
+      'chat-input-history',
+      JSON.stringify(['帮我跑 Gradle 全栈门禁和兼容性检查'])
+    );
+    const onSubmit = vi.fn();
+    render(<ChatInputBox onSubmit={onSubmit} />);
+    const editable = screen.getByRole('textbox');
+
+    editable.innerText = '帮我';
+    editable.textContent = '帮我';
+    fireEvent.input(editable);
+    await act(() => vi.advanceTimersByTimeAsync(120));
+    expect(editable.getAttribute('data-completion-suffix')).toBe('跑 Gradle 全栈门禁和兼容性检查');
+
+    fireEvent.keyDown(editable, { key: 'Enter', code: 'Enter' });
+    fireEvent.keyUp(editable, { key: 'Enter', code: 'Enter' });
+    expect(editable.textContent).toBe('');
+    expect(editable.getAttribute('data-completion-suffix')).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith('帮我', undefined);
+    expect(editable.getAttribute('data-completion-suffix')).toBeNull();
+  });
 });

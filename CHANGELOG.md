@@ -8,12 +8,13 @@ Fixed:
 
 - Fixed ghost dropdown/dialog artifacts in OSR mode and after changing the interface font size: generic repaints no longer apply CSS zoom to the app root and now request a native browser surface invalidation
 - Fixed completion and selector dropdowns overflowing very narrow tool windows, and prevented attachment, message-queue, and editor areas from pushing the input box or send button out of short windows
+- Fixed inline input-history completion suffixes lingering beside the placeholder after submitting or clearing the chat input
 - Fixed unsent chat-input attachments leaking between side-by-side chat tabs; attachment drafts are now isolated per tab
 - Fixed MCP server save/delete and follow-up-suggestion writes corrupting JSONC comments or formatting, failing to create a missing `~/.qwen` directory on first save, or silently writing a stale legacy config when `settings.json` is malformed or read-only; write failures are now reported to the user
 - Fixed the stored API key being sent back to the webview in the Qwen configuration payload; the UI now only receives whether a key is configured
 - Fixed hung Node.js helper processes ignoring their timeout and lingering daemon child process trees after shutdown
 - Fixed provider configuration and Skills requests blocking the IDE UI thread
-- Fixed class navigation, Java/Python context collection, and terminal context collection failing in IDEs where the corresponding optional plugin is unavailable or disabled
+- Eliminated direct bytecode references to optional Java, Python, and Terminal plugin classes so static compatibility verification passes cleanly in non-Java IDEs (such as PyCharm and WebStorm) and disabling the Terminal plugin no longer triggers class-loading errors
 
 ##### 1.2.0 (2026-12-26)
 
