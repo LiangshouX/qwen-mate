@@ -255,9 +255,24 @@ export function extractUserMessageText(message) {
 
 // ─── Event normalization: SDK messages → marker protocol ───
 
+function safeInvokeOnSessionInit(hooks, sessionId) {
+  const callback = hooks && typeof hooks.onSessionInit === 'function' ? hooks.onSessionInit : null;
+  if (!callback) return;
+  try {
+    const maybePromise = callback(sessionId);
+    if (maybePromise && typeof maybePromise.catch === 'function') {
+      maybePromise.catch(() => { /* fire-and-forget hook must never break the stream */ });
+    }
+  } catch {
+    // A broken hook must never break stream consumption.
+  }
+}
+
 // Exported for tests: consumes a raw SDK query() stream and re-emits it as
-// marker-protocol stdout lines.
-export async function consumeQueryStream(result, sessionId) {
+// marker-protocol stdout lines. `hooks.onSessionInit(sessionId)` (optional) is
+// invoked once, right after the first `system` frame surfaces the session id,
+// so callers can kick off parallel work (session titles) while the stream runs.
+export async function consumeQueryStream(result, sessionId, hooks = {}) {
   let hasStreamEvents = false;
   let sawSessionId = false;
   let lastUsage = null;
@@ -275,6 +290,8 @@ export async function consumeQueryStream(result, sessionId) {
         emitSessionId(message.session_id);
         sessionId = message.session_id;
         emitTiming('session_init');
+        // Fire only after the session id has been emitted + timed.
+        safeInvokeOnSessionInit(hooks, message.session_id);
       }
       if (Array.isArray(message.slash_commands)) {
         emitSlashCommands(message.slash_commands);
@@ -836,6 +853,28 @@ export async function sendMessagePersistent(params = {}) {
     const { message: messageWithInlinedImages } = inlineExternalImageRefs(message, { cwd });
     const prompt = prependAttachmentRefs(messageWithInlinedImages, attachmentRefs);
 
+    // Extract the user's natural-language intent up front (before runAttempt)
+    // so the AI title lane can start on the very first `session_init` frame —
+    // in parallel with the streaming reply — instead of waiting for it to end.
+    // The frontend prepends "@sourcePath\n\n" to the message; strip that ref
+    // line and any inline `@path` tokens so titles/followups see natural
+    // language intent, not temp file paths.
+    const rawUserText = extractUserMessageText(message)?.replace(/^@\S[^\n]*\n\n/, '') || '';
+    const cleanUserText = sanitizePromptForTitle(rawUserText);
+    const titlePrompt = cleanUserText || rawUserText.trim();
+    const titleTriggerOptions = params.homeDir ? { homeDir: params.homeDir } : undefined;
+    const triggerTitleGeneration = (targetSessionId) => {
+      if (!targetSessionId || !titlePrompt) return;
+      maybeGenerateSessionTitle(
+        titlePrompt,
+        targetSessionId,
+        cwd || null,
+        model || null,
+        undefined,
+        titleTriggerOptions
+      ).catch(() => { /* fire-and-forget must never throw */ });
+    };
+
     // Permission callback
     const canUseTool = buildCanUseTool(params);
     if (canUseTool) options.canUseTool = canUseTool;
@@ -859,7 +898,17 @@ export async function sendMessagePersistent(params = {}) {
         // query() returns once the CLI child process is spawned and the Query
         // is constructed — everything after this waits on the CLI, not on us.
         emitTiming('query_created');
-        const outcome = await consumeQueryStream(trackFirstMessage(activeQuery, streamState), requestSessionId);
+        const outcome = await consumeQueryStream(
+          trackFirstMessage(activeQuery, streamState),
+          requestSessionId,
+          {
+            // Brand-new sessions only: fire title generation the moment the
+            // first system init frame carries the new session id.
+            onSessionInit: (initSessionId) => {
+              if (!requestSessionId) triggerTitleGeneration(initSessionId);
+            },
+          }
+        );
         return { outcome };
       } catch (error) {
         return { error, streamState };
@@ -895,12 +944,6 @@ export async function sendMessagePersistent(params = {}) {
     activeTurnRuntime = null;
 
     emitTiming('turn_end');
-
-    // The frontend prepends "@sourcePath\n\n" to the message; strip that ref
-    // line and any inline `@path` tokens so titles/followups see natural
-    // language intent, not temp file paths.
-    const rawUserText = extractUserMessageText(message)?.replace(/^@\S[^\n]*\n\n/, '') || '';
-    const cleanUserText = sanitizePromptForTitle(rawUserText);
 
     // Turn finalization MUST run before [MESSAGE_END]: daemon.js still holds a
     // valid activeRequestId here, so an explicit 0-token Tip can be emitted
@@ -949,18 +992,16 @@ export async function sendMessagePersistent(params = {}) {
 
     console.log(JSON.stringify(resultPayload));
 
-    // Fire-and-forget: generate an AI title for brand-new sessions (not
-    // resumes). maybeGenerateSessionTitle dedupes concurrent triggers per
-    // session, never generates twice, and throttles retries after transient
-    // failures. Failures are silent (logged as structured daemon events).
-    // Pass the turn's effective model + cwd all the way down: third-party
-    // providers (DeepSeek/MiMo) cannot resolve a bare 'auto' model.
+    // Idempotent fallback: brand-new sessions (not resumes) normally already
+    // triggered title generation on the first `session_init` frame above. A
+    // stream without that system frame only reaches the title lane here; for an
+    // already-triggered session the dedupe/attempted guard inside
+    // maybeGenerateSessionTitle makes this call a no-op. Failures stay silent
+    // (logged as structured daemon events). Pass the turn's effective model +
+    // cwd all the way down: third-party providers (DeepSeek/MiMo) cannot
+    // resolve a bare 'auto' model.
     if (outcome.success && outcome.sessionId && !requestSessionId) {
-      const titlePrompt = cleanUserText || rawUserText.trim();
-      if (titlePrompt) {
-        maybeGenerateSessionTitle(titlePrompt, outcome.sessionId, cwd || null, model || null)
-          .catch(() => { /* fire-and-forget must never throw */ });
-      }
+      triggerTitleGeneration(outcome.sessionId);
     }
 
   } catch (error) {

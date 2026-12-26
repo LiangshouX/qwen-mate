@@ -30,6 +30,18 @@ export const THINKING_OFF_OVERRIDES_FILE_NAME = 'thinking-off-overrides.json';
 export const MANAGED_MEMORY_AND_THINKING_OFF_OVERRIDES_FILE_NAME =
   'managed-memory-thinking-off-overrides.json';
 
+// One-shot auxiliary generations (askOneShot: session titles, commit messages,
+// prompt enhancement, followup fallback) must never leave internal chat
+// sessions on disk. `disableChatRecording: true` therefore gets its own static
+// `oneshot-*` fragments (one per memory × thinking quadrant) that additionally
+// set `general.chatRecording: false`. They never share a file with the normal
+// quadrants above, so concurrent chat turns cannot overwrite them.
+export const ONESHOT_OVERRIDES_FILE_NAME = 'oneshot-overrides.json';
+export const ONESHOT_MANAGED_MEMORY_OVERRIDES_FILE_NAME = 'oneshot-managed-memory-overrides.json';
+export const ONESHOT_THINKING_OFF_OVERRIDES_FILE_NAME = 'oneshot-thinking-off-overrides.json';
+export const ONESHOT_MANAGED_MEMORY_AND_THINKING_OFF_OVERRIDES_FILE_NAME =
+  'oneshot-managed-memory-thinking-off-overrides.json';
+
 const MEMORY_OFF_OVERRIDES = `${JSON.stringify({
   memory: {
     enableManagedAutoMemory: false,
@@ -54,6 +66,45 @@ const MEMORY_OFF_AND_THINKING_OFF_OVERRIDES = `${JSON.stringify({
   },
   model: {
     reasoningEffort: 'none',
+  },
+}, null, 2)}\n`;
+
+// One-shot quadrants: same memory / thinking switches plus chat recording OFF.
+const ONESHOT_CHAT_RECORDING_OFF_OVERRIDES = `${JSON.stringify({
+  general: {
+    chatRecording: false,
+  },
+}, null, 2)}\n`;
+
+const ONESHOT_MEMORY_OFF_OVERRIDES = `${JSON.stringify({
+  memory: {
+    enableManagedAutoMemory: false,
+    enableManagedAutoDream: false,
+  },
+  general: {
+    chatRecording: false,
+  },
+}, null, 2)}\n`;
+
+const ONESHOT_THINKING_OFF_OVERRIDES = `${JSON.stringify({
+  model: {
+    reasoningEffort: 'none',
+  },
+  general: {
+    chatRecording: false,
+  },
+}, null, 2)}\n`;
+
+const ONESHOT_MEMORY_OFF_AND_THINKING_OFF_OVERRIDES = `${JSON.stringify({
+  memory: {
+    enableManagedAutoMemory: false,
+    enableManagedAutoDream: false,
+  },
+  model: {
+    reasoningEffort: 'none',
+  },
+  general: {
+    chatRecording: false,
   },
 }, null, 2)}\n`;
 
@@ -125,13 +176,44 @@ function ensureOverridesFile(dir, fileName, content) {
  *   3. memory OFF + thinking OFF → managed-memory-thinking-off-overrides.json
  *   4. memory ON  + thinking OFF → thinking-off-overrides.json
  *
+ * With `disableChatRecording: true` the same four quadrants are written to
+ * separate `oneshot-*` static fragments that additionally carry
+ * `general: { chatRecording: false }`. The `disableChatRecording: false`
+ * (default) fragments above stay byte-for-byte unchanged.
+ *
  * @param {string} [dir] qwen-mate data dir (injectable for tests)
- * @param {{ disableThinking?: boolean }} [options]
+ * @param {{ disableThinking?: boolean, disableChatRecording?: boolean }} [options]
  * @returns {Record<string, string> | undefined}
  */
-export function managedMemoryQueryEnv(dir = getQwenMateDir(), { disableThinking = false } = {}) {
+export function managedMemoryQueryEnv(
+  dir = getQwenMateDir(),
+  { disableThinking = false, disableChatRecording = false } = {}
+) {
   const memoryEnabled = readManagedMemoryEnabled(dir);
   const thinkingOff = disableThinking === true;
+
+  if (disableChatRecording === true) {
+    if (thinkingOff) {
+      return memoryEnabled
+        ? ensureOverridesFile(
+          dir,
+          ONESHOT_THINKING_OFF_OVERRIDES_FILE_NAME,
+          ONESHOT_THINKING_OFF_OVERRIDES,
+        )
+        : ensureOverridesFile(
+          dir,
+          ONESHOT_MANAGED_MEMORY_AND_THINKING_OFF_OVERRIDES_FILE_NAME,
+          ONESHOT_MEMORY_OFF_AND_THINKING_OFF_OVERRIDES,
+        );
+    }
+    return memoryEnabled
+      ? ensureOverridesFile(dir, ONESHOT_OVERRIDES_FILE_NAME, ONESHOT_CHAT_RECORDING_OFF_OVERRIDES)
+      : ensureOverridesFile(
+        dir,
+        ONESHOT_MANAGED_MEMORY_OVERRIDES_FILE_NAME,
+        ONESHOT_MEMORY_OFF_OVERRIDES,
+      );
+  }
 
   if (thinkingOff) {
     return memoryEnabled

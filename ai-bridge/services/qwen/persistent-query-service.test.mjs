@@ -775,3 +775,289 @@ test('plan mode records no completed-turn context and never emits a followup', a
   assert.equal(emitCalls, 0, 'plan mode must never emit a followup suggestion');
   assert.equal(getCompletedTurnContext('sess-plan'), null, 'plan turns must not be cached');
 });
+
+// ─── R4: first-frame session_init parallel title trigger ───
+
+async function waitUntil(predicate, { timeoutMs = 2000, intervalMs = 5 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) {
+      throw new Error('timed out waiting for condition');
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
+test('consumeQueryStream calls hooks.onSessionInit once, after SESSION_ID and session_init timing', async () => {
+  const order = [];
+  const lines = [];
+  const originalLog = console.log;
+  console.log = (...args) => {
+    const line = args.join(' ');
+    lines.push(line);
+    if (line.startsWith('[SESSION_ID]')) order.push('session_id');
+    if (line.startsWith('[TIMING]') && line.includes('"event":"session_init"')) order.push('timing');
+  };
+  const hookCalls = [];
+  try {
+    const outcome = await consumeQueryStream(
+      toAsyncIterable([
+        { type: 'system', subtype: 'init', session_id: 'sess-hook' },
+        { type: 'system', subtype: 'init', session_id: 'sess-hook-second' },
+        { type: 'result', subtype: 'success', is_error: false, result: 'ok' },
+      ]),
+      null,
+      {
+        onSessionInit: (id) => {
+          hookCalls.push(id);
+          order.push('hook');
+        },
+      }
+    );
+
+    assert.equal(outcome.success, true);
+    assert.equal(outcome.sessionId, 'sess-hook');
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.deepEqual(hookCalls, ['sess-hook'], 'hook must fire exactly once for the first session id');
+  assert.deepEqual(order, ['session_id', 'timing', 'hook']);
+  assert.ok(lines.includes('[SESSION_ID] sess-hook'));
+});
+
+test('a throwing or rejecting onSessionInit hook never breaks consumeQueryStream', async () => {
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    const thrown = await consumeQueryStream(
+      toAsyncIterable([
+        { type: 'system', subtype: 'init', session_id: 'sess-hook-throw' },
+        { type: 'result', subtype: 'success', is_error: false, result: 'ok' },
+      ]),
+      null,
+      {
+        onSessionInit: () => {
+          throw new Error('hook exploded');
+        },
+      }
+    );
+    assert.equal(thrown.success, true);
+    assert.equal(thrown.sessionId, 'sess-hook-throw');
+
+    const rejected = await consumeQueryStream(
+      toAsyncIterable([
+        { type: 'system', subtype: 'init', session_id: 'sess-hook-reject' },
+        { type: 'result', subtype: 'success', is_error: false, result: 'ok' },
+      ]),
+      null,
+      {
+        onSessionInit: async () => {
+          throw new Error('async hook exploded');
+        },
+      }
+    );
+    assert.equal(rejected.success, true);
+  } finally {
+    console.log = originalLog;
+  }
+});
+
+test('first system init frame triggers session title in parallel before the slow stream finishes', async (t) => {
+  resetTitleTriggerStateForTests();
+  let releaseStream;
+  const streamGate = new Promise((resolve) => {
+    releaseStream = resolve;
+  });
+  let askCalls = 0;
+  let captured = null;
+  const logs = [];
+
+  t.after(() => {
+    __setPersistentQueryTestHooks({});
+    __setSessionTitleTestHooks({});
+    resetTitleTriggerStateForTests();
+  });
+
+  __setPersistentQueryTestHooks({
+    loadSdk: async () => ({
+      query: () =>
+        (async function* slowStream() {
+          yield { type: 'system', subtype: 'init', session_id: 'sess-title-first-frame' };
+          await streamGate;
+          yield { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] } };
+          yield { type: 'result', subtype: 'success', is_error: false, result: 'done' };
+        })(),
+    }),
+  });
+  __setSessionTitleTestHooks({
+    isTitleGenerationEnabled: async () => true,
+    configuredTitleModel: null,
+    titleStore: { getAiTitle: () => null, setAiTitle: () => true },
+    askOneShot: async (options) => {
+      askCalls += 1;
+      captured = options;
+      return '{"title":"首帧并行标题"}';
+    },
+  });
+
+  const originalLog = console.log;
+  console.log = (...args) => {
+    logs.push(args.join(' '));
+  };
+  try {
+    const turn = sendMessagePersistent({
+      message: '帮我修复登录按钮',
+      cwd: 'D:/work/custom-project',
+      model: 'deepseek-chat',
+      permissionMode: 'default',
+      promptId: 'turn-first-frame',
+    });
+    try {
+      await waitUntil(() => askCalls >= 1);
+      assert.equal(askCalls, 1, 'title generation must start before the reply completes');
+      assert.equal(logs.includes('[MESSAGE_END]'), false, 'the stream is still blocked when the title starts');
+      assert.ok(captured, 'askOneShot must receive options');
+      assert.equal(captured.model, 'deepseek-chat');
+      assert.equal(captured.cwd, 'D:/work/custom-project');
+    } finally {
+      releaseStream();
+      await turn;
+    }
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.equal(askCalls, 1, 'post-[MESSAGE_END] fallback must be deduped');
+  assert.ok(logs.includes('[MESSAGE_END]'));
+});
+
+test('resumed sessions never trigger title generation on the system init frame', async (t) => {
+  resetTitleTriggerStateForTests();
+  let askCalls = 0;
+  t.after(() => {
+    __setPersistentQueryTestHooks({});
+    __setSessionTitleTestHooks({});
+    resetTitleTriggerStateForTests();
+  });
+
+  __setPersistentQueryTestHooks({
+    loadSdk: async () => fakeQwenSdk([
+      { type: 'system', subtype: 'init', session_id: 'sess-resume-existing' },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: 'ok' },
+    ]),
+  });
+  __setSessionTitleTestHooks({
+    isTitleGenerationEnabled: async () => true,
+    configuredTitleModel: null,
+    titleStore: { getAiTitle: () => null, setAiTitle: () => true },
+    askOneShot: async () => {
+      askCalls += 1;
+      return '{"title":"不应生成"}';
+    },
+  });
+
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await sendMessagePersistent({
+      message: '继续修复',
+      sessionId: 'sess-resume-existing',
+      cwd: 'D:/work/proj',
+      model: 'deepseek-chat',
+      permissionMode: 'default',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.equal(askCalls, 0, 'resumed sessions must not regenerate a title');
+});
+
+test('sendMessagePersistent forwards params.homeDir so a new session title uses the direct_http lane', async (t) => {
+  resetTitleTriggerStateForTests();
+  const homeDir = mkdtempSync(join(tmpdir(), 'title-home-'));
+  mkdirSync(join(homeDir, '.qwen'), { recursive: true });
+  writeFileSync(
+    join(homeDir, '.qwen', 'settings.json'),
+    JSON.stringify({
+      security: { auth: { selectedType: 'openai' } },
+      model: { name: 'deepseek-chat', baseUrl: 'https://api.deepseek.com' },
+      modelProviders: {
+        openai: [
+          {
+            id: 'deepseek-chat',
+            name: 'deepseek-chat',
+            baseUrl: 'https://api.deepseek.com',
+            envKey: 'DEEPSEEK_API_KEY',
+          },
+        ],
+      },
+      env: { DEEPSEEK_API_KEY: 'sk-persistent-title-key' },
+    }, null, 2),
+    'utf8'
+  );
+  const directCalls = [];
+  const titles = new Map();
+
+  t.after(() => {
+    __setPersistentQueryTestHooks({});
+    __setSessionTitleTestHooks({});
+    resetTitleTriggerStateForTests();
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  __setPersistentQueryTestHooks({
+    loadSdk: async () => fakeQwenSdk([
+      { type: 'system', subtype: 'init', session_id: 'sess-title-direct' },
+      { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '已处理' }] } },
+      { type: 'result', subtype: 'success', is_error: false, result: '已处理' },
+    ]),
+  });
+  __setSessionTitleTestHooks({
+    isTitleGenerationEnabled: async () => true,
+    configuredTitleModel: null,
+    titleStore: {
+      getAiTitle: (id) => titles.get(id) || null,
+      setAiTitle: (id, title) => {
+        titles.set(id, title);
+        return true;
+      },
+    },
+    directFetch: async (url, options) => {
+      directCalls.push({ url, options });
+      return {
+        ok: true,
+        status: 200,
+        body: null,
+        json: async () => ({ choices: [{ message: { content: '{"title":"静默直连标题"}' } }] }),
+      };
+    },
+  });
+
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await sendMessagePersistent({
+      message: '帮我排查标题静默直连',
+      cwd: 'D:/work/proj',
+      model: 'deepseek-chat',
+      permissionMode: 'default',
+      promptId: 'turn-title-direct',
+      homeDir,
+    });
+    await waitUntil(() => titles.get('sess-title-direct') && directCalls.length > 0);
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.equal(directCalls.length, 1, 'direct_http lane must run exactly once');
+  assert.equal(directCalls[0].url, 'https://api.deepseek.com/chat/completions');
+  const body = JSON.parse(directCalls[0].options.body);
+  assert.equal(body.model, 'deepseek-chat');
+  assert.equal(body.max_tokens, 80);
+  assert.equal(body.temperature, 0.2);
+  assert.equal(titles.get('sess-title-direct'), '静默直连标题');
+});

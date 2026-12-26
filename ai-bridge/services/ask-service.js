@@ -28,6 +28,12 @@ const DEFAULT_MODEL_TOKENS = new Set([
 // Safety net so a hung generation never pins the caller's process forever.
 const DEFAULT_TIMEOUT_MS = 120_000;
 
+// Older SDK/CLI builds reject the `--no-chat-recording` extra arg (or the
+// `extraArgs` option itself) during startup / option validation. Such failures
+// happen before any text is produced and are safe to retry without extraArgs.
+const EXTRA_ARGS_COMPAT_ERROR_RE =
+  /extraArgs|no-chat-recording|chat-recording|Unknown argument|Unrecognized key/i;
+
 // Test seam: a fake query() function lets unit tests pin the exact SDK
 // options/env produced by askOneShot without an installed SDK under ~/.qwenmate.
 let qwenQueryOverride = null;
@@ -71,9 +77,17 @@ function extractAppendedDelta(previousText, nextText) {
  * @param {string} [options.cwd]
  * @param {string} [options.model]
  * @param {AbortController} [options.abortController]
+ * @param {boolean} [options.disableChatRecording=true] - injects
+ *   `extraArgs: ['--no-chat-recording']` so the CLI never persists an internal
+ *   session for this one-shot call (titles, commit messages, prompt polish).
  * @returns {object} SDK QueryOptions
  */
-export function buildAskQueryOptions({ cwd, model, abortController } = {}) {
+export function buildAskQueryOptions({
+  cwd,
+  model,
+  abortController,
+  disableChatRecording = true,
+} = {}) {
   const options = {
     // A string prompt is already single-turn in the SDK; tool use stays denied.
     includePartialMessages: true,
@@ -85,6 +99,10 @@ export function buildAskQueryOptions({ cwd, model, abortController } = {}) {
   const modelFlag = resolveModelFlag(model);
   if (modelFlag) options.model = modelFlag;
   if (abortController) options.abortController = abortController;
+  // Global chat-recording opt-out for every one-shot auxiliary call.
+  if (disableChatRecording !== false) {
+    options.extraArgs = ['--no-chat-recording'];
+  }
   return options;
 }
 
@@ -130,14 +148,23 @@ async function generateWithQwenSdk({
   parts.push(prompt);
 
   const abortController = new AbortController();
-  const options = buildAskQueryOptions({ cwd, model, abortController });
+  const options = buildAskQueryOptions({
+    cwd,
+    model,
+    abortController,
+    disableChatRecording: true,
+  });
   // Same managed-memory env as chat turns: a one-shot query also awaits
   // `result`, so memory tasks would stall titles/prompts by the same margin.
   // Background one-shot calls (titles, commit messages, prompt enhancement,
   // followup suggestions) ALWAYS disable long reasoning: a thinking model can
   // spend >30s before emitting a few title tokens and trip the caller's timeout.
+  // `disableChatRecording: true` adds a second, independent defence
+  // (`general.chatRecording: false` in an `oneshot-*` system-defaults
+  // fragment) in case an older CLI ignores `--no-chat-recording`.
   const memoryEnv = managedMemoryQueryEnv(qwenMateDir, {
     disableThinking: disableThinking !== false,
+    disableChatRecording: true,
   });
   if (memoryEnv) options.env = memoryEnv;
   const timeoutHandle = setTimeout(
@@ -147,9 +174,10 @@ async function generateWithQwenSdk({
 
   let text = '';
   let lastSnapshot = '';
+  const promptText = parts.join('\n\n');
 
-  try {
-    for await (const message of queryFn({ prompt: parts.join('\n\n'), options })) {
+  const consume = async () => {
+    for await (const message of queryFn({ prompt: promptText, options })) {
       const type = message?.type;
       const content = message?.message?.content;
 
@@ -188,6 +216,28 @@ async function generateWithQwenSdk({
           text = result;
           if (typeof onDelta === 'function') onDelta(result);
         }
+      }
+    }
+  };
+
+  try {
+    try {
+      await consume();
+    } catch (error) {
+      const errorMessage = String(error?.message || error || '');
+      const hasExtraArgs =
+        Array.isArray(options.extraArgs) && options.extraArgs.length > 0;
+      // Version-compat fallback: an older SDK/CLI that rejects the
+      // `--no-chat-recording` flag (or the extraArgs option) fails before any
+      // text is produced. Drop extraArgs and retry exactly once; the
+      // `oneshot-*` env fragment still disables recording via
+      // `general.chatRecording: false`.
+      if (hasExtraArgs && !text.trim() && EXTRA_ARGS_COMPAT_ERROR_RE.test(errorMessage)) {
+        delete options.extraArgs;
+        lastSnapshot = '';
+        await consume();
+      } else {
+        throw error;
       }
     }
   } finally {
