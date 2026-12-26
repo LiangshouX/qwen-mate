@@ -276,7 +276,14 @@ function writeWithBackupSync(targetPath, content, options = {}) {
       'write_failed',
     );
   }
+  if (existing?.isFile() && (existing.mode & 0o222) === 0) {
+    throw new SettingsWriteError(
+      `Cannot write to '${targetPath}' because it is read-only`,
+      'read_only',
+    );
+  }
 
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   const workingDirectory = fs.mkdtempSync(`${targetPath}.write-`);
   const basename = path.basename(targetPath);
   const tempPath = path.join(workingDirectory, `${basename}.tmp`);

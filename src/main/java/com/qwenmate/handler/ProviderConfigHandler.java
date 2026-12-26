@@ -6,7 +6,11 @@ import com.qwenmate.settings.QwenCliConfigReader;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.intellij.openapi.application.Application;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
+
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Visual provider/model configuration (Settings → 供应商管理).
@@ -67,26 +71,50 @@ public class ProviderConfigHandler {
     }
 
     private void dispatch(String payloadJson, String callback, String requestId) {
-        JsonObject result;
-        try {
-            String settingsPath = QwenCliConfigReader.settingsPath().toString();
-            String projectSettingsPath = resolveProjectSettingsPath();
-            String raw = runner.run(settingsPath, projectSettingsPath, payloadJson);
-            result = parseResult(raw);
-        } catch (Exception e) {
-            // Never include the payload: it can carry an API key.
-            // warn (not error): Logger.error throws AssertionError under tests,
-            // and this is an expected transport-failure path, not a defect.
-            LOG.warn("[ProviderConfigHandler] service call failed: " + e.getMessage());
-            result = new JsonObject();
-            result.addProperty("ok", false);
-            result.addProperty("code", "bridge_error");
-            result.addProperty("message", e.getMessage() != null ? e.getMessage() : "node service failed");
+        Runnable task = () -> {
+            JsonObject result;
+            try {
+                String settingsPath = QwenCliConfigReader.settingsPath().toString();
+                String projectSettingsPath = resolveProjectSettingsPath();
+                String raw = runner.run(settingsPath, projectSettingsPath, payloadJson);
+                result = parseResult(raw);
+            } catch (Exception e) {
+                // Never include the payload: it can carry an API key.
+                // warn (not error): Logger.error throws AssertionError under tests,
+                // and this is an expected transport-failure path, not a defect.
+                LOG.warn("[ProviderConfigHandler] service call failed: " + e.getMessage());
+                result = new JsonObject();
+                result.addProperty("ok", false);
+                result.addProperty("code", "bridge_error");
+                result.addProperty("message", e.getMessage() != null ? e.getMessage() : "node service failed");
+            }
+            if (requestId != null) {
+                result.addProperty("requestId", requestId);
+            }
+            String escaped = context.escapeJs(gson.toJson(result));
+            deliverToWebview(callback, escaped);
+        };
+        Application application = ApplicationManager.getApplication();
+        if (application != null && !application.isUnitTestMode()) {
+            application.executeOnPooledThread(task);
+        } else {
+            CompletableFuture.runAsync(task);
         }
-        if (requestId != null) {
-            result.addProperty("requestId", requestId);
+    }
+
+    private void deliverToWebview(String callback, String payload) {
+        Runnable delivery = () -> {
+            if (context.isCallbackTargetDisposed()) {
+                return;
+            }
+            context.callJavaScript(callback, payload);
+        };
+        Application application = ApplicationManager.getApplication();
+        if (application == null || application.isUnitTestMode()) {
+            delivery.run();
+        } else {
+            application.invokeLater(delivery);
         }
-        context.callJavaScript(callback, context.escapeJs(gson.toJson(result)));
     }
 
     private static JsonObject parseResult(String raw) {

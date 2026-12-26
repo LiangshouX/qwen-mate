@@ -2,6 +2,7 @@ package com.qwenmate.handler;
 
 import com.qwenmate.handler.core.HandlerContext;
 import com.qwenmate.settings.QwenCliConfigReader;
+import com.qwenmate.settings.QwenMateSettingsService;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -98,6 +99,49 @@ public class QwenConfigHandlerTest {
         JsonObject result = JsonParser.parseString(calls.get(0)[1]).getAsJsonObject();
         assertFalse(result.get("success").getAsBoolean());
         assertEquals("modelId is required", result.get("error").getAsString());
+    }
+
+    @Test
+    public void getQwenConfigNeverReturnsPlaintextApiKey() {
+        List<String[]> calls = new ArrayList<>();
+        QwenMateSettingsService settings = new QwenMateSettingsService() {
+            @Override
+            public String getQwenAuthMethod() {
+                return "api_key";
+            }
+
+            @Override
+            public String getQwenApiKey() {
+                return "sk-super-secret";
+            }
+
+            @Override
+            public String getQwenApiBaseUrl() {
+                return "https://api.example.com/v1";
+            }
+        };
+        QwenConfigHandler handler = new QwenConfigHandler(
+                new HandlerContext(null, null, settings, new HandlerContext.JsCallback() {
+                    @Override
+                    public void callJavaScript(String functionName, String... args) {
+                        calls.add(new String[] { functionName, args.length > 0 ? args[0] : "" });
+                    }
+
+                    @Override
+                    public String escapeJs(String str) {
+                        return str;
+                    }
+                }));
+
+        handler.handleGetQwenConfig();
+
+        assertEquals(1, calls.size());
+        assertEquals("window.updateCurrentQwenConfig", calls.get(0)[0]);
+        assertFalse("api key must never be sent back", calls.get(0)[1].contains("sk-super-secret"));
+        JsonObject result = JsonParser.parseString(calls.get(0)[1]).getAsJsonObject();
+        assertEquals("", result.get("apiKey").getAsString());
+        assertTrue(result.get("hasApiKey").getAsBoolean());
+        assertEquals("https://api.example.com/v1", result.get("apiBaseUrl").getAsString());
     }
 
     @Test

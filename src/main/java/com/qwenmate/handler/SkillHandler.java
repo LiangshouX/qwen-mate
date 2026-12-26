@@ -7,6 +7,7 @@ import com.qwenmate.handler.core.HandlerContext;
 import com.qwenmate.skill.SkillService;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.fileChooser.FileChooser;
@@ -71,25 +72,44 @@ public class SkillHandler extends BaseMessageHandler {
     }
 
     /**
-     * Get all skills.
+     * Get all skills on a background thread, then post the result back only if
+     * the project/window is still alive.
      */
     private void handleGetAllSkills() {
-        try {
-            String workspaceRoot = context.getProject().getBasePath();
+        Runnable task = () -> {
+            String skillsJson;
+            try {
+                String workspaceRoot = context.getProject() != null
+                        ? context.getProject().getBasePath()
+                        : null;
+                JsonObject skills = SkillService.getAllSkills(workspaceRoot);
+                skillsJson = GSON.toJson(skills);
+            } catch (Exception e) {
+                LOG.warn("[SkillHandler] Failed to get all skills: " + e.getMessage());
+                skillsJson = "{\"global\":{},\"local\":{}}";
+            }
+            deliverToWebview("window.updateSkills", escapeJs(skillsJson));
+        };
+        Application application = ApplicationManager.getApplication();
+        if (application != null && !application.isUnitTestMode()) {
+            application.executeOnPooledThread(task);
+        } else {
+            CompletableFuture.runAsync(task);
+        }
+    }
 
-            JsonObject skills = SkillService.getAllSkills(workspaceRoot);
-
-            String skillsJson = GSON.toJson(skills);
-
-            ApplicationManager.getApplication().invokeLater(() -> {
-                callJavaScript("window.updateSkills", escapeJs(skillsJson));
-            });
-        } catch (Exception e) {
-            LOG.error("[SkillHandler] Failed to get all skills: " + e.getMessage(), e);
-            String fallbackJson = "{\"global\":{},\"local\":{}}";
-            ApplicationManager.getApplication().invokeLater(() -> {
-                callJavaScript("window.updateSkills", escapeJs(fallbackJson));
-            });
+    private void deliverToWebview(String callback, String payload) {
+        Runnable delivery = () -> {
+            if (context.isCallbackTargetDisposed()) {
+                return;
+            }
+            callJavaScript(callback, payload);
+        };
+        Application application = ApplicationManager.getApplication();
+        if (application == null || application.isUnitTestMode()) {
+            delivery.run();
+        } else {
+            application.invokeLater(delivery);
         }
     }
 

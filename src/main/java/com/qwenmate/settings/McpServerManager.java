@@ -2,7 +2,6 @@ package com.qwenmate.settings;
 
 import com.qwenmate.bridge.NodeDetector;
 import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -10,15 +9,12 @@ import com.google.gson.JsonParser;
 import com.intellij.openapi.diagnostic.Logger;
 
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,25 +38,30 @@ import java.util.regex.Pattern;
  *       the legacy {@code disabledMcpServers} array still honored.</li>
  *   <li>{@code ~/.qwenmate/config.json} (array format, injected reader/writer).</li>
  * </ol>
- * Writes go back to the same source they were read from, preserving every
- * unrelated field in the file. Unparseable config files are never overwritten.
+ * Writes go back to Qwen Code's settings file through ai-bridge's JSONC
+ * writer, preserving every unrelated field and comment. Unparseable or
+ * read-only config files surface explicit errors instead of silently writing
+ * a conflicting legacy file.
  */
 public class McpServerManager {
     private static final Logger LOG = Logger.getInstance(McpServerManager.class);
 
-    /** Pretty printer matching Qwen Code's own settings.json formatting. */
-    private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().create();
+    /** Seam for tests/production: executes one settings-writer op and returns its JSON. */
+    interface SettingsWriter {
+        String run(String settingsPath, String projectSettingsPath, String payloadJson) throws Exception;
+    }
 
     private final Gson gson;
     private final Function<Void, JsonObject> configReader;
-    private final Consumer<JsonObject> configWriter;
     private final Supplier<String> homeDirSupplier;
+    private final SettingsWriter settingsWriter;
 
     public McpServerManager(
             Gson gson,
             Function<Void, JsonObject> configReader,
             Consumer<JsonObject> configWriter) {
-        this(gson, configReader, configWriter, NodeDetector::resolveHomeForFileOps);
+        this(gson, configReader, configWriter, NodeDetector::resolveHomeForFileOps,
+                QwenSettingsNodeWriter::run);
     }
 
     /**
@@ -72,10 +73,19 @@ public class McpServerManager {
             Function<Void, JsonObject> configReader,
             Consumer<JsonObject> configWriter,
             Supplier<String> homeDirSupplier) {
+        this(gson, configReader, configWriter, homeDirSupplier, QwenSettingsNodeWriter::run);
+    }
+
+    McpServerManager(
+            Gson gson,
+            Function<Void, JsonObject> configReader,
+            Consumer<JsonObject> configWriter,
+            Supplier<String> homeDirSupplier,
+            SettingsWriter settingsWriter) {
         this.gson = gson;
         this.configReader = configReader;
-        this.configWriter = configWriter;
         this.homeDirSupplier = homeDirSupplier;
+        this.settingsWriter = settingsWriter;
     }
 
     // ============================================================================
@@ -103,8 +113,9 @@ public class McpServerManager {
         if (!file.exists()) {
             return null;
         }
-        try (FileReader reader = new FileReader(file, StandardCharsets.UTF_8)) {
-            JsonElement parsed = JsonParser.parseReader(reader);
+        try {
+            String raw = Files.readString(path, StandardCharsets.UTF_8);
+            JsonElement parsed = JsonParser.parseString(JsoncSanitizer.sanitize(raw));
             if (parsed != null && parsed.isJsonObject()) {
                 return parsed.getAsJsonObject();
             }
@@ -113,28 +124,6 @@ public class McpServerManager {
         } catch (Exception e) {
             LOG.warn("[McpServerManager] Failed to parse " + label + ": " + e.getMessage());
             return null;
-        }
-    }
-
-    /**
-     * Write a JSON object back to disk atomically (temp file + move) so a crash
-     * mid-write can never truncate the user's config.
-     */
-    private static void writeJsonAtomic(Path path, JsonObject root) throws IOException {
-        Path parent = path.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
-        try (FileWriter writer = new FileWriter(tmp.toFile(), StandardCharsets.UTF_8)) {
-            PRETTY_GSON.toJson(root, writer);
-            writer.flush();
-        }
-        try {
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
-            // ATOMIC_MOVE may be unsupported across some filesystems.
-            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -211,79 +200,46 @@ public class McpServerManager {
         return Pattern.compile("^" + regex + "$").matcher(name).matches();
     }
 
-    /**
-     * Update a settings-shaped root's exclusion state for one server id.
-     * Only exact-name entries are added/removed; user-defined wildcard
-     * patterns are left untouched. Updates {@code mcp.excluded} (Qwen Code's
-     * toggle field) and the legacy {@code disabledMcpServers} array when the
-     * latter is present. No-op when there is nothing to change, so enabling a
-     * server never sprouts empty config fields.
-     */
-    private static void updateExcludedState(JsonObject root, String serverId, boolean enabled) {
-        // Qwen Code field: mcp.excluded
-        JsonArray currentExcluded = null;
-        if (root.has("mcp") && root.get("mcp").isJsonObject()) {
-            JsonObject mcp = root.getAsJsonObject("mcp");
-            if (mcp.has("excluded") && mcp.get("excluded").isJsonArray()) {
-                currentExcluded = mcp.getAsJsonArray("excluded");
-            }
+    /** Executes settings-writer-service and turns transport/op failures into IOException. */
+    private JsonObject runSettingsWriter(
+            String op,
+            JsonObject payload,
+            String projectPath
+    ) throws IOException {
+        Path userFile = qwenSettingsPath();
+        String projectSettingsPath = projectPath != null
+                ? qwenProjectSettingsPath(projectPath).toString()
+                : "";
+        payload.addProperty("op", op);
+        if (projectPath != null) {
+            payload.addProperty("projectPath", projectPath);
         }
-        if (currentExcluded != null || !enabled) {
-            JsonArray rewritten = rewriteExcludedArray(
-                    currentExcluded != null ? currentExcluded : new JsonArray(), serverId, enabled);
-            if (!rewritten.equals(currentExcluded)) {
-                if (!root.has("mcp") || !root.get("mcp").isJsonObject()) {
-                    root.add("mcp", new JsonObject());
-                }
-                root.getAsJsonObject("mcp").add("excluded", rewritten);
-            }
+        String raw;
+        try {
+            raw = settingsWriter.run(userFile.toString(), projectSettingsPath, gson.toJson(payload));
+        } catch (Exception e) {
+            throw new IOException("Failed to write Qwen settings: " + e.getMessage(), e);
         }
-
-        // Legacy field (kept in sync only when already present).
-        if (root.has("disabledMcpServers") && root.get("disabledMcpServers").isJsonArray()) {
-            JsonArray current = root.getAsJsonArray("disabledMcpServers");
-            JsonArray rewritten = rewriteExcludedArray(current, serverId, enabled);
-            if (!rewritten.equals(current)) {
-                root.add("disabledMcpServers", rewritten);
-            }
+        JsonObject result;
+        try {
+            result = JsonParser.parseString(raw).getAsJsonObject();
+        } catch (RuntimeException e) {
+            throw new IOException("settings writer returned an invalid result: " + raw, e);
         }
+        return result;
     }
 
-    private static JsonArray rewriteExcludedArray(JsonArray current, String serverId, boolean enabled) {
-        JsonArray updated = new JsonArray();
-        for (JsonElement elem : current) {
-            if (!elem.isJsonPrimitive() || !elem.getAsString().equals(serverId)) {
-                updated.add(elem);
-            }
+    private static String writerErrorMessage(JsonObject result, String fallback) {
+        String code = result.has("code") && !result.get("code").isJsonNull()
+                ? result.get("code").getAsString()
+                : "";
+        String message = result.has("message") && !result.get("message").isJsonNull()
+                ? result.get("message").getAsString()
+                : "";
+        if (!message.isEmpty()) {
+            return code.isEmpty() ? message : code + ": " + message;
         }
-        if (!enabled) {
-            updated.add(serverId);
-        }
-        return updated;
-    }
-
-    /**
-     * Merge a GUI-shaped server definition into a raw {@code mcpServers} map,
-     * preserving existing fields not covered by the new definition.
-     */
-    private static void mergeServerSpec(JsonObject mcpServers, String serverId, JsonObject server) {
-        JsonObject serverSpec;
-        if (server.has("server") && server.get("server").isJsonObject()) {
-            serverSpec = server.getAsJsonObject("server").deepCopy();
-        } else {
-            serverSpec = new JsonObject();
-        }
-
-        if (mcpServers.has(serverId) && mcpServers.get(serverId).isJsonObject()) {
-            JsonObject existingSpec = mcpServers.getAsJsonObject(serverId).deepCopy();
-            // Merge new config onto existing config (new values override matching fields)
-            for (String key : serverSpec.keySet()) {
-                existingSpec.add(key, serverSpec.get(key));
-            }
-            serverSpec = existingSpec;
-        }
-
-        mcpServers.add(serverId, serverSpec);
+        return code.isEmpty() ? fallback : code;
     }
 
     /**
@@ -449,141 +405,37 @@ public class McpServerManager {
         }
 
         String serverId = server.get("id").getAsString();
-        boolean isEnabled = !server.has("enabled") || server.get("enabled").getAsBoolean();
-
-        // 1. Try to update ~/.qwen/settings.json (Qwen Code settings).
-        // Never touch an unparseable file — the user's config must not be clobbered.
-        Path userFile = qwenSettingsPath();
-        JsonObject userRoot = readJsonObjectSafe(userFile, "~/.qwen/settings.json");
-        boolean qwenUserFileCorrupt = userRoot == null && Files.exists(userFile);
-        if (!qwenUserFileCorrupt) {
-            try {
-                if (userRoot == null) {
-                    userRoot = new JsonObject();
-                }
-                if (!userRoot.has("mcpServers") || !userRoot.get("mcpServers").isJsonObject()) {
-                    userRoot.add("mcpServers", new JsonObject());
-                }
-                JsonObject mcpServers = userRoot.getAsJsonObject("mcpServers");
-                mergeServerSpec(mcpServers, serverId, server);
-
-                if (projectPath == null) {
-                    updateExcludedState(userRoot, serverId, isEnabled);
-                } else if (isEnabled) {
-                    // Enabling also clears any global exclusion entry.
-                    updateExcludedState(userRoot, serverId, true);
-                }
-
-                writeJsonAtomic(userFile, userRoot);
-
-                if (projectPath != null) {
-                    Path projectFile = qwenProjectSettingsPath(projectPath);
-                    JsonObject projectRoot = readJsonObjectSafe(projectFile, "<project>/.qwen/settings.json");
-                    if (projectRoot == null && Files.exists(projectFile)) {
-                        LOG.warn("[McpServerManager] Project qwen settings unparseable, "
-                                + "skipping project exclusion update: " + projectFile);
-                    } else {
-                        if (projectRoot == null) {
-                            projectRoot = new JsonObject();
-                        }
-                        updateExcludedState(projectRoot, serverId, isEnabled);
-                        writeJsonAtomic(projectFile, projectRoot);
-                    }
-                }
-
-                LOG.info("[McpServerManager] Upserted MCP server in ~/.qwen/settings.json: " + serverId
-                        + " (enabled: " + isEnabled + ", projectPath: " + (projectPath != null ? projectPath : "(global)") + ")");
-                return;
-            } catch (Exception e) {
-                LOG.warn("[McpServerManager] Error updating ~/.qwen/settings.json: " + e.getMessage());
-            }
-        } else {
-            LOG.warn("[McpServerManager] ~/.qwen/settings.json is unparseable, "
-                    + "refusing to overwrite it; falling back to legacy config");
+        JsonObject payload = new JsonObject();
+        payload.add("server", server.deepCopy());
+        JsonObject result = runSettingsWriter("upsertMcpServer", payload, projectPath);
+        if (!result.has("ok") || !result.get("ok").getAsBoolean()) {
+            throw new IOException(writerErrorMessage(result, "Failed to save MCP server"));
         }
-
-        // 2. Fall back to ~/.qwenmate/config.json
-        JsonObject config = configReader.apply(null);
-        JsonArray servers;
-
-        if (config.has("mcpServers")) {
-            servers = config.getAsJsonArray("mcpServers");
-        } else {
-            servers = new JsonArray();
-            config.add("mcpServers", servers);
-        }
-
-        boolean found = false;
-
-        // Find and update
-        for (int i = 0; i < servers.size(); i++) {
-            JsonObject s = servers.get(i).getAsJsonObject();
-            if (s.has("id") && s.get("id").getAsString().equals(serverId)) {
-                servers.set(i, server); // Replace
-                found = true;
-                break;
-            }
-        }
-
-        if (!found) {
-            servers.add(server);
-        }
-
-        configWriter.accept(config);
-        LOG.info("[McpServerManager] Upserted MCP server in ~/.qwenmate/config.json: " + serverId);
+        LOG.info("[McpServerManager] Upserted MCP server: " + serverId
+                + " (projectPath: " + (projectPath != null ? projectPath : "(global)") + ")");
     }
 
     /**
-     * Delete an MCP server.
-     * Prefers deleting from ~/.qwen/settings.json (Qwen Code settings), falling
-     * back to ~/.qwenmate/config.json.
+     * Delete an MCP server from Qwen Code settings.
+     *
+     * @return true when a server was removed, false when it did not exist
+     * @throws IOException when the settings file is unreadable, corrupt or read-only
      */
     public boolean deleteMcpServer(String serverId) throws IOException {
-        boolean removed = false;
-
-        // 1. Try to delete from ~/.qwen/settings.json
-        Path userFile = qwenSettingsPath();
-        JsonObject userRoot = readJsonObjectSafe(userFile, "~/.qwen/settings.json");
-        if (userRoot != null) {
-            try {
-                JsonObject mcpServers = getMcpServersObject(userRoot);
-                if (mcpServers != null && mcpServers.has(serverId)) {
-                    mcpServers.remove(serverId);
-                    updateExcludedState(userRoot, serverId, true); // drop exclusion entries
-                    writeJsonAtomic(userFile, userRoot);
-                    LOG.info("[McpServerManager] Deleted MCP server from ~/.qwen/settings.json: " + serverId);
-                    return true;
-                }
-            } catch (Exception e) {
-                LOG.warn("[McpServerManager] Error deleting from ~/.qwen/settings.json: " + e.getMessage());
+        JsonObject payload = new JsonObject();
+        payload.addProperty("id", serverId);
+        JsonObject result = runSettingsWriter("deleteMcpServer", payload, null);
+        if (!result.has("ok") || !result.get("ok").getAsBoolean()) {
+            if (result.has("code") && !result.get("code").isJsonNull()
+                    && "server_not_found".equals(result.get("code").getAsString())) {
+                return false;
             }
-        } else if (Files.exists(userFile)) {
-            LOG.warn("[McpServerManager] ~/.qwen/settings.json is unparseable, "
-                    + "refusing to overwrite it; falling back to legacy config");
+            throw new IOException(writerErrorMessage(result, "Failed to delete MCP server"));
         }
-
-        // 2. Fall back to ~/.qwenmate/config.json
-        JsonObject config = configReader.apply(null);
-        if (config.has("mcpServers")) {
-            JsonArray servers = config.getAsJsonArray("mcpServers");
-            JsonArray newServers = new JsonArray();
-
-            for (JsonElement elem : servers) {
-                JsonObject s = elem.getAsJsonObject();
-                if (s.has("id") && s.get("id").getAsString().equals(serverId)) {
-                    removed = true;
-                } else {
-                    newServers.add(s);
-                }
-            }
-
-            if (removed) {
-                config.add("mcpServers", newServers);
-                configWriter.accept(config);
-                LOG.info("[McpServerManager] Deleted MCP server from ~/.qwenmate/config.json: " + serverId);
-            }
+        boolean removed = result.has("removed") && result.get("removed").getAsBoolean();
+        if (removed) {
+            LOG.info("[McpServerManager] Deleted MCP server: " + serverId);
         }
-
         return removed;
     }
 

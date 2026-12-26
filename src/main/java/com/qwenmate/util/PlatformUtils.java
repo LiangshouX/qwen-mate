@@ -330,6 +330,13 @@ public class PlatformUtils {
         if (process == null || !process.isAlive()) {
             return;
         }
+        if (process.pid() <= 0) {
+            process.destroy();
+            if (process.isAlive()) {
+                process.destroyForcibly();
+            }
+            return;
+        }
 
         try {
             if (isWindows()) {

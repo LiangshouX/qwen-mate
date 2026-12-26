@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -38,11 +39,28 @@ public class McpServerManagerQwenSettingsTest {
         qwenSettings = home.resolve(".qwen").resolve("settings.json");
         claudeJson = home.resolve(".claude.json");
         qwenmateConfig = new AtomicReference<>(new JsonObject());
+        Path bridgeDir = findBridgeDir();
         manager = new McpServerManager(
                 new Gson(),
                 v -> qwenmateConfig.get(),
                 qwenmateConfig::set,
-                home::toString);
+                home::toString,
+                (settingsPath, projectSettingsPath, payloadJson) ->
+                        QwenSettingsNodeWriter.runWithService(
+                                "node", bridgeDir.toFile(),
+                                settingsPath, projectSettingsPath, payloadJson));
+    }
+
+    private static Path findBridgeDir() {
+        Path direct = Paths.get("ai-bridge").toAbsolutePath();
+        if (Files.isDirectory(direct.resolve("services"))) {
+            return direct;
+        }
+        Path parent = Paths.get("..", "ai-bridge").toAbsolutePath();
+        if (Files.isDirectory(parent.resolve("services"))) {
+            return parent;
+        }
+        throw new IllegalStateException("ai-bridge directory not found from " + Paths.get("").toAbsolutePath());
     }
 
     private void writeQwenSettings(String json) throws IOException {
@@ -138,6 +156,26 @@ public class McpServerManagerQwenSettingsTest {
         assertTrue(servers.isEmpty());
     }
 
+    @Test
+    public void readsJsoncWithBomCommentsHttpsUrlsAndTrailingCommas() throws IOException {
+        writeQwenSettings("\uFEFF{\n"
+                + "  // keep https://docs.example.com/mcp reference\n"
+                + "  \"endpoint\": \"https://api.example.com/v1\",\n"
+                + "  \"mcpServers\": {\n"
+                + "    // trailing comma below\n"
+                + "    \"srv\": { \"command\": \"node\", \"url\": \"https://mcp.example.com/sse\", },\n"
+                + "  },\n"
+                + "}\n");
+
+        List<JsonObject> servers = manager.getMcpServersWithProjectPath(null);
+        assertEquals(1, servers.size());
+        JsonObject srv = findById(servers, "srv");
+        assertNotNull(srv);
+        assertEquals("node", srv.getAsJsonObject("server").get("command").getAsString());
+        assertEquals("https://mcp.example.com/sse",
+                srv.getAsJsonObject("server").get("url").getAsString());
+    }
+
     // ==================== Writing ====================
 
     @Test
@@ -207,15 +245,84 @@ public class McpServerManagerQwenSettingsTest {
     }
 
     @Test
-    public void upsertNeverClobbersCorruptQwenSettings() throws IOException {
+    public void upsertRefusesCorruptQwenSettingsWithExplicitError() throws IOException {
         String corrupt = "{ this is not valid json";
         writeQwenSettings(corrupt);
 
-        // No other source exists, so the write falls back to ~/.qwenmate/config.json
+        IOException error = null;
+        try {
+            manager.upsertMcpServer(guiServer("srv", "node"));
+        } catch (IOException e) {
+            error = e;
+        }
+
+        assertNotNull("corrupt settings must surface an explicit error", error);
+        assertTrue(error.getMessage().contains("parse_error") || error.getMessage().contains("parse"));
+        assertEquals(corrupt, Files.readString(qwenSettings, StandardCharsets.UTF_8));
+        assertFalse("must not silently fall back to ~/.qwenmate/config.json",
+                qwenmateConfig.get().has("mcpServers"));
+    }
+
+    @Test
+    public void upsertCreatesMissingQwenDirectoryOnFirstSave() throws IOException {
+        assertFalse(Files.exists(qwenSettings.getParent()));
+
+        manager.upsertMcpServer(guiServer("first", "node"));
+
+        assertTrue(Files.exists(qwenSettings));
+        assertEquals("node", readQwenSettings()
+                .getAsJsonObject("mcpServers").getAsJsonObject("first")
+                .get("command").getAsString());
+    }
+
+    @Test
+    public void upsertPreservesJsoncCommentsBomAndHttpsUrl() throws IOException {
+        writeQwenSettings("\uFEFF{\n"
+                + "  // keep this https://example.com comment\n"
+                + "  \"endpoint\": \"https://api.example.com/v1\",\n"
+                + "  \"mcpServers\": {},\n"
+                + "}\n");
+
         manager.upsertMcpServer(guiServer("srv", "node"));
 
-        assertEquals(corrupt, Files.readString(qwenSettings, StandardCharsets.UTF_8));
-        assertEquals(1, qwenmateConfig.get().getAsJsonArray("mcpServers").size());
+        String raw = Files.readString(qwenSettings, StandardCharsets.UTF_8);
+        assertEquals(0xFEFF, raw.charAt(0));
+        assertTrue(raw.contains("// keep this https://example.com comment"));
+        assertTrue(raw.contains("https://api.example.com/v1"));
+        JsonObject parsed = JsoncSanitizerHolder.parse(raw);
+        assertTrue(parsed.getAsJsonObject("mcpServers").has("srv"));
+    }
+
+    @Test
+    public void upsertSurfacesExplicitErrorWhenQwenSettingsReadOnly() throws IOException {
+        writeQwenSettings("{\n  \"mcpServers\": {}\n}\n");
+        assertTrue(qwenSettings.toFile().setReadOnly());
+        try {
+            IOException error = null;
+            try {
+                manager.upsertMcpServer(guiServer("srv", "node"));
+            } catch (IOException e) {
+                error = e;
+            }
+            assertNotNull("read-only settings must surface an explicit error", error);
+            assertTrue(error.getMessage().contains("read_only")
+                    || error.getMessage().toLowerCase().contains("read-only"));
+            assertFalse(qwenmateConfig.get().has("mcpServers"));
+        } finally {
+            qwenSettings.toFile().setWritable(true);
+        }
+    }
+
+    private static final class JsoncSanitizerHolder {
+        private static JsonObject parse(String raw) {
+            return JsonParser.parseString(JsoncSanitizer.sanitize(raw)).getAsJsonObject();
+        }
+    }
+
+    @Test
+    public void deleteMissingServerReturnsFalse() throws IOException {
+        writeQwenSettings("{\n  \"mcpServers\": {}\n}\n");
+        assertFalse(manager.deleteMcpServer("missing"));
     }
 
     @Test

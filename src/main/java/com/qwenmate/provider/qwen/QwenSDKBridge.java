@@ -672,6 +672,7 @@ public class QwenSDKBridge extends BaseSDKBridge {
                         envConfigurator,
                         customEnvConfigurator
                 );
+                newBridge.setProcessManager(getProcessManager());
                 if (newBridge.start()) {
                     daemonBridge = newBridge;
                     daemonRetryAfter = 0;

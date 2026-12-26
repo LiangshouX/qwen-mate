@@ -13,7 +13,10 @@ import { hasValidMcpResponse, createInitializeRequest } from './mcp-protocol.js'
  * exit on their own (and --rm can clean them up) before the Docker CLI
  * client is signalled (#1721).
  */
-const STDIN_EOF_GRACE_MS = 500;
+const STDIN_EOF_GRACE_MS = 1500;
+
+/** Children with a pending stdin-EOF grace timer; makes repeated kill calls idempotent. */
+const pendingKillChildren = new WeakSet();
 
 /**
  * Safely terminate a child process
@@ -34,6 +37,8 @@ export function safeKillProcess(child, serverName) {
   if (!child) return;
   // Already exited - nothing to clean up
   if (child.exitCode !== null || child.signalCode !== null) return;
+  if (pendingKillChildren.has(child)) return;
+  pendingKillChildren.add(child);
 
   // Close stdin first: EOF lets docker run -i --rm containers (and any
   // child reading stdin) terminate gracefully instead of being leaked.
@@ -47,7 +52,10 @@ export function safeKillProcess(child, serverName) {
 
   // After the grace period, fall back to signals for children that do not
   // react to stdin EOF. unref() so these timers never block process exit.
-  const signalTimer = setTimeout(() => terminateWithSignals(child, serverName), STDIN_EOF_GRACE_MS);
+  const signalTimer = setTimeout(() => {
+    pendingKillChildren.delete(child);
+    terminateWithSignals(child, serverName);
+  }, STDIN_EOF_GRACE_MS);
   signalTimer.unref();
 }
 

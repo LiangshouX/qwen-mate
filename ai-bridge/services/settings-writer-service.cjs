@@ -1447,6 +1447,143 @@ function opSetFollowupSuggestionEnabled(state, payload) {
   return null;
 }
 
+function clonePlainObject(value) {
+  if (!isPlainObject(value)) return {};
+  const copy = {};
+  for (const key of Object.keys(value)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    const v = value[key];
+    copy[key] = isPlainObject(v) ? clonePlainObject(v) : Array.isArray(v) ? structuredClone(v) : v;
+  }
+  return copy;
+}
+
+function mergeMcpServerSpec(tree, serverId, server) {
+  let nextSpec = {};
+  if (isPlainObject(server) && isPlainObject(server.server)) {
+    nextSpec = clonePlainObject(server.server);
+  }
+  const existingServers = isPlainObject(tree?.mcpServers) ? tree.mcpServers : {};
+  if (isPlainObject(existingServers[serverId])) {
+    nextSpec = { ...clonePlainObject(existingServers[serverId]), ...nextSpec };
+  }
+  return nextSpec;
+}
+
+function rewriteExcludedList(current, serverId, enabled) {
+  const updated = [];
+  if (Array.isArray(current)) {
+    for (const elem of current) {
+      if (typeof elem !== 'string' || elem !== serverId) updated.push(elem);
+    }
+  }
+  if (!enabled) updated.push(serverId);
+  return updated;
+}
+
+function arraysEqual(left, right) {
+  if (!Array.isArray(left) || !Array.isArray(right)) return false;
+  if (left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
+/**
+ * Add the minimal updates needed to synchronize Qwen Code's exclusion state
+ * ({@code mcp.excluded} plus legacy {@code disabledMcpServers} when present).
+ */
+function updateMcpExcludedUpdates(tree, updates, serverId, enabled) {
+  const currentExcluded = isPlainObject(tree?.mcp) && Array.isArray(tree.mcp.excluded)
+    ? tree.mcp.excluded
+    : null;
+  if (currentExcluded !== null || !enabled) {
+    const rewritten = rewriteExcludedList(
+      currentExcluded !== null ? currentExcluded : [],
+      serverId,
+      enabled,
+    );
+    if (!arraysEqual(rewritten, currentExcluded)) {
+      updates.mcp = { ...(isPlainObject(updates.mcp) ? updates.mcp : {}), excluded: rewritten };
+    }
+  }
+
+  if (Array.isArray(tree?.disabledMcpServers)) {
+    const rewritten = rewriteExcludedList(tree.disabledMcpServers, serverId, enabled);
+    if (!arraysEqual(rewritten, tree.disabledMcpServers)) {
+      updates.disabledMcpServers = rewritten;
+    }
+  }
+}
+
+function opUpsertMcpServer(state, payload) {
+  const tree = requireParseable(state.file);
+  const server = payload.server;
+  if (!isPlainObject(server) || typeof server.id !== 'string' || server.id.trim() === '') {
+    fail('Server must have an id', 'invalid_operation');
+  }
+  assertNoPrototypePollution(server, 'server');
+  const serverId = server.id;
+  if (serverId === '__proto__' || serverId === 'constructor' || serverId === 'prototype') {
+    fail(`Refusing reserved MCP server id: ${serverId}`, 'reserved_key');
+  }
+  const isEnabled = !Object.hasOwn(server, 'enabled') || server.enabled !== false;
+  const projectScoped = typeof payload.projectPath === 'string' && payload.projectPath.length > 0;
+
+  const updates = {};
+  updates.mcpServers = {
+    [serverId]: mergeMcpServerSpec(tree, serverId, server),
+  };
+  if (!projectScoped) {
+    updateMcpExcludedUpdates(tree, updates, serverId, isEnabled);
+  } else if (isEnabled) {
+    updateMcpExcludedUpdates(tree, updates, serverId, true);
+  }
+  jsonc.persistSettingsUpdates(state.file.path, updates);
+
+  if (projectScoped) {
+    if (!state.projectFile || !state.file.path) {
+      fail('Project settings path is unavailable', 'invalid_operation');
+    }
+    let projectTree = {};
+    if (state.projectFile.exists) {
+      if (state.projectFile.parseError) {
+        throw new jsonc.SettingsWriteError(state.projectFile.parseError, 'parse_error');
+      }
+      projectTree = state.projectFile.tree;
+    }
+    const projectUpdates = {};
+    updateMcpExcludedUpdates(projectTree, projectUpdates, serverId, isEnabled);
+    jsonc.persistSettingsUpdates(state.projectFile.path, projectUpdates);
+  }
+  return { id: serverId, enabled: isEnabled };
+}
+
+function opDeleteMcpServer(state, payload) {
+  const tree = requireParseable(state.file);
+  const serverId = typeof payload.id === 'string' ? payload.id : '';
+  if (!serverId) fail('server id is required', 'invalid_operation');
+  const mcpServers = isPlainObject(tree.mcpServers) ? tree.mcpServers : null;
+  const projectServers = isPlainObject(state.projectFile?.tree?.mcpServers)
+    ? state.projectFile.tree.mcpServers
+    : null;
+  const inUser = Boolean(mcpServers && Object.hasOwn(mcpServers, serverId));
+  const inProject = Boolean(projectServers && Object.hasOwn(projectServers, serverId));
+  if (!inUser && !inProject) {
+    return { ok: false, code: 'server_not_found', message: `MCP server not found: ${serverId}` };
+  }
+
+  if (inUser) {
+    const updates = { mcpServers: { [serverId]: undefined } };
+    updateMcpExcludedUpdates(tree, updates, serverId, true);
+    jsonc.persistSettingsUpdates(state.file.path, updates);
+  }
+  if (inProject && state.projectFile?.path) {
+    const updates = { mcpServers: { [serverId]: undefined } };
+    updateMcpExcludedUpdates(state.projectFile.tree, updates, serverId, true);
+    jsonc.persistSettingsUpdates(state.projectFile.path, updates);
+  }
+  return { removed: true };
+}
+
 function opSetUiSetting(state, payload) {
   requireParseable(state.file);
   const key = String(payload.key ?? '').trim();
@@ -1470,10 +1607,13 @@ const OPS = {
   deleteModel: opDeleteModel,
   setEnvKey: opSetEnvKey,
   setDefaultModel: opSetDefaultModel,
+  setFollowupSuggestion: opSetFollowupSuggestionEnabled,
   setFollowupSuggestionEnabled: opSetFollowupSuggestionEnabled,
   setFollowupSuggestionsEnabled: opSetFollowupSuggestionEnabled,
   setFollowupSuggestions: opSetFollowupSuggestionEnabled,
   setUiSetting: opSetUiSetting,
+  upsertMcpServer: opUpsertMcpServer,
+  deleteMcpServer: opDeleteMcpServer,
 };
 
 /**
@@ -1514,13 +1654,18 @@ function runProviderConfigOp(settingsPath, projectSettingsPath, payloadJson) {
     if (detail !== null && detail !== undefined && detail.ok === false) return detail;
     const fresh = loadFile(settingsPath);
     const freshProject = projectSettingsPath ? loadFile(projectSettingsPath) : null;
-    return {
+    const response = {
       ok: true,
       op: payload.op,
       snapshot: buildSnapshot(fresh, freshProject, process.env),
     };
+    if (detail !== null && typeof detail === 'object' && !Array.isArray(detail)) {
+      Object.assign(response, detail);
+    }
+    return response;
   } catch (error) {
     if (error instanceof OpError || error instanceof PlanError || error instanceof jsonc.SettingsWriteError) {
+      // Preserve the service-level error code (parse_error / read_only / write_failed...)
       return {
         ok: false,
         code: error instanceof OpError ? error.code : error.name === 'PlanError' ? error.step || 'plan' : error.code || 'write_failed',

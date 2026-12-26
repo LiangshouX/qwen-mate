@@ -904,6 +904,35 @@ public class QwenMateChatWindow {
         }
     }
 
+    /**
+     * CefBrowser's OSR implementations expose the native invalidate() only on
+     * the packed implementation class (CefBrowser_N), not the public interface.
+     * Invoke it reflectively and fall back to a screen-info notification so the
+     * call stays compatible across supported IDE builds.
+     */
+    private static void invalidateCefBrowser(CefBrowser cefBrowser) {
+        try {
+            Class<?> type = cefBrowser.getClass();
+            while (type != null) {
+                try {
+                    java.lang.reflect.Method invalidate = type.getDeclaredMethod("invalidate");
+                    invalidate.setAccessible(true);
+                    invalidate.invoke(cefBrowser);
+                    return;
+                } catch (NoSuchMethodException ignored) {
+                    type = type.getSuperclass();
+                }
+            }
+        } catch (Exception | LinkageError e) {
+            LOG.debug("Native CEF invalidate unavailable, falling back to screen-info refresh", e);
+        }
+        try {
+            cefBrowser.notifyScreenInfoChanged();
+        } catch (Exception | LinkageError e) {
+            LOG.debug("CEF screen-info refresh unavailable", e);
+        }
+    }
+
     private void onRequestSurfaceInvalidate(String reason) {
         Runnable apply = () -> {
             if (disposed) {
@@ -916,7 +945,7 @@ public class QwenMateChatWindow {
             try {
                 CefBrowser cefBrowser = currentBrowser.getCefBrowser();
                 if (cefBrowser != null) {
-                    cefBrowser.invalidate();
+                    invalidateCefBrowser(cefBrowser);
                 }
             } catch (Exception | LinkageError e) {
                 LOG.debug("Ignoring surface invalidate request without a live CEF browser: " + reason, e);

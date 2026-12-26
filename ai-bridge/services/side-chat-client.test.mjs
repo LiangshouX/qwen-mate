@@ -374,6 +374,15 @@ test('resolveDirectChatConfig returns null for non chat-completions protocols', 
 test('resolveDirectChatConfig returns null when baseUrl or apiKey is unusable', (t) => {
   const homeDir = makeDir(t, 'side-chat-home-');
   const cwd = makeDir(t, 'side-chat-proj-');
+  const savedDeepseekKey = process.env.DEEPSEEK_API_KEY;
+  delete process.env.DEEPSEEK_API_KEY;
+  t.after(() => {
+    if (savedDeepseekKey === undefined) {
+      delete process.env.DEEPSEEK_API_KEY;
+    } else {
+      process.env.DEEPSEEK_API_KEY = savedDeepseekKey;
+    }
+  });
 
   // Missing credentials entirely.
   writeQwenSettings(cwd, { ...directSettings({}), env: {} });

@@ -1,9 +1,13 @@
 package com.qwenmate.provider.common;
 
 import com.google.gson.JsonObject;
+import com.qwenmate.bridge.ProcessManager;
+import com.qwenmate.util.PlatformUtils;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
@@ -699,6 +703,56 @@ public class DaemonBridgeTest {
         assertFalse(bridge.isAlive());
     }
 
+    /**
+     * Verifies the daemon process is registered with ProcessManager and stop()
+     * reaps the whole process tree (including grandchildren) via the platform killer.
+     */
+    @Test
+    public void stopReapsManagedDaemonProcessTree() throws Exception {
+        String readyLine = "{\"type\":\"daemon\",\"event\":\"ready\",\"sdkPreloaded\":true}";
+        ProcessBuilder pb;
+        if (PlatformUtils.isWindows()) {
+            pb = new ProcessBuilder(
+                    "cmd.exe", "/c",
+                    "echo " + readyLine + " & ping -n 30 127.0.0.1 >nul");
+        } else {
+            pb = new ProcessBuilder(
+                    "sh", "-c",
+                    "echo '" + readyLine + "'; sleep 30");
+        }
+        Process process = pb.start();
+        ProcessManager processManager = new ProcessManager();
+        DaemonBridge bridge = new DaemonBridge(
+                null,
+                null,
+                null,
+                DaemonBridge.TimeSource.system(),
+                () -> process,
+                null);
+        bridge.setProcessManager(processManager);
+        try {
+            assertTrue(bridge.start());
+            assertEquals(1, processManager.getActiveProcessCount());
+            Thread.sleep(400);
+            List<Long> childPids = process.descendants()
+                    .map(ProcessHandle::pid)
+                    .collect(Collectors.toList());
+            assertTrue("daemon process should still be running", process.isAlive());
+
+            bridge.stop();
+
+            assertFalse("daemon process must be terminated", process.isAlive());
+            for (long pid : childPids) {
+                assertFalse("grandchild process should be reaped: " + pid,
+                        ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
+            }
+            assertEquals(0, processManager.getActiveProcessCount());
+        } finally {
+            PlatformUtils.terminateProcess(process);
+            bridge.stop();
+        }
+    }
+
     private static DaemonBridge.HeartbeatTimestamps timestampsAtZero() {
         return new DaemonBridge.HeartbeatTimestamps(0, nanos(0));
     }
@@ -831,7 +885,6 @@ public class DaemonBridgeTest {
 
     /** Controllable process used to drive the real reader/death/stop lifecycle deterministically. */
     private static final class ControlledProcess extends Process {
-        private final long processId;
         private final PipedInputStream stdout = new PipedInputStream();
         private final PipedOutputStream stdoutWriter;
         private final AtomicBoolean alive = new AtomicBoolean(true);
@@ -844,8 +897,7 @@ public class DaemonBridgeTest {
             }
         };
 
-        private ControlledProcess(long processId) throws IOException {
-            this.processId = processId;
+        private ControlledProcess(long ignoredProcessId) throws IOException {
             this.stdoutWriter = new PipedOutputStream(stdout);
         }
 
@@ -930,7 +982,7 @@ public class DaemonBridgeTest {
 
         @Override
         public long pid() {
-            return processId;
+            return -1L;
         }
     }
 }

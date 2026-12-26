@@ -3,6 +3,8 @@ package com.qwenmate.provider.common;
 import com.qwenmate.bridge.BridgeDirectoryResolver;
 import com.qwenmate.bridge.EnvironmentConfigurator;
 import com.qwenmate.bridge.NodeDetector;
+import com.qwenmate.bridge.ProcessManager;
+import com.qwenmate.util.PlatformUtils;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -74,6 +76,9 @@ public class DaemonBridge {
     // Lifecycle listener
     private volatile DaemonLifecycleListener lifecycleListener;
 
+    // Optional host process registry so window disposal can clean up the daemon tree.
+    private volatile ProcessManager processManager;
+
     // Event listeners for custom daemon events. CopyOnWriteArrayList allows safe
     // iteration during dispatch while listeners may be added/removed concurrently.
     private final List<DaemonEventListener> eventListeners = new CopyOnWriteArrayList<>();
@@ -143,6 +148,58 @@ public class DaemonBridge {
                 ? lifecycleHooks : DaemonLifecycleHooks.NO_OP;
         this.heartbeatIntervalMs = heartbeatIntervalMs;
         this.customEnvConfigurator = customEnvConfigurator;
+    }
+
+    public void setProcessManager(ProcessManager processManager) {
+        this.processManager = processManager;
+    }
+
+    private void registerManagedProcess(DaemonGenerationContext context) {
+        if (context == null) {
+            return;
+        }
+        ProcessManager manager = this.processManager;
+        if (manager == null) {
+            return;
+        }
+        String channelId = ProcessManager.newChannelId("qwen-daemon");
+        context.setProcessChannelId(channelId);
+        manager.registerProcess(channelId, context.process);
+    }
+
+    private void unregisterManagedProcess(DaemonGenerationContext context) {
+        if (context == null) {
+            return;
+        }
+        ProcessManager manager = this.processManager;
+        String channelId = context.getProcessChannelId();
+        if (manager == null || channelId == null) {
+            return;
+        }
+        context.setProcessChannelId(null);
+        manager.unregisterProcess(channelId, context.process);
+    }
+
+    private void destroyProcess(DaemonGenerationContext context, Process process) {
+        try {
+            terminateProcessTree(process);
+        } finally {
+            unregisterManagedProcess(context);
+        }
+    }
+
+    private static void terminateProcessTree(Process process) {
+        if (process == null) {
+            return;
+        }
+        PlatformUtils.terminateProcess(process);
+        if (process.isAlive()) {
+            try {
+                process.destroyForcibly();
+            } catch (RuntimeException ignored) {
+                // Best-effort fallback when the platform killer left the process alive.
+            }
+        }
     }
 
     // =========================================================================
@@ -217,11 +274,12 @@ public class DaemonBridge {
                     startedGeneration,
                     startedWallTime,
                     startedNanos);
+            registerManagedProcess(startedContext);
 
             synchronized (startLock) {
                 if (!isStartAttemptCurrentLocked(attempt)) {
                     startedContext.stop();
-                    destroyProcess(startedProcess);
+                    destroyProcess(startedContext, startedProcess);
                     attempt.complete(false);
                     return false;
                 }
@@ -254,7 +312,7 @@ public class DaemonBridge {
                         || !startedContext.isActive()
                         || !startedProcess.isAlive()) {
                     failStartAttemptLocked(attempt, startedContext);
-                    destroyProcess(startedProcess);
+                    destroyProcess(startedContext, startedProcess);
                     return false;
                 }
                 startedContext.publishStartup();
@@ -303,7 +361,7 @@ public class DaemonBridge {
         synchronized (startLock) {
             failStartAttemptLocked(attempt, context);
         }
-        destroyProcess(process);
+        destroyProcess(context, process);
     }
 
     private void failStartAttemptLocked(
@@ -327,12 +385,6 @@ public class DaemonBridge {
                 && stopEpoch == attempt.stopEpoch
                 && activeStartAttempt == attempt
                 && !attempt.isCancelled();
-    }
-
-    private static void destroyProcess(Process process) {
-        if (process != null && process.isAlive()) {
-            process.destroyForcibly();
-        }
     }
 
     private Process launchConfiguredDaemon() throws IOException {
@@ -418,15 +470,19 @@ public class DaemonBridge {
             LOG.debug("[DaemonBridge] Error closing stdin: " + e.getMessage());
         }
 
-        // Kill process if still alive and wait for termination
-        if (context.process.isAlive()) {
-            context.process.destroyForcibly();
-            try {
-                context.process.waitFor(3, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+        // Give the daemon a grace period to exit cleanly, then clean up the
+        // entire process tree (including grandchildren spawned by Node).
+        try {
+            if (context.process.isAlive()) {
+                context.process.waitFor(2, TimeUnit.SECONDS);
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
+        if (context.process.isAlive()) {
+            PlatformUtils.terminateProcess(context.process);
+        }
+        unregisterManagedProcess(context);
 
         // Interrupt and join threads
         if (context.readerThread != null && context.readerThread != Thread.currentThread()) {
@@ -960,7 +1016,7 @@ public class DaemonBridge {
             }
         } catch (IOException e) {
             if (approved) {
-                destroyProcess(context.process);
+                destroyProcess(context, context.process);
             }
             LOG.debug("[DaemonBridge] Failed to respond to idle shutdown: " + e.getMessage());
         }
@@ -1003,16 +1059,18 @@ public class DaemonBridge {
 
         LOG.warn("[DaemonBridge] Daemon process died, generation=" + context.generation);
 
-        // Kill only the process whose generation was atomically claimed.
+        // Kill only the process tree whose generation was atomically claimed.
         if (context.process.isAlive()) {
             LOG.info("[DaemonBridge] Forcefully killing unresponsive daemon process (PID: "
                     + context.process.pid() + ", generation=" + context.generation + ")");
-            context.process.destroyForcibly();
+            destroyProcess(context, context.process);
             try {
                 context.process.waitFor(2, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+        } else {
+            unregisterManagedProcess(context);
         }
 
         // The old generation is already detached, so callbacks cannot remove B's requests.
@@ -1388,6 +1446,15 @@ public class DaemonBridge {
         private volatile boolean startupPublished;
         private volatile Thread readerThread;
         private volatile Thread heartbeatThread;
+        private volatile String processChannelId;
+
+        void setProcessChannelId(String processChannelId) {
+            this.processChannelId = processChannelId;
+        }
+
+        String getProcessChannelId() {
+            return processChannelId;
+        }
 
         DaemonGenerationContext(
                 Process process,

@@ -62,7 +62,7 @@ public final class QwenCliConfigReader {
         }
         try {
             String json = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
-            JsonElement parsed = JsonParser.parseString(json);
+            JsonElement parsed = JsonParser.parseString(JsoncSanitizer.sanitize(json));
             return parsed != null && parsed.isJsonObject() ? parsed.getAsJsonObject() : null;
         } catch (IOException | RuntimeException e) {
             LOG.warn("[QwenCliConfigReader] Failed to read " + path + ": " + e.getMessage());

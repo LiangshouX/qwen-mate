@@ -3,11 +3,9 @@ package com.qwenmate.handler;
 import com.qwenmate.bridge.NodeDetector;
 import com.qwenmate.bridge.ProcessManager;
 import com.qwenmate.handler.core.HandlerContext;
+import com.qwenmate.util.ChildProcessUtils;
 import com.qwenmate.util.PlatformUtils;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -22,6 +20,8 @@ public class NodeJsServiceCaller {
 
     private static final int PROCESS_TIMEOUT_SECONDS = 30;
 
+    private final int processTimeoutSeconds;
+
     private static final Set<String> ALLOWED_FAVORITES_FUNCTIONS = Set.of(
         "loadFavorites", "toggleFavorite"
     );
@@ -33,7 +33,12 @@ public class NodeJsServiceCaller {
     private final HandlerContext context;
 
     public NodeJsServiceCaller(HandlerContext context) {
+        this(context, PROCESS_TIMEOUT_SECONDS);
+    }
+
+    NodeJsServiceCaller(HandlerContext context, int processTimeoutSeconds) {
         this.context = context;
+        this.processTimeoutSeconds = processTimeoutSeconds;
     }
 
     /**
@@ -170,28 +175,16 @@ public class NodeJsServiceCaller {
             process = pb.start();
             processManager.registerProcess(channelId, process);
 
-            StringBuilder output = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append("\n");
-                }
+            ChildProcessUtils.Result result = ChildProcessUtils.waitAndCollect(
+                    process, processTimeoutSeconds, TimeUnit.SECONDS);
+            if (!result.isFinished()) {
+                throw new Exception("Node.js process timed out after " + processTimeoutSeconds + " seconds");
             }
-
-            boolean finished = process.waitFor(PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            if (!finished) {
-                PlatformUtils.terminateProcess(process);
-                throw new Exception("Node.js process timed out after " + PROCESS_TIMEOUT_SECONDS + " seconds");
+            if (result.getExitCode() != 0) {
+                throw new Exception("Node.js process exited with code " + result.getExitCode()
+                        + ": " + result.getStdout());
             }
-
-            int exitCode = process.exitValue();
-            if (exitCode != 0) {
-                throw new Exception("Node.js process exited with code " + exitCode + ": " + output);
-            }
-
-            String[] lines = output.toString().split("\n");
-            return lines.length > 0 ? lines[lines.length - 1] : "{}";
+            return lastNonEmptyLine(result.getStdout());
         } finally {
             if (process != null) {
                 if (process.isAlive()) {
@@ -200,6 +193,16 @@ public class NodeJsServiceCaller {
                 processManager.unregisterProcess(channelId, process);
             }
         }
+    }
+
+    private static String lastNonEmptyLine(String output) {
+        String trimmed = output == null ? "" : output.trim();
+        if (trimmed.isEmpty()) {
+            return "{}";
+        }
+        int lastNewline = trimmed.lastIndexOf('\n');
+        String line = lastNewline >= 0 ? trimmed.substring(lastNewline + 1) : trimmed;
+        return line.trim();
     }
 
     /**
@@ -255,33 +258,17 @@ public class NodeJsServiceCaller {
             process = pb.start();
             processManager.registerProcess(channelId, process);
 
-            try (java.io.OutputStream stdin = process.getOutputStream()) {
-                stdin.write(stdinPayload.getBytes(StandardCharsets.UTF_8));
-                stdin.flush();
+            ChildProcessUtils.Result result = ChildProcessUtils.waitAndCollect(
+                    process, stdinPayload, processTimeoutSeconds, TimeUnit.SECONDS);
+            if (!result.isFinished()) {
+                throw new Exception("Node.js provider-config service timed out after "
+                        + processTimeoutSeconds + " seconds");
             }
-
-            StringBuilder output = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append("\n");
-                }
+            if (result.getExitCode() != 0) {
+                throw new Exception("Node.js provider-config service exited with code "
+                        + result.getExitCode() + ": " + result.getStdout());
             }
-
-            boolean finished = process.waitFor(PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            if (!finished) {
-                PlatformUtils.terminateProcess(process);
-                throw new Exception("Node.js provider-config service timed out after " + PROCESS_TIMEOUT_SECONDS + " seconds");
-            }
-
-            int exitCode = process.exitValue();
-            if (exitCode != 0) {
-                throw new Exception("Node.js provider-config service exited with code " + exitCode + ": " + output);
-            }
-
-            String[] lines = output.toString().split("\n");
-            return lines.length > 0 ? lines[lines.length - 1] : "{}";
+            return lastNonEmptyLine(result.getStdout());
         } finally {
             if (process != null) {
                 if (process.isAlive()) {

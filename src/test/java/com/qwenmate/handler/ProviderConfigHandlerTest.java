@@ -41,7 +41,7 @@ public class ProviderConfigHandlerTest {
     }
 
     @Test
-    public void getProviderConfigPushesServiceResultToWebview() {
+    public void getProviderConfigPushesServiceResultToWebview() throws Exception {
         List<String[]> calls = new ArrayList<>();
         ProviderConfigHandler handler = new ProviderConfigHandler(
                 recordingContext(calls),
@@ -52,6 +52,7 @@ public class ProviderConfigHandlerTest {
                 });
 
         handler.handleGetProviderConfig();
+        awaitCallCount(calls, 1);
 
         assertEquals(1, calls.size());
         assertEquals("window.updateProviderConfig", calls.get(0)[0]);
@@ -63,7 +64,7 @@ public class ProviderConfigHandlerTest {
     }
 
     @Test
-    public void mutatingOpEchoesRequestIdAndSnapshot() {
+    public void mutatingOpEchoesRequestIdAndSnapshot() throws Exception {
         List<String[]> calls = new ArrayList<>();
         ProviderConfigHandler handler = new ProviderConfigHandler(
                 recordingContext(calls),
@@ -74,6 +75,7 @@ public class ProviderConfigHandlerTest {
 
         handler.handleProviderConfigOp(
                 "{\"op\":\"saveProvider\",\"presetId\":\"deepseek\",\"apiKey\":\"sk-secret-input\",\"requestId\":\"r-42\"}");
+        awaitCallCount(calls, 1);
 
         assertEquals(1, calls.size());
         assertEquals("window.providerConfigResult", calls.get(0)[0]);
@@ -85,7 +87,7 @@ public class ProviderConfigHandlerTest {
     }
 
     @Test
-    public void serviceFailureMapsToCanonicalErrorShape() {
+    public void serviceFailureMapsToCanonicalErrorShape() throws Exception {
         List<String[]> calls = new ArrayList<>();
         ProviderConfigHandler handler = new ProviderConfigHandler(
                 recordingContext(calls),
@@ -94,6 +96,7 @@ public class ProviderConfigHandlerTest {
                 });
 
         handler.handleProviderConfigOp("{\"op\":\"setEnvKey\",\"key\":\"K\",\"value\":\"sk-secret-input\",\"requestId\":\"r-7\"}");
+        awaitCallCount(calls, 1);
 
         assertEquals(1, calls.size());
         JsonObject result = JsonParser.parseString(calls.get(0)[1]).getAsJsonObject();
@@ -104,18 +107,41 @@ public class ProviderConfigHandlerTest {
     }
 
     @Test
-    public void malformedResultStillProducesCanonicalShape() {
+    public void malformedResultStillProducesCanonicalShape() throws Exception {
         List<String[]> calls = new ArrayList<>();
         ProviderConfigHandler handler = new ProviderConfigHandler(
                 recordingContext(calls),
                 (settingsPath, projectSettingsPath, payloadJson) -> "not-json-at-all");
 
         handler.handleGetProviderConfig();
+        awaitCallCount(calls, 1);
 
         assertEquals(1, calls.size());
         JsonObject result = JsonParser.parseString(calls.get(0)[1]).getAsJsonObject();
         assertFalse(result.get("ok").getAsBoolean());
         assertEquals("bridge_error", result.get("code").getAsString());
+    }
+
+    @Test
+    public void disposedContextSkipsWebviewCallback() throws Exception {
+        List<String[]> calls = new ArrayList<>();
+        HandlerContext context = recordingContext(calls);
+        context.setDisposed(true);
+        ProviderConfigHandler handler = new ProviderConfigHandler(
+                context,
+                (settingsPath, projectSettingsPath, payloadJson) -> "{\"ok\":true,\"op\":\"snapshot\"}");
+
+        handler.handleGetProviderConfig();
+        Thread.sleep(150);
+
+        assertTrue("disposed context must not receive callbacks", calls.isEmpty());
+    }
+
+    private static void awaitCallCount(List<String[]> calls, int expected) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 3000;
+        while (calls.size() < expected && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
     }
 
     private HandlerContext recordingContext(List<String[]> calls) {

@@ -911,4 +911,135 @@ describe('ui.enableFollowupSuggestions', () => {
     assert.equal(result.code, 'invalid_payload');
     assert.equal(readRaw(), before);
   });
+
+  test('setFollowupSuggestion handles missing ~/.qwen directory on first save', () => {
+    const nestedDir = path.join(tmpDir, 'home', '.qwen');
+    const nestedSettings = path.join(nestedDir, 'settings.json');
+    assert.equal(fs.existsSync(nestedDir), false);
+
+    const result = service.runProviderConfigOp(
+      nestedSettings,
+      '',
+      JSON.stringify({ op: 'setFollowupSuggestion', enabled: false }),
+    );
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(fs.existsSync(nestedSettings), true);
+    assert.equal(JSON.parse(fs.readFileSync(nestedSettings, 'utf8')).ui.enableFollowupSuggestions, false);
+  });
+
+  test('JSONC with BOM, https URLs, comments and trailing commas round-trips losslessly', () => {
+    writeSettings(
+      '\uFEFF{\n' +
+        '  // keep the https://docs.example.com/settings link\n' +
+        '  "endpoint": "https://api.example.com/v1",\n' +
+        '  /* block comment keeps "quotes" and https://inside.example.com */\n' +
+        '  "ui": { "theme": "dark", },\n' +
+        '}\n',
+    );
+    const before = readRaw();
+
+    const result = op({ op: 'setFollowupSuggestion', enabled: false });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.snapshot.ui.enableFollowupSuggestions, false);
+
+    const raw = readRaw();
+    assert.equal(raw.charCodeAt(0), 0xfeff);
+    assert.ok(raw.includes('// keep the https://docs.example.com/settings link'));
+    assert.ok(raw.includes('"https://api.example.com/v1"'));
+    assert.ok(raw.includes('/* block comment keeps "quotes" and https://inside.example.com */'));
+    const parsed = parseJsoncObject(raw);
+    assert.equal(parsed.endpoint, 'https://api.example.com/v1');
+    assert.equal(parsed.ui.theme, 'dark');
+    assert.equal(parsed.ui.enableFollowupSuggestions, false);
+    assert.notEqual(raw, before);
+  });
+
+  test('upsertMcpServer and deleteMcpServer preserve comments and unrelated fields', () => {
+    writeSettings(
+      '\uFEFF{\n' +
+        '  // keep this comment\n' +
+        '  "env": { "KEEP": "yes" },\n' +
+        '  "mcpServers": {\n' +
+        '    "existing": { "command": "old", "args": ["a.js"], },\n' +
+        '  },\n' +
+        '}\n',
+    );
+
+    let result = op({
+      op: 'upsertMcpServer',
+      server: {
+        id: 'existing',
+        name: 'existing',
+        enabled: true,
+        server: { command: 'node', args: ['new.js'] },
+      },
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.id, 'existing');
+
+    let raw = readRaw();
+    assert.equal(raw.charCodeAt(0), 0xfeff);
+    assert.ok(raw.includes('// keep this comment'));
+    let parsed = parseJsoncObject(raw);
+    assert.equal(parsed.env.KEEP, 'yes');
+    assert.equal(parsed.mcpServers.existing.command, 'node');
+    assert.deepEqual(parsed.mcpServers.existing.args, ['new.js']);
+
+    result = op({
+      op: 'upsertMcpServer',
+      server: { id: 'added', name: 'added', enabled: false, server: { command: 'npx' } },
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    parsed = parseJsoncObject(readRaw());
+    assert.equal(parsed.mcpServers.added.command, 'npx');
+    assert.deepEqual(parsed.mcp.excluded, ['added']);
+
+    result = op({
+      op: 'upsertMcpServer',
+      server: { id: 'added', name: 'added', enabled: true, server: { command: 'npx' } },
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    parsed = parseJsoncObject(readRaw());
+    assert.equal(parsed.mcpServers.added.command, 'npx');
+    assert.deepEqual(parsed.mcp.excluded, []);
+
+    result = op({ op: 'deleteMcpServer', id: 'existing' });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.removed, true);
+    raw = readRaw();
+    assert.ok(raw.includes('// keep this comment'));
+    parsed = parseJsoncObject(raw);
+    assert.equal(Object.hasOwn(parsed.mcpServers, 'existing'), false);
+
+    result = op({ op: 'deleteMcpServer', id: 'missing' });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'server_not_found');
+  });
+
+  test('upsertMcpServer refuses unparseable or read-only settings files without clobbering', () => {
+    writeSettings('{ this is not valid json');
+    const corruptBefore = readRaw();
+    let result = op({
+      op: 'upsertMcpServer',
+      server: { id: 'srv', name: 'srv', enabled: true, server: { command: 'node' } },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'parse_error');
+    assert.equal(readRaw(), corruptBefore);
+
+    writeSettings('{\n  "mcpServers": {}\n}\n');
+    fs.chmodSync(settingsPath, 0o444);
+    const readOnlyBefore = readRaw();
+    try {
+      result = op({
+        op: 'upsertMcpServer',
+        server: { id: 'srv', name: 'srv', enabled: true, server: { command: 'node' } },
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.code, 'read_only');
+      assert.equal(readRaw(), readOnlyBefore);
+    } finally {
+      fs.chmodSync(settingsPath, 0o666);
+    }
+  });
 });

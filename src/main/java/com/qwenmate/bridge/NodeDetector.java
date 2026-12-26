@@ -1,15 +1,13 @@
 package com.qwenmate.bridge;
 
 import com.qwenmate.model.NodeDetectionResult;
+import com.qwenmate.util.ChildProcessUtils;
 import com.qwenmate.util.PlatformUtils;
 import com.qwenmate.util.ShellExecutor;
 import com.qwenmate.util.WslPathUtil;
 import com.intellij.openapi.diagnostic.Logger;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -264,29 +262,22 @@ public class NodeDetector {
 
             LOG.info("  尝试方法: " + methodDesc);
             Process process = pb.start();
+            ChildProcessUtils.Result result = ChildProcessUtils.waitAndCollect(
+                    process, 5, TimeUnit.SECONDS);
+            String path = firstNonEmptyLine(result.getStdout());
+            if (path != null && !path.isEmpty()) {
+                path = path.trim();
+                triedPaths.add(path);
 
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String path = reader.readLine();
-                if (path != null && !path.isEmpty()) {
-                    path = path.trim();
-                    triedPaths.add(path);
-
-                    String version = verifyNodePath(path);
-                    if (version != null) {
-                        LOG.info("✓ 通过 " + methodDesc + " 找到 Node.js: " + path + " (" + version + ")");
-                        return NodeDetectionResult.success(
-                                path, version,
-                                NodeDetectionResult.DetectionMethod.WHERE_COMMAND,
-                                triedPaths
-                        );
-                    }
+                String version = verifyNodePath(path);
+                if (version != null) {
+                    LOG.info("✓ 通过 " + methodDesc + " 找到 Node.js: " + path + " (" + version + ")");
+                    return NodeDetectionResult.success(
+                            path, version,
+                            NodeDetectionResult.DetectionMethod.WHERE_COMMAND,
+                            triedPaths
+                    );
                 }
-            }
-
-            boolean finished = process.waitFor(5, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
             }
         } catch (Exception e) {
             LOG.debug("  Windows where 命令查找失败: " + e.getMessage());
@@ -524,20 +515,14 @@ public class NodeDetector {
         try {
             ProcessBuilder pb = new ProcessBuilder("node", "--version");
             Process process = pb.start();
-
-            String version = null;
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                version = reader.readLine();
-            }
-
-            boolean finished = process.waitFor(5, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
+            ChildProcessUtils.Result result = ChildProcessUtils.waitAndCollect(
+                    process, 5, TimeUnit.SECONDS);
+            if (!result.isFinished()) {
                 return null;
             }
+            String version = firstNonEmptyLine(result.getStdout());
 
-            int exitCode = process.exitValue();
+            int exitCode = result.getExitCode();
             if (exitCode == 0 && version != null) {
                 version = version.trim();
                 LOG.info("✓ 直接调用 node 成功 (" + version + ")");
@@ -558,6 +543,19 @@ public class NodeDetector {
      * @param path the path to validate
      * @return true if the basename is "node" or "node.exe"
      */
+    private static String firstNonEmptyLine(String output) {
+        if (output == null) {
+            return null;
+        }
+        for (String line : output.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty()) {
+                return trimmed;
+            }
+        }
+        return null;
+    }
+
     private boolean isValidNodeBinaryName(String path) {
         if (path == null || path.trim().isEmpty()) {
             return false;
@@ -661,20 +659,14 @@ public class NodeDetector {
                 pb = new ProcessBuilder(path, "--version");
             }
             Process process = pb.start();
-
-            String version = null;
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                version = reader.readLine();
-            }
-
-            boolean finished = process.waitFor(5, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
+            ChildProcessUtils.Result result = ChildProcessUtils.waitAndCollect(
+                    process, 5, TimeUnit.SECONDS);
+            if (!result.isFinished()) {
                 return null;
             }
+            String version = firstNonEmptyLine(result.getStdout());
 
-            int exitCode = process.exitValue();
+            int exitCode = result.getExitCode();
             if (exitCode == 0 && version != null) {
                 String trimmed = version.trim();
                 verifyCache.put(path, new VerifyCacheEntry(trimmed, System.currentTimeMillis()));

@@ -118,6 +118,31 @@ public class HandlerContext {
         return disposed;
     }
 
+    /**
+     * True when the callback target (context, project or JCEF browser) is gone.
+     * Background handlers check this before posting JavaScript results back.
+     */
+    public boolean isCallbackTargetDisposed() {
+        if (disposed) {
+            return true;
+        }
+        Project currentProject = this.project;
+        if (currentProject != null && currentProject.isDisposed()) {
+            return true;
+        }
+        JBCefBrowser currentBrowser = this.browser;
+        if (currentBrowser != null) {
+            try {
+                if (currentBrowser.getCefBrowser() == null) {
+                    return true;
+                }
+            } catch (RuntimeException | LinkageError e) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean isActiveContent() {
         try {
             return activeContentSupplier.getAsBoolean();

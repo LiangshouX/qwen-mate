@@ -647,33 +647,32 @@ public class QwenMateSettingsService {
         LOG.info("[QwenMateSettings] Set followupSuggestionEnabled: " + enabled);
     }
 
-    private void syncFollowupSuggestionToQwenSettings(boolean enabled) {
+    private void syncFollowupSuggestionToQwenSettings(boolean enabled) throws IOException {
+        Path settingsPath = Paths.get(com.qwenmate.util.PlatformUtils.getHomeDirectory(),
+                ".qwen", "settings.json");
+        JsonObject payload = new JsonObject();
+        payload.addProperty("op", "setFollowupSuggestion");
+        payload.addProperty("enabled", enabled);
+        String raw;
         try {
-            Path settingsPath = Paths.get(com.qwenmate.util.PlatformUtils.getHomeDirectory(),
-                    ".qwen", "settings.json");
-            JsonObject settings = new JsonObject();
-            if (Files.isRegularFile(settingsPath)) {
-                String content = Files.readString(settingsPath, StandardCharsets.UTF_8);
-                JsonElement parsed = JsonParser.parseString(content);
-                if (parsed != null && parsed.isJsonObject()) {
-                    settings = parsed.getAsJsonObject();
-                }
-            }
-            JsonObject ui = settings.has("ui") && settings.get("ui").isJsonObject()
-                    ? settings.getAsJsonObject("ui")
-                    : new JsonObject();
-            ui.addProperty("enableFollowupSuggestions", enabled);
-            settings.add("ui", ui);
-            Path parent = settingsPath.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            try (Writer writer = Files.newBufferedWriter(settingsPath, StandardCharsets.UTF_8)) {
-                gson.toJson(settings, writer);
-            }
+            raw = QwenSettingsNodeWriter.run(settingsPath.toString(), "", gson.toJson(payload));
+        } catch (IOException e) {
+            throw e;
         } catch (Exception e) {
-            LOG.warn("[QwenMateSettings] Failed to sync ui.enableFollowupSuggestions to ~/.qwen/settings.json: "
-                    + e.getMessage());
+            throw new IOException("Failed to sync ui.enableFollowupSuggestions to ~/.qwen/settings.json: "
+                    + e.getMessage(), e);
+        }
+        JsonObject result;
+        try {
+            result = JsonParser.parseString(raw).getAsJsonObject();
+        } catch (RuntimeException e) {
+            throw new IOException("settings writer returned an invalid result: " + e.getMessage(), e);
+        }
+        if (!result.has("ok") || !result.get("ok").getAsBoolean()) {
+            String message = result.has("message") && !result.get("message").isJsonNull()
+                    ? result.get("message").getAsString()
+                    : "settings writer failed";
+            throw new IOException(message);
         }
     }
 

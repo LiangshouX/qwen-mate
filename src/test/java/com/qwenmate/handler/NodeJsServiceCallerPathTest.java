@@ -83,6 +83,37 @@ public class NodeJsServiceCallerPathTest {
     }
 
     @Test
+    public void hungNodeChildWithOpenStdoutIsKilledAtTimeout() throws Exception {
+        // Child keeps stdout open and never produces a full line: the old
+        // readLine-before-waitFor code hung forever instead of timing out.
+        writeService(
+                temporaryFolder.getRoot().toPath().resolve("bridge'quoted").resolve("services")
+                        .resolve("session-titles-service.cjs"),
+                "module.exports = { loadTitles: () => {"
+                        + " process.stdout.write('partial-output-without-newline');"
+                        + " setInterval(() => {}, 1000);"
+                        + " return { hung: true };"
+                        + " } };\n");
+
+        long startNanos = System.nanoTime();
+        Exception error = null;
+        try {
+            new NodeJsServiceCaller(context, 1).callNodeJsTitlesService("loadTitles");
+        } catch (Exception e) {
+            error = e;
+        }
+        long elapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                System.nanoTime() - startNanos);
+
+        org.junit.Assert.assertNotNull("expected timeout exception", error);
+        org.junit.Assert.assertTrue("expected timeout message but got: " + error.getMessage(),
+                error.getMessage().contains("timed out"));
+        org.junit.Assert.assertTrue("timeout should fire promptly, took " + elapsedMs + "ms",
+                elapsedMs < 5000);
+        assertEquals(0, bridge.getProcessManager().getActiveProcessCount());
+    }
+
+    @Test
     public void inputHistoryHandlerIsSideEffectFreeStubWithoutNodeProcess() throws Exception {
         // R2-D7=A: InputHistoryHandler no longer cold-starts input-history-service.cjs.
         // It must answer legacy messages with an empty well-formed payload and never

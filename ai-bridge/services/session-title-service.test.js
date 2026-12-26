@@ -562,7 +562,16 @@ test('direct_http unavailable (placeholder key) falls back to askOneShot with 30
   const store = makeMemoryTitleStore();
   let captured = null;
   let directFetchCalls = 0;
-  t.after(() => __setSessionTitleTestHooks({}));
+  const savedDeepseekKey = process.env.DEEPSEEK_API_KEY;
+  delete process.env.DEEPSEEK_API_KEY;
+  t.after(() => {
+    __setSessionTitleTestHooks({});
+    if (savedDeepseekKey === undefined) {
+      delete process.env.DEEPSEEK_API_KEY;
+    } else {
+      process.env.DEEPSEEK_API_KEY = savedDeepseekKey;
+    }
+  });
 
   __setSessionTitleTestHooks({
     isTitleGenerationEnabled: async () => true,

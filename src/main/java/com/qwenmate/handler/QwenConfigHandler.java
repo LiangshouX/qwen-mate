@@ -54,13 +54,17 @@ public class QwenConfigHandler {
         JsonObject response = new JsonObject();
         try {
             QwenMateSettingsService settings = context.getSettingsService();
+            String apiKey = nullToEmpty(settings.getQwenApiKey());
             response.addProperty("authMethod", normalizeAuthMethod(settings.getQwenAuthMethod()));
-            response.addProperty("apiKey", nullToEmpty(settings.getQwenApiKey()));
+            // API keys are write-only: never send the stored secret back to the webview.
+            response.addProperty("apiKey", "");
+            response.addProperty("hasApiKey", !apiKey.isEmpty());
             response.addProperty("apiBaseUrl", nullToEmpty(settings.getQwenApiBaseUrl()));
         } catch (Exception e) {
             LOG.error("[QwenConfigHandler] Failed to read Qwen config: " + e.getMessage(), e);
             response.addProperty("authMethod", AUTH_METHOD_API_KEY);
             response.addProperty("apiKey", "");
+            response.addProperty("hasApiKey", false);
             response.addProperty("apiBaseUrl", "");
         }
         context.callJavaScript("window.updateCurrentQwenConfig", context.escapeJs(gson.toJson(response)));
