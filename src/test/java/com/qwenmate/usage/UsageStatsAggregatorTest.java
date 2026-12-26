@@ -8,12 +8,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -25,10 +27,13 @@ import static org.junit.Assert.assertTrue;
  * Tests for the usage-statistics aggregation (Settings → 用量统计).
  *
  * <p>The semantics under test are the ones Qwen Code Desktop renders:
- * last-line-wins session dedup, calendar-day "today" vs rolling 7d/30d
- * windows filtered by record end timestamp, totalTokens = input + output
- * (thoughts excluded), cache ratio = cached / input, zero-filled daily
- * buckets, and the Monday-anchored 12-month heatmap.
+ * qwen-code's {@code dedupBySessionId()} (last-line-wins for legacy cumulative
+ * records, additive {@code runScoped} segments, covering {@code transcriptRebuild}
+ * snapshots, deduplicated {@code transcriptSupplement} rows), distinct-session
+ * counting, calendar-day "today" vs rolling 7d/30d windows filtered by record
+ * end timestamp, totalTokens = input + output (thoughts excluded), cache ratio
+ * = cached / input, zero-filled daily buckets, and the Monday-anchored 12-month
+ * heatmap.
  */
 public class UsageStatsAggregatorTest {
 
@@ -101,12 +106,12 @@ public class UsageStatsAggregatorTest {
     }
 
     @Test
-    public void dedupKeepsLastLinePerSession() {
+    public void dedupKeepsLastLinePerLegacySession() {
         JsonObject first = record("s1", at(LocalDate.of(2026, 10, 9), 8), "m", model(1, 1, 1, 0, 0, 2));
         JsonObject second = record("s1", at(LocalDate.of(2026, 10, 9), 9), "m", model(2, 2, 2, 0, 0, 4));
         JsonObject other = record("s2", at(LocalDate.of(2026, 10, 9), 9), "m", model(3, 3, 3, 0, 0, 6));
 
-        List<JsonObject> deduped = UsageStatsAggregator.dedupLastWins(Arrays.asList(first, other, second));
+        List<JsonObject> deduped = UsageStatsAggregator.dedupBySessionId(Arrays.asList(first, other, second));
 
         assertEquals(2, deduped.size());
         JsonObject s1 = deduped.stream()
@@ -339,6 +344,381 @@ public class UsageStatsAggregatorTest {
         return "{\"timestamp\":\"" + isoTimestamp + "\",\"type\":\"system\",\"subtype\":\"ui_telemetry\","
                 + "\"systemPayload\":{\"uiEvent\":{\"event.name\":\"qwen-code.api_response\","
                 + "\"model\":\"m\",\"total_token_count\":" + totalTokens + "}}}";
+    }
+
+    /**
+     * A usage record shaped like qwen-code 0.31.x's metricsToUsageRecord()
+     * output: full tools.byName/files blocks so rebuildCoversRun() can compare
+     * counters, and the given request execution ids.
+     */
+    private static JsonObject cliRecord(String sessionId, long startMs, long endMs, String modelName,
+                                        long requests, long totalTokens, long toolCalls, long linesAdded,
+                                        String... executionIds) {
+        JsonObject r = new JsonObject();
+        r.addProperty("version", 1);
+        r.addProperty("sessionId", sessionId);
+        r.addProperty("timestamp", endMs);
+        r.addProperty("startTime", startMs);
+        r.addProperty("project", "/tmp/proj");
+
+        JsonObject m = new JsonObject();
+        m.addProperty("requests", requests);
+        m.addProperty("inputTokens", totalTokens);
+        m.addProperty("outputTokens", 0);
+        m.addProperty("cachedTokens", 0);
+        m.addProperty("thoughtsTokens", 0);
+        m.addProperty("totalTokens", totalTokens);
+        m.addProperty("totalLatencyMs", 100L);
+        JsonObject models = new JsonObject();
+        models.add(modelName, m);
+        r.add("models", models);
+
+        JsonObject tools = new JsonObject();
+        tools.addProperty("totalCalls", toolCalls);
+        tools.addProperty("totalSuccess", toolCalls);
+        tools.addProperty("totalFail", 0);
+        JsonObject tool = new JsonObject();
+        tool.addProperty("count", toolCalls);
+        tool.addProperty("success", toolCalls);
+        tool.addProperty("fail", 0);
+        tool.addProperty("totalDurationMs", 10L);
+        JsonObject byName = new JsonObject();
+        byName.add("edit", tool);
+        tools.add("byName", byName);
+        r.add("tools", tools);
+
+        JsonObject files = new JsonObject();
+        files.addProperty("linesAdded", linesAdded);
+        files.addProperty("linesRemoved", 0);
+        r.add("files", files);
+
+        if (executionIds.length > 0) {
+            JsonArray ids = new JsonArray();
+            for (String id : executionIds) {
+                ids.add(id);
+            }
+            r.add("requestExecutionIds", ids);
+        }
+        return r;
+    }
+
+    private static JsonObject skillsJson(long count, String name) {
+        JsonObject counter = new JsonObject();
+        counter.addProperty("count", count);
+        counter.addProperty("success", count);
+        counter.addProperty("fail", 0);
+        JsonObject byName = new JsonObject();
+        byName.add(name, counter);
+        JsonObject skills = new JsonObject();
+        skills.addProperty("totalCalls", count);
+        skills.addProperty("totalSuccess", count);
+        skills.addProperty("totalFail", 0);
+        skills.add("byName", byName);
+        return skills;
+    }
+
+    private static long parseIso(String iso) {
+        return Instant.parse(iso).toEpochMilli();
+    }
+
+    private static String sidecarLine(long timestampMs, JsonObject uiEvent) {
+        JsonObject record = new JsonObject();
+        record.addProperty("timestamp", Instant.ofEpochMilli(timestampMs).toString());
+        record.addProperty("type", "system");
+        record.addProperty("subtype", "ui_telemetry");
+        JsonObject payload = new JsonObject();
+        payload.add("uiEvent", uiEvent);
+        record.add("systemPayload", payload);
+        return record.toString();
+    }
+
+    @Test
+    public void runScopedSegmentsAccumulatePerSessionAndCountOnce() {
+        long h8 = at(LocalDate.of(2026, 10, 9), 8);
+        long h9 = at(LocalDate.of(2026, 10, 9), 9);
+        JsonObject seg1 = cliRecord("s1", h8 - 600_000, h8, "m", 1, 1000, 1, 3, "exec-1");
+        seg1.addProperty("runScoped", true);
+        JsonObject seg2 = cliRecord("s1", h9 - 600_000, h9, "m", 1, 2000, 1, 4, "exec-2");
+        seg2.addProperty("runScoped", true);
+        JsonObject other = cliRecord("s2", h9 - 90_000, h9 - 30_000, "m", 1, 500, 0, 0, "exec-3");
+        other.addProperty("runScoped", true);
+
+        List<JsonObject> deduped = UsageStatsAggregator.dedupBySessionId(Arrays.asList(seg1, seg2, other));
+
+        // Both runs of s1 survive (additive segments), alongside s2.
+        assertEquals(3, deduped.size());
+        JsonObject p = payload(deduped);
+        JsonObject today = window(p, "today");
+        assertEquals(2, today.get("sessions").getAsLong());
+        assertEquals(3, today.get("requests").getAsLong());
+        assertEquals(3500, today.get("totalTokens").getAsLong());
+        assertEquals(2, today.get("toolCalls").getAsLong());
+
+        JsonArray rows = p.getAsJsonObject("dimensions").getAsJsonObject("sessions")
+                .getAsJsonArray("today");
+        assertEquals(2, rows.size());
+        JsonObject s1Row = rows.get(0).getAsJsonObject();
+        assertEquals("s1", s1Row.get("sessionId").getAsString());
+        assertEquals(1, s1Row.get("sessions").getAsLong());
+        assertEquals(2, s1Row.get("requests").getAsLong());
+        assertEquals(3000, s1Row.get("totalTokens").getAsLong());
+        assertEquals(h9, s1Row.get("timestampMs").getAsLong());
+    }
+
+    @Test
+    public void overlappingRunSegmentsWithSameRequestIdsCollapse() {
+        long t = at(LocalDate.of(2026, 10, 9), 10);
+        JsonObject first = cliRecord("s1", t - 100_000, t, "m", 1, 1000, 1, 2, "exec-1");
+        first.addProperty("runScoped", true);
+        JsonObject replay = cliRecord("s1", t - 100_000, t, "m", 1, 1000, 1, 2, "exec-1");
+        replay.addProperty("runScoped", true);
+
+        List<JsonObject> deduped = UsageStatsAggregator.dedupBySessionId(Arrays.asList(first, replay));
+
+        assertEquals(1, deduped.size());
+        assertEquals(1000, window(payload(deduped), "today").get("totalTokens").getAsLong());
+    }
+
+    @Test
+    public void disjointRunSegmentsOverlappingInTimeAreBothKept() {
+        long t = at(LocalDate.of(2026, 10, 9), 10);
+        JsonObject first = cliRecord("s1", t - 100_000, t, "m", 1, 1000, 1, 1, "exec-1");
+        first.addProperty("runScoped", true);
+        JsonObject second = cliRecord("s1", t - 50_000, t + 50_000, "m", 1, 2000, 1, 1, "exec-2");
+        second.addProperty("runScoped", true);
+
+        List<JsonObject> deduped = UsageStatsAggregator.dedupBySessionId(Arrays.asList(first, second));
+
+        // Different execution ids are different consumption, even with overlapping clocks.
+        assertEquals(2, deduped.size());
+        JsonObject today = window(payload(deduped), "today");
+        assertEquals(1, today.get("sessions").getAsLong());
+        assertEquals(2, today.get("requests").getAsLong());
+        assertEquals(3000, today.get("totalTokens").getAsLong());
+    }
+
+    @Test
+    public void coveringTranscriptRebuildSupersedesRunsAndKeepsSkills() {
+        long h10 = at(LocalDate.of(2026, 10, 9), 10);
+        JsonObject run1 = cliRecord("s1", h10 - 900_000, h10 - 600_000, "m", 1, 1000, 1, 3, "exec-1");
+        run1.addProperty("runScoped", true);
+        run1.add("skills", skillsJson(1, "qc-helper"));
+        JsonObject run2 = cliRecord("s1", h10 - 590_000, h10 - 300_000, "m", 1, 2000, 1, 4, "exec-2");
+        run2.addProperty("runScoped", true);
+        run2.add("skills", skillsJson(1, "qc-helper"));
+        JsonObject rebuild = cliRecord("s1", h10 - 950_000, h10 - 100_000, "m",
+                3, 3500, 2, 7, "exec-1", "exec-2", "exec-3");
+        rebuild.addProperty("transcriptRebuild", true);
+
+        List<JsonObject> deduped = UsageStatsAggregator.dedupBySessionId(Arrays.asList(run1, run2, rebuild));
+
+        // The rebuilt snapshot covers both flushed runs; skills from the covered
+        // runs are folded onto it instead of being lost.
+        assertEquals(1, deduped.size());
+        assertTrue(deduped.get(0).get("transcriptRebuild").getAsBoolean());
+        JsonObject today = window(payload(deduped), "today");
+        assertEquals(1, today.get("sessions").getAsLong());
+        assertEquals(3, today.get("requests").getAsLong());
+        assertEquals(3500, today.get("totalTokens").getAsLong());
+        JsonArray skills = today.getAsJsonArray("skills");
+        assertEquals(1, skills.size());
+        assertEquals("qc-helper", skills.get(0).getAsJsonObject().get("name").getAsString());
+        assertEquals(2, skills.get(0).getAsJsonObject().get("count").getAsLong());
+    }
+
+    @Test
+    public void supplementsCountOnlyOnceAndDoNotAddSessionsOrTools() {
+        long h11 = at(LocalDate.of(2026, 10, 9), 11);
+        JsonObject run = cliRecord("s1", h11 - 300_000, h11 - 100_000, "m", 1, 1000, 1, 1, "exec-1");
+        run.addProperty("runScoped", true);
+        JsonObject rebuild = cliRecord("s1", h11 - 320_000, h11 - 50_000, "m", 1, 1000, 1, 1, "exec-1");
+        rebuild.addProperty("transcriptRebuild", true);
+        JsonObject duplicate = cliRecord("s1", h11 - 40_000, h11 - 30_000, "m", 1, 500, 1, 2, "exec-1");
+        duplicate.addProperty("transcriptRebuild", true);
+        duplicate.addProperty("transcriptSupplement", true);
+        JsonObject fresh = cliRecord("s1", h11 - 20_000, h11 - 10_000, "m", 1, 400, 2, 5, "exec-2");
+        fresh.addProperty("transcriptRebuild", true);
+        fresh.addProperty("transcriptSupplement", true);
+
+        List<JsonObject> deduped = UsageStatsAggregator.dedupBySessionId(
+                Arrays.asList(run, rebuild, duplicate, fresh));
+
+        // rebuild supersedes the flushed run; the supplement whose execution id is
+        // already counted is dropped; the fresh supplement's tokens count but its
+        // tools/lines/session do not.
+        assertEquals(2, deduped.size());
+        JsonObject today = window(payload(deduped), "today");
+        assertEquals(1, today.get("sessions").getAsLong());
+        assertEquals(2, today.get("requests").getAsLong());
+        assertEquals(1400, today.get("totalTokens").getAsLong());
+        assertEquals(1, today.get("toolCalls").getAsLong());
+        assertEquals(1, today.get("changes").getAsLong());
+    }
+
+    @Test
+    public void transcriptRebuildSkipsExcludedExecutionsAndTheirToolCalls() throws IOException {
+        Path dir = Files.createTempDirectory("usage-sidecar-exclude");
+        Path chat = dir.resolve("sid.jsonl");
+        Path sidecar = dir.resolve("sid.telemetry.json");
+        try {
+            Files.write(chat, Arrays.asList(
+                    "{\"timestamp\":\"2026-10-09T02:00:00.000Z\",\"type\":\"user\",\"cwd\":\"D:\\\\proj\"}",
+                    "{\"timestamp\":\"2026-10-09T02:00:05.000Z\",\"type\":\"assistant\"}"),
+                    StandardCharsets.UTF_8);
+
+            JsonObject responseA = new JsonObject();
+            responseA.addProperty("event.name", "qwen-code.api_response");
+            responseA.addProperty("event.timestamp", "2026-10-09T02:00:01.000Z");
+            responseA.addProperty("execution_id", "exec-a");
+            responseA.addProperty("response_id", "resp-a");
+            responseA.addProperty("model", "m");
+            responseA.addProperty("duration_ms", 100);
+            responseA.addProperty("input_token_count", 1000);
+            responseA.addProperty("output_token_count", 0);
+            responseA.addProperty("cached_content_token_count", 0);
+            responseA.addProperty("thoughts_token_count", 0);
+            responseA.addProperty("total_token_count", 1000);
+            JsonObject responseB = new JsonObject();
+            responseB.addProperty("event.name", "qwen-code.api_response");
+            responseB.addProperty("event.timestamp", "2026-10-09T02:00:03.000Z");
+            responseB.addProperty("execution_id", "exec-b");
+            responseB.addProperty("response_id", "resp-b");
+            responseB.addProperty("model", "m");
+            responseB.addProperty("duration_ms", 100);
+            responseB.addProperty("input_token_count", 2000);
+            responseB.addProperty("output_token_count", 0);
+            responseB.addProperty("cached_content_token_count", 0);
+            responseB.addProperty("thoughts_token_count", 0);
+            responseB.addProperty("total_token_count", 2000);
+            JsonObject toolA = new JsonObject();
+            toolA.addProperty("event.name", "qwen-code.tool_call");
+            toolA.addProperty("event.timestamp", "2026-10-09T02:00:02.000Z");
+            toolA.addProperty("response_id", "resp-a");
+            toolA.addProperty("function_name", "edit");
+            toolA.addProperty("duration_ms", 10);
+            toolA.addProperty("success", true);
+            JsonObject toolB = new JsonObject();
+            toolB.addProperty("event.name", "qwen-code.tool_call");
+            toolB.addProperty("event.timestamp", "2026-10-09T02:00:04.000Z");
+            toolB.addProperty("response_id", "resp-b");
+            toolB.addProperty("function_name", "edit");
+            toolB.addProperty("duration_ms", 10);
+            toolB.addProperty("success", true);
+            Files.write(sidecar, Arrays.asList(
+                    sidecarLine(parseIso("2026-10-09T02:00:01.000Z"), responseA),
+                    sidecarLine(parseIso("2026-10-09T02:00:02.000Z"), toolA),
+                    sidecarLine(parseIso("2026-10-09T02:00:03.000Z"), responseB),
+                    sidecarLine(parseIso("2026-10-09T02:00:04.000Z"), toolB)),
+                    StandardCharsets.UTF_8);
+
+            JsonObject remainder = UsageDataStore.parseTranscript(chat, "sid", Set.of("exec-a"));
+
+            assertNotNull(remainder);
+            JsonObject model = remainder.getAsJsonObject("models").getAsJsonObject("m");
+            assertEquals(1, model.get("requests").getAsLong());
+            assertEquals(2000, model.get("totalTokens").getAsLong());
+            assertEquals(1, remainder.getAsJsonObject("tools").get("totalCalls").getAsLong());
+            JsonArray ids = remainder.getAsJsonArray("requestExecutionIds");
+            assertEquals(1, ids.size());
+            assertEquals("exec-b", ids.get(0).getAsString());
+            // An exclusion set that covers every event yields no record at all.
+            assertNull(UsageDataStore.parseTranscript(chat, "sid", Set.of("exec-a", "exec-b")));
+        } finally {
+            Files.deleteIfExists(chat);
+            Files.deleteIfExists(sidecar);
+        }
+    }
+
+    @Test
+    public void transcriptTelemetryRebuildReadsSidecarAndExecutionIds() throws IOException {
+        Path dir = Files.createTempDirectory("usage-sidecar");
+        Path chat = dir.resolve("sid.jsonl");
+        Path sidecar = dir.resolve("sid.telemetry.json");
+        try {
+            // 0.31.x transcript: no ui_telemetry lines, only usageMetadata on assistant turns.
+            Files.write(chat, Arrays.asList(
+                    "{\"timestamp\":\"2026-10-09T02:00:00.000Z\",\"type\":\"user\",\"cwd\":\"D:\\\\proj\","
+                            + "\"version\":\"0.31.1\",\"message\":{\"role\":\"user\","
+                            + "\"parts\":[{\"text\":\"hi\"}]}}",
+                    "{\"timestamp\":\"2026-10-09T02:00:03.000Z\",\"type\":\"assistant\","
+                            + "\"message\":{\"role\":\"model\",\"parts\":[{\"text\":\"ok\"}]},"
+                            + "\"usageMetadata\":{\"promptTokenCount\":100,\"candidatesTokenCount\":10,"
+                            + "\"totalTokenCount\":110}}"),
+                    StandardCharsets.UTF_8);
+
+            JsonObject response = new JsonObject();
+            response.addProperty("event.name", "qwen-code.api_response");
+            response.addProperty("event.timestamp", "2026-10-09T02:00:01.000Z");
+            response.addProperty("execution_id", "exec-a");
+            response.addProperty("model", "m");
+            response.addProperty("duration_ms", 200);
+            response.addProperty("input_token_count", 100);
+            response.addProperty("output_token_count", 10);
+            response.addProperty("cached_content_token_count", 0);
+            response.addProperty("thoughts_token_count", 0);
+            response.addProperty("total_token_count", 110);
+
+            JsonObject error = new JsonObject();
+            error.addProperty("event.name", "qwen-code.api_error");
+            error.addProperty("event.timestamp", "2026-10-09T02:00:02.500Z");
+            error.addProperty("execution_id", "exec-b");
+            error.addProperty("model", "m");
+            error.addProperty("duration_ms", 300);
+
+            JsonObject tool = new JsonObject();
+            tool.addProperty("event.name", "qwen-code.tool_call");
+            tool.addProperty("event.timestamp", "2026-10-09T02:00:02.000Z");
+            tool.addProperty("function_name", "edit");
+            tool.addProperty("duration_ms", 50);
+            tool.addProperty("success", true);
+            JsonObject meta = new JsonObject();
+            meta.addProperty("model_added_lines", 4);
+            meta.addProperty("model_removed_lines", 1);
+            tool.add("metadata", meta);
+
+            JsonObject lifecycle = new JsonObject();
+            lifecycle.addProperty("event.name", "request_lifecycle");
+            lifecycle.addProperty("phase", "started");
+
+            Files.write(sidecar, Arrays.asList(
+                    sidecarLine(parseIso("2026-10-09T02:00:01.000Z"), response),
+                    sidecarLine(parseIso("2026-10-09T02:00:02.000Z"), tool),
+                    sidecarLine(parseIso("2026-10-09T02:00:02.500Z"), error),
+                    sidecarLine(parseIso("2026-10-09T02:00:02.600Z"), lifecycle)),
+                    StandardCharsets.UTF_8);
+
+            JsonObject rebuilt = UsageDataStore.parseTranscript(chat, "sid");
+
+            assertNotNull(rebuilt);
+            assertTrue(rebuilt.get("transcriptRebuild").getAsBoolean());
+            assertEquals(parseIso("2026-10-09T02:00:00.000Z"), rebuilt.get("startTime").getAsLong());
+            assertEquals(parseIso("2026-10-09T02:00:03.000Z"), rebuilt.get("timestamp").getAsLong());
+            assertEquals("D:\\proj", rebuilt.get("project").getAsString());
+            JsonObject model = rebuilt.getAsJsonObject("models").getAsJsonObject("m");
+            // api_error counts as a request + error latency, matching UiTelemetryService.
+            assertEquals(2, model.get("requests").getAsLong());
+            assertEquals(100, model.get("inputTokens").getAsLong());
+            assertEquals(110, model.get("totalTokens").getAsLong());
+            assertEquals(1, model.get("errors").getAsLong());
+            assertEquals(500, model.get("totalLatencyMs").getAsLong());
+            assertEquals(300, model.get("errorLatencyMs").getAsLong());
+            JsonArray requestIds = rebuilt.getAsJsonArray("requestExecutionIds");
+            assertEquals(2, requestIds.size());
+            assertEquals("exec-a", requestIds.get(0).getAsString());
+            assertEquals("exec-b", requestIds.get(1).getAsString());
+            JsonArray successfulIds = rebuilt.getAsJsonArray("successfulRequestExecutionIds");
+            assertEquals(1, successfulIds.size());
+            assertEquals("exec-a", successfulIds.get(0).getAsString());
+            assertEquals(1, rebuilt.getAsJsonObject("tools").get("totalCalls").getAsLong());
+            assertEquals(4, rebuilt.getAsJsonObject("files").get("linesAdded").getAsLong());
+
+            JsonArray daily = UsageDataStore.parseTranscriptDaily(chat);
+            assertEquals(1, daily.size());
+            assertEquals(110, daily.get(0).getAsJsonObject().get("tokens").getAsLong());
+        } finally {
+            Files.deleteIfExists(chat);
+            Files.deleteIfExists(sidecar);
+        }
     }
 
     @Test
