@@ -19,6 +19,7 @@ import com.intellij.openapi.util.Key;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowManager;
 import com.intellij.openapi.wm.ex.ToolWindowManagerListener;
+import com.qwenmate.service.TerminalContextProvider;
 import com.intellij.terminal.JBTerminalWidget;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentManager;
@@ -62,9 +63,30 @@ import java.util.stream.Collectors;
  *   <li>{@code Terminal/TerminalTextBuffer} - Terminal content buffer for screen scraping</li>
  * </ul>
  */
-public class TerminalMonitorService implements ProjectActivity {
+public class TerminalMonitorService implements ProjectActivity, TerminalContextProvider {
 
     private static final Logger LOG = Logger.getInstance(TerminalMonitorService.class);
+
+    @NotNull
+    @Override
+    public List<TerminalContext> getTerminals(@NotNull Project project) {
+        List<Object> widgets = getWidgets(project);
+        List<TerminalContext> contexts = new ArrayList<>(widgets.size());
+        for (Object widget : widgets) {
+            contexts.add(new TerminalContext() {
+                @Override
+                public String getTitle() {
+                    return getWidgetTitle(widget);
+                }
+
+                @Override
+                public String getContent() {
+                    return getWidgetContent(widget);
+                }
+            });
+        }
+        return contexts;
+    }
     private static final String EDITOR_POPUP_MENU = "EditorPopupMenu";
 
     /**

@@ -3,7 +3,7 @@ package com.qwenmate.handler.file;
 import com.qwenmate.handler.core.HandlerContext;
 
 import com.qwenmate.service.RunConfigMonitorService;
-import com.qwenmate.terminal.TerminalMonitorService;
+import com.qwenmate.service.TerminalContextProvider;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.diagnostic.Logger;
@@ -36,11 +36,15 @@ class RuntimeContextCollector {
             if (project == null || project.isDisposed()) { return; }
 
             try {
-                List<Object> widgets = TerminalMonitorService.getWidgets(project);
+                TerminalContextProvider provider = TerminalContextProvider.tryGet();
+                if (provider == null) {
+                    return;
+                }
+                List<TerminalContextProvider.TerminalContext> terminals = provider.getTerminals(project);
                 Map<String, Integer> nameCounts = new HashMap<>();
 
-                for (Object widget : widgets) {
-                    String baseTitle = TerminalMonitorService.getWidgetTitle(widget);
+                for (TerminalContextProvider.TerminalContext terminal : terminals) {
+                    String baseTitle = terminal.getTitle();
                     int count = nameCounts.getOrDefault(baseTitle, 0) + 1;
                     nameCounts.put(baseTitle, count);
 

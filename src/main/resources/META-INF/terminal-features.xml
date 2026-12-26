@@ -6,6 +6,9 @@
     <extensions defaultExtensionNs="com.intellij">
         <!-- Monitor Terminal Output - Only active when Terminal plugin is installed -->
         <postStartupActivity implementation="com.qwenmate.terminal.TerminalMonitorService"/>
+        <applicationService
+                serviceInterface="com.qwenmate.service.TerminalContextProvider"
+                serviceImplementation="com.qwenmate.terminal.TerminalMonitorService"/>
     </extensions>
 
     <actions>

@@ -8,8 +8,7 @@ import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Computable;
 import com.intellij.pom.Navigatable;
-import com.intellij.psi.JavaPsiFacade;
-import com.intellij.psi.PsiClass;
+import com.qwenmate.handler.context.JavaPsiBridge;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.SmartPointerManager;
@@ -64,8 +63,8 @@ public class JavaClassNavigationSupport {
     private static boolean navigateWhenSmart(Project project, String fqcn) {
         SmartPsiElementPointer<PsiElement> pointer = ApplicationManager.getApplication().runReadAction(
             (Computable<SmartPsiElementPointer<PsiElement>>) () -> {
-                PsiClass psiClass = JavaPsiFacade.getInstance(project)
-                    .findClass(fqcn, createClassSearchScope(project));
+                PsiElement psiClass = JavaPsiBridge.castToPsiElement(JavaPsiBridge.findJavaClass(
+                        project, fqcn, createClassSearchScope(project)));
                 if (psiClass == null) {
                     return null;
                 }

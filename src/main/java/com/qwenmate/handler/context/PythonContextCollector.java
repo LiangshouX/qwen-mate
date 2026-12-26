@@ -9,29 +9,28 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiNameIdentifierOwner;
 import com.intellij.psi.PsiNamedElement;
-import com.intellij.psi.util.PsiTreeUtil;
-import com.jetbrains.python.psi.*;
 
 /**
  * Python-specific context collection.
  * This class is only loaded when com.intellij.modules.python is available.
- * DO NOT import this class directly - use reflection via ContextCollector.
+ * Python PSI types are accessed through {@link PythonPsiBridge} reflection
+ * handles so the compiled class contains no cross-plugin constant-pool refs.
  */
 public class PythonContextCollector {
-    
+
     public static void collectPythonContext(
             JsonObject semanticData,
             Editor editor,
             Project project,
             PsiFile psiFile,
             Document document) {
-        
-        if (!(psiFile instanceof PyFile)) {
+
+        if (!PythonPsiBridge.isPythonFile(psiFile)) {
             return;
         }
 
         int offset = editor.getCaretModel().getOffset();
-        
+
         // 1. Current Scope (Function/Class)
         try {
             JsonObject scopeInfo = getCurrentScope(psiFile, offset);
@@ -41,10 +40,10 @@ public class PythonContextCollector {
         } catch (Exception e) {
             // ignore - optional context collection
         }
-        
+
         // 2. Imports
         try {
-            JsonArray imports = getImports((PyFile) psiFile);
+            JsonArray imports = getImports(psiFile);
             if (imports.size() > 0) {
                 semanticData.add("imports", imports);
             }
@@ -52,14 +51,16 @@ public class PythonContextCollector {
             // ignore - optional context collection
         }
     }
-    
+
     private static JsonObject getCurrentScope(PsiFile psiFile, int offset) {
         JsonObject scope = new JsonObject();
         PsiElement element = psiFile.findElementAt(offset);
-        if (element == null) { return null; }
+        if (element == null) {
+            return null;
+        }
 
-        PyFunction pyFunction = PsiTreeUtil.getParentOfType(element, PyFunction.class);
-        PyClass pyClass = PsiTreeUtil.getParentOfType(element, PyClass.class);
+        PsiElement pyFunction = PythonPsiBridge.parentOfType(element, PythonPsiBridge.PY_FUNCTION);
+        PsiElement pyClass = PythonPsiBridge.parentOfType(element, PythonPsiBridge.PY_CLASS);
 
         if (pyFunction != null) {
             // Use stable PsiNamedElement/PsiNameIdentifierOwner interfaces
@@ -78,13 +79,18 @@ public class PythonContextCollector {
 
             // Extract docstring via PSI tree traversal to avoid experimental API
             try {
-                PyStatementList statementList = pyFunction.getStatementList();
+                Object statementList = PythonPsiBridge.invoke(
+                        pyFunction, PythonPsiBridge.FUNCTION_GET_STATEMENT_LIST);
                 if (statementList != null) {
-                    PyStatement[] statements = statementList.getStatements();
-                    if (statements.length > 0 && statements[0] instanceof PyExpressionStatement) {
-                        PyExpression expr = ((PyExpressionStatement) statements[0]).getExpression();
-                        if (expr instanceof PyStringLiteralExpression) {
-                            String docString = extractStringLiteralText((PyStringLiteralExpression) expr);
+                    Object[] statements = PythonPsiBridge.invokeArray(
+                            statementList, PythonPsiBridge.STATEMENT_LIST_GET_STATEMENTS);
+                    if (statements.length > 0
+                            && PythonPsiBridge.isInstance(statements[0], PythonPsiBridge.PY_EXPRESSION_STATEMENT)) {
+                        Object expr = PythonPsiBridge.invoke(
+                                statements[0], PythonPsiBridge.EXPRESSION_STATEMENT_GET_EXPRESSION);
+                        if (PythonPsiBridge.isInstance(expr, PythonPsiBridge.PY_STRING_LITERAL_EXPRESSION)
+                                && expr instanceof PsiElement) {
+                            String docString = extractStringLiteralText((PsiElement) expr);
                             if (docString != null) {
                                 scope.addProperty("docstring", docString);
                             }
@@ -98,9 +104,15 @@ public class PythonContextCollector {
             // Args
             try {
                 JsonArray args = new JsonArray();
-                for (PyParameter param : pyFunction.getParameterList().getParameters()) {
-                    if (param.getName() != null) {
-                        args.add(param.getName());
+                Object parameterList = PythonPsiBridge.invoke(
+                        pyFunction, PythonPsiBridge.FUNCTION_GET_PARAMETER_LIST);
+                Object[] params = PythonPsiBridge.invokeArray(
+                        parameterList, PythonPsiBridge.PARAMETER_LIST_GET_PARAMETERS);
+                for (Object param : params) {
+                    String paramName = PythonPsiBridge.invokeString(
+                            param, PythonPsiBridge.PARAMETER_GET_NAME);
+                    if (paramName != null) {
+                        args.add(paramName);
                     }
                 }
                 scope.add("args", args);
@@ -126,8 +138,11 @@ public class PythonContextCollector {
 
             // Parent classes
             JsonArray parents = new JsonArray();
-            for (PyExpression parent : pyClass.getSuperClassExpressions()) {
-                parents.add(parent.getText());
+            for (Object parent : PythonPsiBridge.invokeArray(
+                    pyClass, PythonPsiBridge.CLASS_GET_SUPER_CLASS_EXPRESSIONS)) {
+                if (parent instanceof PsiElement) {
+                    parents.add(((PsiElement) parent).getText());
+                }
             }
             if (parents.size() > 0) {
                 scope.add("superClasses", parents);
@@ -137,7 +152,7 @@ public class PythonContextCollector {
         return scope.size() > 0 ? scope : null;
     }
 
-    private static String extractStringLiteralText(PyStringLiteralExpression expression) {
+    private static String extractStringLiteralText(PsiElement expression) {
         // Both PyAstStringElement#getContent() (experimental) and getStringValue()
         // (Marketplace-flagged) are off limits, and the verifier cannot resolve Python
         // APIs locally (IU bundles no Python plugin). Derive the value from the stable
@@ -168,18 +183,22 @@ public class PythonContextCollector {
         }
         return body;
     }
-    
-    private static JsonArray getImports(PyFile pyFile) {
+
+    private static JsonArray getImports(PsiFile pyFile) {
         JsonArray imports = new JsonArray();
-        
-        for (PyImportStatement imp : PsiTreeUtil.findChildrenOfType(pyFile, PyImportStatement.class)) {
-            imports.add(imp.getText());
+
+        for (Object imp : PythonPsiBridge.findChildrenOfType(pyFile, PythonPsiBridge.PY_IMPORT_STATEMENT)) {
+            if (imp instanceof PsiElement) {
+                imports.add(((PsiElement) imp).getText());
+            }
         }
-        
-        for (PyFromImportStatement imp : PsiTreeUtil.findChildrenOfType(pyFile, PyFromImportStatement.class)) {
-            imports.add(imp.getText());
+
+        for (Object imp : PythonPsiBridge.findChildrenOfType(pyFile, PythonPsiBridge.PY_FROM_IMPORT_STATEMENT)) {
+            if (imp instanceof PsiElement) {
+                imports.add(((PsiElement) imp).getText());
+            }
         }
-        
+
         return imports;
     }
 }

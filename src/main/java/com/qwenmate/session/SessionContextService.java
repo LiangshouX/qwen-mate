@@ -1,7 +1,7 @@
 package com.qwenmate.session;
 
 import com.qwenmate.service.RunConfigMonitorService;
-import com.qwenmate.terminal.TerminalMonitorService;
+import com.qwenmate.service.TerminalContextProvider;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.intellij.openapi.application.ApplicationManager;
@@ -270,12 +270,17 @@ public class SessionContextService {
 
         return ApplicationManager.getApplication().runReadAction((Computable<String>) () -> {
             try {
-                List<Object> widgets = TerminalMonitorService.getWidgets(project);
-                LOG.debug("[Terminal] Resolving: " + safeName + ". Available widgets: " + widgets.size());
+                TerminalContextProvider provider = TerminalContextProvider.tryGet();
+                if (provider == null) {
+                    LOG.debug("[Terminal] Terminal plugin is not available");
+                    return "";
+                }
+                List<TerminalContextProvider.TerminalContext> terminals = provider.getTerminals(project);
+                LOG.debug("[Terminal] Resolving: " + safeName + ". Available widgets: " + terminals.size());
 
                 Map<String, Integer> nameCounts = new HashMap<>();
-                for (Object widget : widgets) {
-                    String baseTitle = TerminalMonitorService.getWidgetTitle(widget);
+                for (TerminalContextProvider.TerminalContext terminal : terminals) {
+                    String baseTitle = terminal.getTitle();
                     int count = nameCounts.getOrDefault(baseTitle, 0) + 1;
                     nameCounts.put(baseTitle, count);
 
@@ -288,7 +293,7 @@ public class SessionContextService {
                     LOG.debug("[Terminal] - Candidate: " + titleText + " (Safe: " + widgetSafeName + ")");
 
                     if (widgetSafeName.equals(safeName)) {
-                        String content = TerminalMonitorService.getWidgetContent(widget);
+                        String content = terminal.getContent();
                         LOG.debug("[Terminal] Match found! Content length: "
                                 + (content != null ? content.length() : "null"));
                         return content;

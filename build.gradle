@@ -149,13 +149,9 @@ intellijPlatform {
             org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.OVERRIDE_ONLY_API_USAGES
         ]
 
-        // PythonCore is pinned to 243.x for compileOnly use across the
-        // sinceBuild=233 .. untilBuild=263.* range. Verifier on 262.x EAP
-        // cannot resolve com.jetbrains.python classes from a 243.x PythonCore,
-        // so we mark the package as external — references from the optional
-        // python-features.xml content module are guarded by the optional
-        // dependency on com.intellij.modules.python at runtime.
-        externalPrefixes = ['com.jetbrains.python']
+        // PythonContextCollector and ContextCollector access the optional Python
+        // PSI API exclusively through runtime reflection, so the compiled jar
+        // has no com.jetbrains.python constant-pool references to whitelist.
 
         ides {
             // Lower bound of the supported range (2023.3). The plugin compiles against
