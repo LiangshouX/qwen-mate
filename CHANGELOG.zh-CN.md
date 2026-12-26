@@ -29,6 +29,8 @@
 - 历史会话列表零 Node 子进程加载：收藏与标题合并改由纯 Java `HistoryLocalMetadataStore` 进程内直读（mtime+size 缓存，不再拉起 Node.js 子进程），持久化会话索引在全部候选 `chats` 目录间复用，首帧就绪后延迟 3 秒后台静默预热当前项目会话索引与本地元数据缓存
 - 「模型与环境」顶栏新增显式胶囊开关（含目录上下文与 `SlidersHorizontal` 图标）控制运行时健康详情展开，供应商管理分组卡片舱精修并展示已配置 / 总数 / 使用中分组统计胶囊
 - 幽灵后续建议进程内 `fetch` 直连快车道与真实 DOM 幽灵叠层：`followup-suggestion-service` 在 CLI 守护进程回退前优先直连 HTTP(S) 模型端点（`direct_http` 来源、8 秒上限、关闭思考），空输入框幽灵建议改由真实 DOM 叠层 `followup-ghost-overlay` 渲染并带一键采纳胶囊与可见性变化合并重绘
+- 会话标题在首帧 `session_init` 即与流式输出并行触发，并通过 `_originalStdoutWrite` 带外流式刷新且不干扰主协议流；新增共享进程内 `/chat/completions` 静默直连客户端（`side-chat-client.js`），统一支撑标题与后续建议并在标题链路拦截示例复读，`askOneShot` 通过 `--no-chat-recording` 与独立 `oneshot-*` 系统默认覆写全局关闭聊天记录
+- 存量内部单次会话由 `QwenInternalSessionFilter` 在历史列表与用量看板中静默隐藏且不重扫持久化索引；首帧监测按非 OSR / OSR 模式分别门控，OSR 升级为 `25s` 单次受控恢复（`OsrFirstFrameRetryPolicy`），历史预热改由受管执行器调度并支持窗口级取消，浮层重绘守卫扩围至下拉菜单与弹出层
 
 修复：
 
