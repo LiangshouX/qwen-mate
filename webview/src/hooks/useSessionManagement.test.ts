@@ -1,6 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
 import { useSessionManagement } from './useSessionManagement.js';
 import type { HistoryData } from '../types/index.js';
+import {
+  applyRunningSessionsFromBridge,
+  resetRunningSessionsForTests,
+} from '../utils/runningSessions.js';
 
 describe('useSessionManagement', () => {
   const t = ((key: string) => key) as any;
@@ -24,6 +28,7 @@ describe('useSessionManagement', () => {
   });
 
   beforeEach(() => {
+    resetRunningSessionsForTests();
     window.__sessionTransitioning = false;
     window.__sessionTransitionToken = null;
     window.__pendingSessionTransitionToast = undefined;
@@ -135,6 +140,89 @@ describe('useSessionManagement', () => {
     expect(mocks.setMessages).toHaveBeenCalledWith([]);
     expect(mocks.setCurrentSessionId).toHaveBeenCalledWith('history-1');
     expect(mocks.setCustomSessionTitle).toHaveBeenCalledWith('History Title');
+    expect(mocks.setCurrentView).toHaveBeenCalledWith('chat');
+  });
+
+  it('focuses the running tab instead of loading a static snapshot for a session running elsewhere', () => {
+    const historyData = {
+      success: true,
+      sessions: [
+        {
+          sessionId: 'running-session',
+          title: 'Running Session',
+          provider: 'qwen',
+          model: 'deepseek-chat',
+          messageCount: 3,
+          lastTimestamp: Date.now(),
+        },
+      ],
+      total: 3,
+    } as unknown as HistoryData;
+    applyRunningSessionsFromBridge(JSON.stringify([
+      { sessionId: 'running-session', tabName: 'AI4' },
+    ]));
+    const mocks = createMocks();
+    const applyHistoryModel = vi.fn();
+
+    const { result } = renderHook(() =>
+      useSessionManagement({
+        messages: [{ type: 'assistant', content: 'old', timestamp: new Date().toISOString() }],
+        loading: true,
+        historyData,
+        currentSessionId: 'old-session',
+        ...mocks,
+        t,
+        applyHistoryModel,
+      })
+    );
+
+    act(() => {
+      result.current.loadHistorySession('running-session');
+    });
+
+    expect(window.sendToJava).toHaveBeenCalledTimes(1);
+    expect(window.sendToJava).toHaveBeenCalledWith('focus_running_session:running-session');
+    expect(window.__sessionTransitioning).toBe(false);
+    expect(applyHistoryModel).not.toHaveBeenCalled();
+    expect(mocks.setMessages).not.toHaveBeenCalled();
+    expect(mocks.setCurrentView).toHaveBeenCalledWith('chat');
+  });
+
+  it('closes history without reloading when the active session is running in this tab', () => {
+    const historyData = {
+      success: true,
+      sessions: [
+        {
+          sessionId: 'current-session',
+          title: 'Current Session',
+          provider: 'qwen',
+          messageCount: 3,
+          lastTimestamp: Date.now(),
+        },
+      ],
+      total: 3,
+    } as unknown as HistoryData;
+    applyRunningSessionsFromBridge(JSON.stringify([
+      { sessionId: 'current-session', tabName: 'AI4' },
+    ]));
+    const mocks = createMocks();
+
+    const { result } = renderHook(() =>
+      useSessionManagement({
+        messages: [],
+        loading: true,
+        historyData,
+        currentSessionId: 'current-session',
+        ...mocks,
+        t,
+      })
+    );
+
+    act(() => {
+      result.current.loadHistorySession('current-session');
+    });
+
+    expect(window.sendToJava).not.toHaveBeenCalled();
     expect(mocks.setCurrentView).toHaveBeenCalledWith('chat');
   });
 

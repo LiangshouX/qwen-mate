@@ -1892,6 +1892,8 @@
     "noSessions": "No history sessions",
     "noSessionsDesc": "No session records found in current project",
     "saveTitleButton": "Save",
+    "running": "En ejecución",
+    "runningInTab": "En ejecución en {{tab}} · clic para cambiar",
     "searchPlaceholder": "Search session titles...",
     "selectAll": "Select all",
     "selectMode": "Select",

@@ -54,7 +54,7 @@ const App = () => {
   // Toast queue + current view drive the top-level layout regions below;
   // everything else from UIStateContext is consumed inside the extracted
   // components/hooks (same convention as ChatScreen / AppDialogs).
-  const { toasts, dismissToast, currentView, addToast } = useUIState();
+  const { toasts, dismissToast, currentView, setCurrentView, addToast } = useUIState();
   const { historyData } = useSession();
 
   // ── Permission dialog timeout (synced with backend config) ──
@@ -231,6 +231,7 @@ const App = () => {
             onExportSession={exportHistorySession}
             onToggleFavorite={toggleFavoriteSession}
             onUpdateTitle={updateHistoryTitle}
+            onBack={() => setCurrentView('chat')}
           />
         </div>
       )}

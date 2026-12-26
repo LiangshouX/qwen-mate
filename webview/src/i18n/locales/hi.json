@@ -1892,6 +1892,8 @@
     "noSessions": "No history sessions",
     "noSessionsDesc": "No session records found in current project",
     "saveTitleButton": "Save",
+    "running": "चल रहा है",
+    "runningInTab": "{{tab}} में चल रहा है · स्विच करने के लिए क्लिक करें",
     "searchPlaceholder": "Search session titles...",
     "selectAll": "Select all",
     "selectMode": "Select",

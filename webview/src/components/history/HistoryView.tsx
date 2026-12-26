@@ -5,11 +5,13 @@ import { sendBridgeEvent } from '../../utils/bridge';
 import { copyToClipboard } from '../../utils/copyUtils';
 import { HistoryListItem } from './HistoryListItem';
 import { HistoryHeader } from './HistoryHeader';
+import { HistoryBackButton } from './HistoryBackButton';
 import { HistorySessionList } from './HistorySessionList';
 import { HistoryConfirmDialogs } from './HistoryConfirmDialogs';
 import { HistoryLoadingState, HistoryErrorState } from './HistoryStatusView';
 import { useHistorySessions } from './useHistorySessions';
 import { useHistorySelection } from './useHistorySelection';
+import { useRunningSessions } from '../../utils/runningSessions';
 
 // Deep search timeout (milliseconds)
 const DEEP_SEARCH_TIMEOUT_MS = 30000;
@@ -29,10 +31,12 @@ interface HistoryViewProps {
   onExportSession: (sessionId: string, title: string) => void; // Export session callback
   onToggleFavorite: (sessionId: string) => void; // Toggle favorite callback
   onUpdateTitle: (sessionId: string, newTitle: string) => void; // Update title callback
+  onBack?: () => void; // Exit history view callback
 }
 
-const HistoryView = ({ historyData, currentProvider, onLoadSession, onDeleteSession, onDeleteSessions, onExportSession, onToggleFavorite, onUpdateTitle }: HistoryViewProps) => {
+const HistoryView = ({ historyData, currentProvider, onLoadSession, onDeleteSession, onDeleteSessions, onExportSession, onToggleFavorite, onUpdateTitle, onBack }: HistoryViewProps) => {
   const { t } = useTranslation();
+  const runningSessions = useRunningSessions();
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight || 600);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null); // Session ID pending deletion
   const [inputValue, setInputValue] = useState(''); // Immediate value of search input
@@ -198,38 +202,77 @@ const HistoryView = ({ historyData, currentProvider, onLoadSession, onDeleteSess
     setInputValue(e.target.value);
   }, []);
 
+  useEffect(() => {
+    if (!onBack) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (editingSessionId || deletingSessionId || isSelectionMode) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      event.preventDefault();
+      onBack();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onBack, editingSessionId, deletingSessionId, isSelectionMode]);
+
   if (!historyData) {
-    return <HistoryLoadingState t={t} />;
+    return (
+      <div style={ROOT_STYLE}>
+        {onBack ? (
+          <div className="history-back-bar">
+            <HistoryBackButton onBack={onBack} t={t} />
+          </div>
+        ) : null}
+        <HistoryLoadingState t={t} />
+      </div>
+    );
   }
 
   if (!historyData.success) {
-    return <HistoryErrorState error={historyData.error} t={t} />;
+    return (
+      <div style={ROOT_STYLE}>
+        {onBack ? (
+          <div className="history-back-bar">
+            <HistoryBackButton onBack={onBack} t={t} />
+          </div>
+        ) : null}
+        <HistoryErrorState error={historyData.error} t={t} />
+      </div>
+    );
   }
 
-  const renderHistoryItem = (session: HistorySessionSummary) => (
-    <HistoryListItem
-      key={`${session.sessionId}-${session.lastTimestamp ?? '0'}`}
-      session={session}
-      isEditing={editingSessionId === session.sessionId}
-      isSelected={selectedSessionIds.has(session.sessionId)}
-      isSelectionMode={isSelectionMode}
-      isCopied={copiedSessionId === session.sessionId}
-      isCopyFailed={copyFailedSessionId === session.sessionId}
-      editingTitle={editingSessionId === session.sessionId ? editingTitle : ''}
-      searchQuery={searchQuery}
-      t={t}
-      onItemClick={handleItemClick}
-      onSelectionToggle={toggleSessionSelection}
-      onEditStart={handleEditStart}
-      onEditSave={handleEditSave}
-      onEditCancel={handleEditCancel}
-      onEditTitleChange={setEditingTitle}
-      onExport={handleExportRequest}
-      onDelete={handleDeleteRequest}
-      onFavorite={handleFavoriteRequest}
-      onCopySessionId={handleCopySessionId}
-    />
-  );
+  const renderHistoryItem = (session: HistorySessionSummary) => {
+    const runningEntry = runningSessions[session.sessionId];
+    return (
+      <HistoryListItem
+        key={`${session.sessionId}-${session.lastTimestamp ?? '0'}`}
+        session={session}
+        isEditing={editingSessionId === session.sessionId}
+        isSelected={selectedSessionIds.has(session.sessionId)}
+        isSelectionMode={isSelectionMode}
+        isCopied={copiedSessionId === session.sessionId}
+        isCopyFailed={copyFailedSessionId === session.sessionId}
+        isRunning={Boolean(runningEntry)}
+        runningTabName={runningEntry?.tabName}
+        editingTitle={editingSessionId === session.sessionId ? editingTitle : ''}
+        searchQuery={searchQuery}
+        t={t}
+        onItemClick={handleItemClick}
+        onSelectionToggle={toggleSessionSelection}
+        onEditStart={handleEditStart}
+        onEditSave={handleEditSave}
+        onEditCancel={handleEditCancel}
+        onEditTitleChange={setEditingTitle}
+        onExport={handleExportRequest}
+        onDelete={handleDeleteRequest}
+        onFavorite={handleFavoriteRequest}
+        onCopySessionId={handleCopySessionId}
+      />
+    );
+  };
 
   const listHeight = Math.max(240, viewportHeight - 118);
 
@@ -244,6 +287,7 @@ const HistoryView = ({ historyData, currentProvider, onLoadSession, onDeleteSess
         isDeepSearching={isDeepSearching}
         inputValue={inputValue}
         t={t}
+        onBack={onBack}
         onEnterSelectionMode={enterSelectionMode}
         onExitSelectionMode={exitSelectionMode}
         onToggleSelectAllVisible={toggleSelectAllVisible}

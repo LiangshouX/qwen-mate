@@ -1892,6 +1892,8 @@
     "noSessions": "No history sessions",
     "noSessionsDesc": "No session records found in current project",
     "saveTitleButton": "Save",
+    "running": "실행 중",
+    "runningInTab": "{{tab}}에서 실행 중 · 클릭하여 전환",
     "searchPlaceholder": "Search session titles...",
     "selectAll": "Select all",
     "selectMode": "Select",

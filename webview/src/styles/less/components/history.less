@@ -52,6 +52,35 @@
     color: var(--text-tertiary);
 }
 
+.history-running-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #0a84ff;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.history-running-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #0a84ff;
+    box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.2);
+    animation: qm-history-running-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes qm-history-running-pulse {
+    0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.45;
+        transform: scale(0.75);
+    }
+}
+
 .history-meta-dot {
     color: var(--text-tertiary);
     opacity: 0.5;
@@ -80,6 +109,51 @@
     gap: 12px;
     flex: 1;
     min-width: 0;
+}
+
+.history-header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+}
+
+.history-back-bar {
+    padding: 12px 24px 0;
+    flex-shrink: 0;
+}
+
+.history-back-button {
+    background: transparent;
+    border: 1px solid var(--border-secondary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 6px 10px;
+    border-radius: 4px;
+    transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
+
+    svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    &:hover {
+        background-color: rgba(10, 132, 255, 0.1);
+        border-color: #0a84ff;
+        color: #0a84ff;
+    }
+
+    &:active {
+        transform: scale(0.97);
+        background-color: rgba(10, 132, 255, 0.2);
+    }
 }
 
 .history-header-actions {

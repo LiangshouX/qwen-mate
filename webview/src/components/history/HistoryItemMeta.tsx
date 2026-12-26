@@ -8,6 +8,8 @@ export interface HistoryItemMetaProps {
   session: HistorySessionSummary;
   isCopied: boolean;
   isCopyFailed: boolean;
+  isRunning?: boolean;
+  runningTabName?: string;
   t: TFunction;
   onCopySessionId: (sessionId: string) => void;
 }
@@ -16,6 +18,8 @@ export const HistoryItemMeta = ({
   session,
   isCopied,
   isCopyFailed,
+  isRunning,
+  runningTabName,
   t,
   onCopySessionId,
 }: HistoryItemMetaProps) => {
@@ -26,6 +30,17 @@ export const HistoryItemMeta = ({
 
   return (
     <div className="history-item-meta">
+      {isRunning ? (
+        <span
+          className="history-running-badge"
+          title={runningTabName
+            ? t('history.runningInTab', { tab: runningTabName })
+            : t('history.running')}
+        >
+          <span className="history-running-dot" />
+          {t('history.running')}
+        </span>
+      ) : null}
       <span>{t('history.messageCount', { count: session.messageCount })}</span>
       {fileSize ? (
         <>

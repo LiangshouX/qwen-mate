@@ -1892,6 +1892,8 @@
     "noSessions": "No history sessions",
     "noSessionsDesc": "No session records found in current project",
     "saveTitleButton": "Save",
+    "running": "Выполняется",
+    "runningInTab": "Выполняется в {{tab}} · нажмите для перехода",
     "searchPlaceholder": "Search session titles...",
     "selectAll": "Select all",
     "selectMode": "Select",

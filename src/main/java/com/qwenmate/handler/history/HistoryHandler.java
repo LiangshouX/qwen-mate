@@ -3,7 +3,9 @@ package com.qwenmate.handler.history;
 import com.qwenmate.handler.NodeJsServiceCaller;
 import com.qwenmate.handler.core.BaseMessageHandler;
 import com.qwenmate.handler.core.HandlerContext;
-
+import com.qwenmate.ui.toolwindow.QwenMateChatWindow;
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.intellij.openapi.diagnostic.Logger;
 
 /**
@@ -25,6 +27,7 @@ public class HistoryHandler extends BaseMessageHandler {
             "update_title",    // Update session title
             "delete_title",    // Delete orphaned custom title (B-011)
             "deep_search_history", // Deep search (clear cache and reload)
+            "focus_running_session", // Focus the tab actively running this session
             "load_subagent_session", // Load Qwen Code sidechain Agent process log
             "load_subagent_statuses" // Load lightweight subagent statuses
     };
@@ -65,6 +68,30 @@ public class HistoryHandler extends BaseMessageHandler {
     @Override
     public String[] getSupportedTypes() {
         return SUPPORTED_TYPES;
+    }
+
+    private void handleFocusRunningSession(String content) {
+        String sessionId = content == null ? "" : content.trim();
+        if (sessionId.startsWith("{")) {
+            try {
+                JsonObject payload = new Gson().fromJson(sessionId, JsonObject.class);
+                if (payload != null && payload.has("sessionId") && payload.get("sessionId").isJsonPrimitive()) {
+                    sessionId = payload.get("sessionId").getAsString().trim();
+                }
+            } catch (Exception ignored) {
+                // Fall back to raw payload handling below.
+            }
+        }
+        if (sessionId.isEmpty()) {
+            LOG.warn("[HistoryHandler] focus_running_session missing sessionId");
+            return;
+        }
+        boolean focused = QwenMateChatWindow.focusRunningSessionWindow(context.getProject(), sessionId);
+        if (focused) {
+            LOG.info("[HistoryHandler] Focused running tab for session " + sessionId);
+        } else {
+            LOG.info("[HistoryHandler] Running tab for session " + sessionId + " not found");
+        }
     }
 
     @Override
@@ -119,6 +146,9 @@ public class HistoryHandler extends BaseMessageHandler {
             case "load_subagent_statuses":
                 LOG.debug("[HistoryHandler] Processing: load_subagent_statuses");
                 subagentHistoryService.handleLoadSubagentStatuses(content);
+                return true;
+            case "focus_running_session":
+                handleFocusRunningSession(content);
                 return true;
             default:
                 return false;

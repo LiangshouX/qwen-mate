@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryData } from '../../types';
 import { sendBridgeEvent } from '../../utils/bridge';
 import HistoryView from './HistoryView';
+import {
+  applyRunningSessionsFromBridge,
+  resetRunningSessionsForTests,
+} from '../../utils/runningSessions';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -27,6 +31,9 @@ vi.mock('react-i18next', () => ({
         'history.unfavoriteSession': 'Unfavorite session',
         'common.cancel': 'Cancel',
         'common.delete': 'Delete',
+        'common.back': 'Back',
+        'history.running': 'Running',
+        'history.runningInTab': `Running in ${String(options?.tab ?? '')} · click to switch`,
       };
       return translations[key] ?? key;
     },
@@ -68,6 +75,7 @@ const historyData: HistoryData = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetRunningSessionsForTests();
 });
 
 describe('HistoryView multi-select', () => {
@@ -149,6 +157,42 @@ describe('HistoryView deep search refresh', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Deep Search' })).toHaveProperty('disabled', false);
+  });
+});
+
+describe('HistoryView back button and running state', () => {
+  const baseProps = {
+    currentProvider: 'qwen',
+    onLoadSession: vi.fn(),
+    onDeleteSession: vi.fn(),
+    onDeleteSessions: vi.fn(),
+    onExportSession: vi.fn(),
+    onToggleFavorite: vi.fn(),
+    onUpdateTitle: vi.fn(),
+  };
+
+  it('exposes a back button while history data is loading', () => {
+    const onBack = vi.fn();
+    render(<HistoryView historyData={null} {...baseProps} onBack={onBack} />);
+    expect(screen.getByText('history.loading')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes a back button in the loaded history header', () => {
+    const onBack = vi.fn();
+    render(<HistoryView historyData={historyData} {...baseProps} onBack={onBack} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks sessions that are running in another tab', () => {
+    applyRunningSessionsFromBridge(JSON.stringify([
+      { sessionId: 'session-one', tabName: 'AI4' },
+    ]));
+    render(<HistoryView historyData={historyData} {...baseProps} />);
+    const badge = screen.getByText('Running');
+    expect(badge.getAttribute('title')).toBe('Running in AI4 · click to switch');
   });
 });
 

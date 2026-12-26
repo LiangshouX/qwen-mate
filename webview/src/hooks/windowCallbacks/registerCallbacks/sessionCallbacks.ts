@@ -10,6 +10,7 @@ import type { UseWindowCallbacksOptions } from '../../useWindowCallbacks';
 import { downloadJSON } from '../../../utils/exportMarkdown';
 import { releaseSessionTransition } from '../sessionTransition';
 import { drainPendingDependencyStatus } from '../settingsBootstrap';
+import { applyRunningSessionsFromBridge } from '../../../utils/runningSessions';
 import {
   isDependencyStatusResponse,
   settleDependencyStatusRequest,
@@ -135,6 +136,27 @@ export function registerSessionAndSdkCallbacks(
     if (currentSessionIdRef.current !== sessionId) return;
     setCustomSessionTitle(title.trim());
     applyHistoryTitleLocal(sessionId, title.trim());
+  };
+
+  // =========================================================================
+  // Cross-tab running session state + rejected-load restore
+  // =========================================================================
+
+  window.updateRunningSessions = (json: string) => {
+    applyRunningSessionsFromBridge(json);
+  };
+
+  // Backend rejected a history load because the session is actively running in
+  // another tab and focused that tab instead. Restore this tab's previous
+  // session context without any history-title write side effects; backend then
+  // re-pushes the previous transcript snapshot.
+  window.restoreSessionAfterRejectedLoad = (sessionId: string, title: string) => {
+    releaseSessionTransition();
+    const restoredId = sessionId && sessionId.trim() ? sessionId : null;
+    const restoredTitle = title && title.trim() ? title.trim() : null;
+    currentSessionIdRef.current = restoredId;
+    setCurrentSessionId(restoredId);
+    setCustomSessionTitle(restoredTitle);
   };
 
 }

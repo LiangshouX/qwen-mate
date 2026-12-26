@@ -1028,6 +1028,8 @@
   },
   "history": {
     "title": "历史会话",
+    "running": "运行中",
+    "runningInTab": "正在 {{tab}} 运行中 · 点击切换",
     "sessionDeleted": "会话已删除",
     "confirmDelete": "确认删除",
     "deleteMessage": "确定要删除这个会话吗?此操作无法撤销。",

@@ -4,6 +4,7 @@ import type { QwenMateMessage, HistoryData, SubagentHistoryResponse, TaskEventMa
 import { sendBridgeEvent } from '../utils/bridge';
 import { getSkipNewSessionConfirm } from '../utils/skipNewSessionConfirm';
 import { clearAllPersistedExpanded } from '../utils/expandedState';
+import { getRunningSessionEntry } from '../utils/runningSessions';
 
 type ViewMode = 'chat' | 'history' | 'settings';
 
@@ -287,6 +288,22 @@ export function useSessionManagement({
     const effectiveProvider = provider || session?.provider || currentProvider || 'qwen';
     const effectiveModel = (model || session?.model || '').trim();
     const effectiveAgent = (agent || session?.agent || '').trim();
+    const isSameSession = sessionId === currentSessionId;
+    const runningEntry = getRunningSessionEntry(sessionId);
+
+    // The session is streaming in a QwenMate tab. When it is this tab's active
+    // session we just close the overlay (its in-memory transcript is current);
+    // otherwise focus the running tab instead of loading a static transcript
+    // snapshot here. This tab's own session and model selection stay untouched.
+    if (runningEntry) {
+      if (isSameSession && loading) {
+        setCurrentView('chat');
+        return;
+      }
+      sendBridgeEvent('focus_running_session', sessionId);
+      setCurrentView('chat');
+      return;
+    }
 
     // Restore the session's model/agent in the UI before (or with) the load so
     // the next send continues with the same selection the history used.
@@ -294,11 +311,14 @@ export function useSessionManagement({
       applyHistoryModel(effectiveProvider, effectiveModel, effectiveAgent || null);
     }
 
-    // Re-opening the session already active: soft-reload only — do NOT
-    // beginSessionTransition (which clears messages and holds the transition
-    // guard). Backend routes same-session to reloadActiveSessionMessages.
-    const isSameSession = sessionId === currentSessionId;
+    // Re-opening the session already active: a live turn's in-memory transcript
+    // is already current, so closing the history view is enough. Idle sessions
+    // still get the soft reload from disk.
     if (isSameSession) {
+      if (loading) {
+        setCurrentView('chat');
+        return;
+      }
       sendBridgeEvent('load_session', JSON.stringify({
         sessionId,
         provider: effectiveProvider,

@@ -1892,6 +1892,8 @@
     "noSessions": "No history sessions",
     "noSessionsDesc": "No session records found in current project",
     "saveTitleButton": "Save",
+    "running": "執行中",
+    "runningInTab": "正在 {{tab}} 執行中 · 點擊切換",
     "searchPlaceholder": "Search session titles...",
     "selectAll": "Select all",
     "selectMode": "Select",

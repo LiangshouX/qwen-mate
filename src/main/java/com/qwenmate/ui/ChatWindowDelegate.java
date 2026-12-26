@@ -41,6 +41,7 @@ import com.qwenmate.provider.common.MessageCallback;
 import com.qwenmate.provider.common.SDKResult;
 import com.qwenmate.session.SessionLifecycleManager;
 import com.qwenmate.session.StreamMessageCoalescer;
+import com.qwenmate.ui.toolwindow.QwenMateChatWindow;
 import com.qwenmate.util.JsUtils;
 import com.google.gson.JsonObject;
 import com.intellij.ide.util.PropertiesComponent;
@@ -119,6 +120,15 @@ public class ChatWindowDelegate {
          * reload is deferred to stream end.</p>
          */
         void reloadActiveSessionMessages();
+
+        /** The concrete chat window owning this delegate (used to exclude self in tab lookup). */
+        QwenMateChatWindow getOwnerWindow();
+
+        /**
+         * Restore the previously active session in this tab after a history load
+         * was redirected to another tab already running the requested session.
+         */
+        void restoreActiveSessionAfterHistoryRedirect();
     }
 
     private final DelegateHost host;
@@ -367,6 +377,18 @@ public class ChatWindowDelegate {
                 }
                 host.reloadActiveSessionMessages();
             } else {
+                // Stale running-session map fallback: if another tab owns the
+                // live turn for this session, focus that tab and restore this one
+                // instead of creating a second static copy of a running session.
+                QwenMateChatWindow runningWindow = QwenMateChatWindow.findRunningSessionWindow(
+                        host.getProject(), sessionId, host.getOwnerWindow());
+                if (runningWindow != null) {
+                    LOG.info("[HistoryHandler] Session " + sessionId + " is running in tab "
+                            + runningWindow.getTabDisplayName() + "; focusing that tab");
+                    runningWindow.focusTab();
+                    host.restoreActiveSessionAfterHistoryRedirect();
+                    return;
+                }
                 host.getSessionLifecycleManager().loadHistorySession(sessionId, projectPath, provider, model);
             }
         });
@@ -596,6 +618,10 @@ public class ChatWindowDelegate {
         if (this.host.getSession() == null) {
             this.host.getStreamCoalescer().flush(null);
         }
+
+        // A freshly (re)loaded tab needs the current cross-tab running-session
+        // snapshot to route running-session history clicks correctly.
+        QwenMateChatWindow.broadcastRunningSessions(host.getProject());
     }
 
     /**

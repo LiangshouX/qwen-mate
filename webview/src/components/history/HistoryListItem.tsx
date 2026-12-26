@@ -18,6 +18,8 @@ export interface HistoryListItemProps {
   isSelectionMode: boolean;
   isCopied: boolean;
   isCopyFailed: boolean;
+  isRunning?: boolean;
+  runningTabName?: string;
   editingTitle: string;
   searchQuery: string;
   t: TFunction;
@@ -40,6 +42,8 @@ export const HistoryListItem = memo(({
   isSelectionMode,
   isCopied,
   isCopyFailed,
+  isRunning,
+  runningTabName,
   editingTitle,
   searchQuery,
   t,
@@ -99,6 +103,8 @@ export const HistoryListItem = memo(({
         session={session}
         isCopied={isCopied}
         isCopyFailed={isCopyFailed}
+        isRunning={isRunning}
+        runningTabName={runningTabName}
         t={t}
         onCopySessionId={onCopySessionId}
       />

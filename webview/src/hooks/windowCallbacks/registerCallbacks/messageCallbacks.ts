@@ -890,6 +890,13 @@ export function registerMessageCallbacks(
   // Use full shallow copy to ensure all messages trigger re-render regardless of batching timing
   // Also clear stream-ended markers since history messages don't have __turnId
   const refreshLoadedHistoryMessages = () => {
+    // During a live stream, unresolved tool_use entries are genuinely in
+    // flight rather than replay orphans. Treating them as denied would freeze
+    // their running spinners and make the active turn look finalized, so skip
+    // the replay cleanup while a turn is streaming in this session.
+    if (isStreamingRef.current) {
+      return;
+    }
     window.__lastStreamEndedTurnId = undefined;
     window.__lastStreamEndedAt = undefined;
     // FIX: A replayed session may include aborted turns where some function_call

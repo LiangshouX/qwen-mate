@@ -586,6 +586,18 @@ interface Window {
   updateSessionTitle?: (sessionId: string, title: string) => void;
 
   /**
+   * Running sessions snapshot pushed from the Java tab registry:
+   * JSON array of { sessionId, tabName } for tabs with a live turn.
+   */
+  updateRunningSessions?: (json: string) => void;
+
+  /**
+   * Restore this tab's session context after a history load was redirected to
+   * the tab that is actively running the requested session.
+   */
+  restoreSessionAfterRejectedLoad?: (sessionId: string, title: string) => void;
+
+  /**
    * Editor font config received callback - receives IDEA editor font configuration
    */
   onEditorFontConfigReceived?: (json: string) => void;

@@ -514,6 +514,108 @@ public class QwenMateChatWindow {
         return parentContent;
     }
 
+    /** Current active session id, or {@code null} for an unsaved new session. */
+    public String getActiveSessionId() {
+        QwenMateSession current = session;
+        return current != null ? current.getSessionId() : null;
+    }
+
+    /** True while this tab has an in-flight turn (busy or stream coalescer active). */
+    public boolean isTurnRunning() {
+        if (disposed) {
+            return false;
+        }
+        QwenMateSession current = session;
+        if (current == null) {
+            return false;
+        }
+        return current.isBusy() || (streamCoalescer != null && streamCoalescer.isStreamActive());
+    }
+
+    /** Stable base tab label (e.g. "AI4") for peer-tab hints and focus messages. */
+    public String getTabDisplayName() {
+        if (originalTabName != null && !originalTabName.isBlank()) {
+            return originalTabName;
+        }
+        Content content = parentContent;
+        if (content != null && content.getDisplayName() != null && !content.getDisplayName().isBlank()) {
+            return content.getDisplayName();
+        }
+        return QwenMateToolWindow.TOOL_WINDOW_DISPLAY_NAME;
+    }
+
+    /** Bring this tab to the foreground in the QwenMate tool window (or detached frame). */
+    public void focusTab() {
+        activateContent();
+    }
+
+    /**
+     * Find a live chat tab in the project that is currently running the given
+     * session. Excludes {@code exclude} (typically the caller's own tab).
+     */
+    public static QwenMateChatWindow findRunningSessionWindow(Project project,
+                                                              String sessionId,
+                                                              QwenMateChatWindow exclude) {
+        if (project == null || sessionId == null || sessionId.isBlank()) {
+            return null;
+        }
+        for (QwenMateChatWindow window : QwenMateToolWindow.getAllChatWindowsForProject(project)) {
+            if (window == null || window == exclude || window.isDisposed() || !window.isTurnRunning()) {
+                continue;
+            }
+            if (sessionId.equals(window.getActiveSessionId())) {
+                return window;
+            }
+        }
+        return null;
+    }
+
+    /** Focus the tab running {@code sessionId}, if any. */
+    public static boolean focusRunningSessionWindow(Project project, String sessionId) {
+        QwenMateChatWindow target = findRunningSessionWindow(project, sessionId, null);
+        if (target == null) {
+            return false;
+        }
+        target.focusTab();
+        return true;
+    }
+
+    /**
+     * Push the project-wide running-session snapshot to every chat tab so history
+     * lists can show a live indicator and route clicks to the running tab instead
+     * of loading a static transcript copy.
+     */
+    public static void broadcastRunningSessions(Project project) {
+        if (project == null) {
+            return;
+        }
+        try {
+            var windows = QwenMateToolWindow.getAllChatWindowsForProject(project);
+            JsonArray entries = new JsonArray();
+            for (QwenMateChatWindow window : windows) {
+                if (window == null || window.isDisposed() || !window.isTurnRunning()) {
+                    continue;
+                }
+                String activeId = window.getActiveSessionId();
+                if (activeId == null || activeId.isBlank()) {
+                    continue;
+                }
+                JsonObject entry = new JsonObject();
+                entry.addProperty("sessionId", activeId);
+                entry.addProperty("tabName", window.getTabDisplayName());
+                entries.add(entry);
+            }
+            String payload = JsUtils.escapeJs(entries.toString());
+            for (QwenMateChatWindow window : windows) {
+                if (window != null && !window.isDisposed() && window.browser != null) {
+                    window.callJavaScript("updateRunningSessions", payload);
+                }
+            }
+        } catch (Exception e) {
+            LOG.warn("[QwenMateChatWindow] Failed to broadcast running sessions: " + e.getMessage());
+        }
+    }
+
     private boolean isActiveContent() {
         Content content = parentContent;
         ContentManager contentManager = content == null ? null : content.getManager();
@@ -2454,6 +2556,13 @@ public class QwenMateChatWindow {
                 }
                 sessionId = newSessionId;
                 persistTabSessionState();
+                scheduleRunningSessionsBroadcast();
+            }
+
+            @Override
+            public void onStateChange(boolean busy, boolean loading, String error) {
+                super.onStateChange(busy, loading, error);
+                scheduleRunningSessionsBroadcast();
             }
         };
         session.setCallback(sessionCallbackAdapter);
@@ -2561,6 +2670,19 @@ public class QwenMateChatWindow {
         }
 
         persistTabSessionState();
+        scheduleRunningSessionsBroadcast();
+    }
+
+    /**
+     * Defer the project-wide running-session broadcast off the message-state
+     * lock (state-change callbacks run while that lock is held) and onto the EDT.
+     */
+    private void scheduleRunningSessionsBroadcast() {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (!disposed) {
+                broadcastRunningSessions(project);
+            }
+        });
     }
 
     /**
@@ -2978,6 +3100,7 @@ public class QwenMateChatWindow {
             return;
         }
         this.disposed = true;
+        broadcastRunningSessions(project);
         this.webviewEventQueue.dispose();
         JBCefBrowser targetBrowser = this.browser;
         cancelScheduledOsrSurfaceRefresh();
@@ -3258,6 +3381,70 @@ public class QwenMateChatWindow {
         });
     }
 
+    /**
+     * Restore this tab's previously active session after a history load was
+     * redirected to another tab that is actually running the requested session.
+     * <p>The frontend has already cleared its transcript and started a session
+     * transition; this resets the session id/title without any history-title
+     * write side effects, then re-pushes the previous session's transcript.</p>
+     */
+    void restoreActiveSessionAfterHistoryRedirect() {
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (disposed) {
+                return;
+            }
+            QwenMateSession current = session;
+            String oldId = current != null ? current.getSessionId() : null;
+            String title = null;
+            if (oldId != null && !oldId.isBlank()) {
+                try {
+                    String cwd = handlerContext != null
+                            ? handlerContext.resolveEffectiveWorkingDirectory()
+                            : project.getBasePath();
+                    title = new QwenHistoryReader().getSessionTitle(oldId, cwd);
+                } catch (Exception e) {
+                    LOG.debug("[QwenMateChatWindow] Failed to resolve title for restored session: "
+                            + e.getMessage());
+                }
+            }
+            callJavaScript("restoreSessionAfterRejectedLoad",
+                    JsUtils.escapeJs(oldId != null ? oldId : ""),
+                    JsUtils.escapeJs(title != null ? title : ""));
+            if (current == null || oldId == null || oldId.isBlank()) {
+                callJavaScript("historyLoadComplete", "0");
+                return;
+            }
+            QwenMateSession restoring = current;
+            restoring.loadFromServer().thenRun(() -> ApplicationManager.getApplication().invokeLater(() -> {
+                if (disposed || session != restoring) {
+                    callJavaScript("historyLoadComplete", "0");
+                    return;
+                }
+                int count = restoring.getMessages().size();
+                if (streamCoalescer != null) {
+                    synchronized (restoring.getState().getMessageStateLock()) {
+                        streamCoalescer.flush(seq -> {
+                            if (!disposed) {
+                                callJavaScript("historyLoadComplete", String.valueOf(count));
+                            }
+                        });
+                    }
+                } else {
+                    callJavaScript("historyLoadComplete", String.valueOf(count));
+                }
+            })).exceptionally(ex -> {
+                LOG.warn("[QwenMateChatWindow] Restore after redirected history load failed: "
+                        + ex.getMessage(), ex);
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (!disposed) {
+                        callJavaScript("historyLoadComplete", "0");
+                    }
+                });
+                return null;
+            });
+        });
+    }
+
     private ChatWindowDelegate.DelegateHost createDelegateHost() {
         return new ChatWindowDelegate.DelegateHost() {
             @Override
@@ -3433,6 +3620,16 @@ public class QwenMateChatWindow {
             @Override
             public void reloadActiveSessionMessages() {
                 QwenMateChatWindow.this.reloadActiveSessionMessages();
+            }
+
+            @Override
+            public QwenMateChatWindow getOwnerWindow() {
+                return QwenMateChatWindow.this;
+            }
+
+            @Override
+            public void restoreActiveSessionAfterHistoryRedirect() {
+                QwenMateChatWindow.this.restoreActiveSessionAfterHistoryRedirect();
             }
         };
     }
