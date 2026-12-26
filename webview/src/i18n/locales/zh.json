@@ -1696,8 +1696,8 @@
   "modelSelect": {
     "title": "默认模型",
     "hint": "在这里选择会修改 Qwen Code 的全局默认模型。若只想在当前会话生效，可直接通过底部的模型选择。",
-    "empty": "~/.qwen/settings.json 中还没有配置模型，请先在“供应商管理”中添加。",
-    "openProviderSettings": "打开供应商管理",
+    "empty": "~/.qwen/settings.json 中还没有配置模型，请先在「设置 → 模型与运行时」中添加。",
+    "openProviderSettings": "前往模型与运行时",
     "current": "当前默认",
     "saving": "正在保存…",
     "saved": "已将 {{model}} 设为全局默认模型",
@@ -1705,7 +1705,7 @@
     "sessionSet": "当前会话模型已切换为 {{model}}",
     "usageHint": "用法：/model 选择全局默认模型，/model <model-id> 切换当前会话，/model --global <model-id> 设置全局默认。",
     "fastUnsupported": "暂不支持在输入框切换快速模型，请使用输入框底部的模型设置。",
-    "projectUnsupported": "暂不支持项目级模型设置，请在 设置 → 供应商管理 中修改。"
+    "projectUnsupported": "暂不支持项目级模型设置，请在 设置 → 模型与运行时 中修改。"
   },
   "modes": {
     "plan": {
@@ -1866,7 +1866,7 @@
     "notConfigured": "未配置",
     "notConfiguredEmpty": "未配置（值为空或缺失）",
     "defaultBaseUrl": "默认值（未显式配置）",
-    "configTip": "提示：CLI 可以读取环境变量或 settings.json 两种方式；本插件为了避免产生问题，只支持读取 settings.json 内容，您可以在本插件右上角设置 - 供应商管理配置下即可使用",
+    "configTip": "提示：CLI 可以读取环境变量或 settings.json 两种方式；本插件为了避免冲突，只读取 ~/.qwen/settings.json，您可以在右上角「设置 → 模型与运行时」中完成配置。",
     "apiError": "API 错误",
     "apiErrorCauses": "可能的原因：\n1. API Key 配置不正确\n2. 第三方代理服务配置问题\n3. 请检查 ~/.qwen/settings.json 中的配置",
     "codexAuthError": "认证错误：",
@@ -1891,7 +1891,7 @@
   },
   "error": {
     "providerNotConfigured": "供应商未配置",
-    "providerNotConfiguredDesc": "尚未配置 AI 供应商或未授权使用本地配置，请先在供应商管理设置中完成配置后再开始对话。",
+    "providerNotConfiguredDesc": "尚未配置 AI 供应商或未授权使用本地配置，请先在「设置 → 模型与运行时」中完成配置后再开始对话。",
     "goToProviderSettings": "前往设置"
   },
   "errorDiagnostic": {

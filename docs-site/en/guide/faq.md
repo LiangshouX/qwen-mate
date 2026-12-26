@@ -1,92 +1,98 @@
 # FAQ & Troubleshooting
 
-## Installation and startup
+## Core Concepts: SDK, CLI & Model Setup
 
-### The QwenMate tool window is missing from the sidebar?
+### Do I still need to install the global `qwen` CLI after installing the Qwen Code SDK?
 
-Open it via `View → Tool Windows → QwenMate`. If it still does not appear, make sure the plugin is enabled in `Settings → Plugins`, then restart the IDE.
+**Not necessarily—it depends on how you authenticate and work:**
 
-### It says the qwen CLI was not found / CLI detection failed?
+- **Using API keys inside the plugin (Global CLI NOT required)**: The official `@qwen-code/sdk` installed under `~/.qwenmate/dependencies/qwen-sdk/` **already bundles the Qwen Code CLI**. As long as you configure a provider (Alibaba ModelStudio, DeepSeek, or any compatible gateway) and an API key under **`Settings → Models & Runtime`**, every chat, tool, and MCP feature works out of the box without a global `qwen` command.
+- **Using browser-based Qwen OAuth login or running `qwen` in standalone terminals (Global CLI required)**: Because the SDK-bundled CLI lives inside QwenMate's isolated dependency folder rather than your system `PATH`, install the standalone CLI globally (`npm install -g @qwen-code/qwen-code@latest`, see the [Qwen Code official documentation](https://qwenlm.github.io/qwen-code-docs/en/users/overview)) if you want to sign in via `qwen` OAuth in a terminal or use `qwen` outside the IDE. Both share `~/.qwen/settings.json` and your login state automatically.
 
-The plugin only detects the local `qwen` command; it does not install the CLI for you.
+### Where do I switch models or update API keys?
 
-1. Run `qwen --version` in a terminal to confirm the command works
-2. If the terminal does not have it either, install the Qwen Code CLI first; the [Qwen Code official documentation](https://qwenlm.github.io/qwen-code-docs/en/users/overview) covers installation
-3. The IDE must be launched from a login shell to inherit PATH; restart the IDE after installing and detect again
+All three ways below read and write the exact same user-level `~/.qwen/settings.json`:
 
-### Authentication failed or says not logged in?
+1. **Quick switch in chat**: Use the model selector below the composer for the current session, or run **`/model`** to open the local bottom-sheet picker for the global default model (`/model <id>` and `/model --global <id>` also work)
+2. **Full provider studio**: Open **`Settings → Models & Runtime`** to connect providers, enter write-only API keys, or edit full `ModelConfig` entries (preserving JSONC comments and formatting)
+3. **Terminal or direct file edit**: Change models in the Qwen Code CLI or edit `~/.qwen/settings.json` directly
 
-Login state is managed by the Qwen Code CLI. Run `qwen` in a terminal, complete the login flow, then retry in the plugin. API keys can be configured at `Settings → Providers → Model Providers`; signing in and out still goes through the CLI.
+### A third-party OpenAI-compatible or intranet gateway rejects `reasoning` or unknown fields?
 
-### Where do I change the model?
+Some custom gateways reject non-standard reasoning effort fields:
 
-Do it at `Settings → Providers → Model Providers`: connect a provider, add or remove models, and configure API keys right there, with changes written back to the user-level `~/.qwen/settings.json` (CLI-identical formatting). You can also edit that file or switch in the Qwen Code CLI; the plugin reads the same configuration.
+1. Open the reasoning-effort selector at the bottom-left of the composer and pick **`Default`** (follows CLI configuration without injecting extra `reasoning` parameters)
+2. If the target model does not support thinking at all, turn off the **independent Thinking switch** next to the selector (disables reasoning via lowest-precedence system defaults without altering your `settings.json`)
 
-### The chat panel opens completely blank (white screen)?
+## Startup, Blank Panel & Enterprise Intranets
 
-A blank panel means the web view failed to render; the plugin process itself is still running. Work through these steps in order:
+### The QwenMate icon is missing from the right sidebar?
 
-1. Click the refresh icon in the tool window title bar (or "Restart Interface" in the `⋮` menu) to rebuild the interface, no IDE restart needed. The title bar is native IDE chrome and stays clickable while the panel is blank
-2. Startup automatically retries twice; if both attempts fail, an "Interface failed to start" panel appears after about 30 seconds, and its button rebuilds the interface the same way
-3. If none of that works, restart the IDE. If the blank screen comes back after a restart, it is likely an environment issue; collect the logs below and report it
+Open `View → Tool Windows → QwenMate` from the main menu. If it is absent there too, verify that **QwenMate** is enabled under `Settings → Plugins → Installed` and restart the IDE.
 
-When reporting, include the `idea.log` lines (menu `Help → Reveal in Explorer` for the log directory) containing `WebviewWatchdog` or `fallback bridge injection`. In the injection log, `url=<empty>` means the page never loaded at all, while a populated `url=` means it loaded but did not render; these have different causes. Attaching `jcef_chromium_*.log` from the same directory also helps.
+### The chat panel opens blank (white screen) or shows visual artifacts?
 
-## SDK dependency issues
+`v1.2.0` removes all modal `backdrop-filter: blur(...)` rules, adds `useOsrPortalRepaintGuard` across overlays, and gates OSR first-frame recovery cleanly. If you still encounter a blank webview under unusual GPU drivers or heavy load:
 
-### SDK installation incomplete, missing native binary?
+1. **Hot-rebuild without restarting the IDE**: Click the **Refresh** icon in the native tool window title bar (or **`Restart Interface`** under the `⋮` menu). Because the title bar is native Swing chrome, it always works even when the webview is blank
+2. **Automatic recovery panel**: If first-frame initialization times out (staged retries in non-OSR mode, single controlled `25s` reload in OSR mode), QwenMate surfaces a native recovery panel with a one-click rebuild action
+3. **Check known IDE / JCEF edge cases**:
+   - **Android Studio**: Install the official **`Web Browser (JCEF)`** plugin from `Settings → Plugins → Marketplace` and restart; switching Boot Runtime alone does not install that IDE module
+   - **IntelliJ IDEA 2025.2+ out-of-process JCEF bug (`JBR-9234`)**: Use the one-click action on the diagnostic panel or add `-Dide.browser.jcef.out-of-process.enabled=false` under `Help → Edit Custom VM Options`, then **quit and relaunch the IDE completely**
+4. **Collect logs for bug reports**: Open `Help → Show Log in Explorer / Finder` and attach lines containing `WebviewWatchdog` or `BridgeDirectoryResolver` from `idea.log` along with `jcef_chromium_*.log`
 
-This is a known issue with the Taobao npm mirror: the mirror has not fully synced the platform-specific files. It is not a plugin bug. Two options:
+### Corporate antivirus locks files and stalls `Preparing AI Bridge...`?
 
-- Option 1: temporarily switch to the official npm registry, reinstall from the `SDK Dependencies` page, then switch back
-- Option 2: roll the SDK back to v0.2.112 or earlier on the `SDK Dependencies` page, then restart the IDE
+`v1.2.0` includes antivirus-lock backoff and automatically falls back to extracting `ai-bridge` under `~/.qwenmate/runtime/` with `20s / 30s` cold-start budgets when the default plugin folder is locked by endpoint security scanners. If startup still fails, verify that your OS user account has read/write access to `~/.qwenmate/` and permission to execute `node`.
 
-The issue disappears on its own once the Taobao mirror finishes syncing.
+### How do I deploy in a 100% offline air-gapped intranet?
 
-### Startup fails with spawn EBUSY?
+1. Download `qwen-mate-<version>.zip` on an internet-connected machine, transfer it over, and install via `Settings → Plugins → ⚙️ → Install Plugin from Disk…`
+2. Transfer the Qwen Code SDK offline bundle and run `install-offline.bat` (Windows) or `install-offline.sh` (macOS / Linux) to populate `~/.qwenmate/dependencies/qwen-sdk/`
+3. Open **`Settings → Models & Runtime`**, create a Custom provider pointing to your internal LLM gateway's Base URL, enter your internal API key and model ID, and start coding offline
 
-Usually caused by an incompatible Node.js version or an incomplete SDK install:
+## Node.js & SDK Issues
 
-1. Check your Node.js version; Node 20 or 22 is recommended, many reports involve Node 24
-2. Switch to the official npm registry (the Taobao mirror may lack the latest version) and reinstall the latest SDK from `SDK Dependencies`
+### Starting a chat fails with `spawn EBUSY`?
 
-### "Session resume failed" when restoring a history session?
+This is typically caused by **Node.js 24** on Windows (upstream subprocess regression) or an incomplete SDK install:
 
-The session thread resume request was rejected by the server, typically because the session has expired or the server does not support the operation. Start a new session or restore a different one.
+1. Switch to **`Node.js 22 LTS`**, confirm the detected `node` path in the expanded runtime bar on **`Settings → Models & Runtime`**, and restart the IDE
+2. Reinstall the SDK from **`Settings → Models & Runtime`** if the previous install was interrupted
 
-## Usage questions
+### Online SDK install reports "missing native binary"?
 
-### Scrolling in the chat panel is laggy on macOS?
+This is a known sync delay on the Taobao npm mirror (`npmmirror`), where platform-specific binary packages lag behind a fresh release:
 
-On macOS (especially Retina displays), disable GPU acceleration: open `Help → Edit Custom VM Options`, add:
+- **Option 1 (Recommended)**: Temporarily switch npm to `https://registry.npmjs.org`, reinstall the SDK under **`Settings → Models & Runtime`**, then switch back
+- **Option 2**: Roll back to the previous synced SDK version in the version dropdown and restart the IDE
 
-```
+## Everyday Usage
+
+### Why did older versions sometimes leave `Generate a concise title...` entries in Session History?
+
+Earlier versions reused default chat recording for helper calls. Starting in **`v1.2.0`**:
+
+1. Session titles and ghost follow-up suggestions run through a shared **in-process silent HTTP client** (`side-chat-client.js`) that never spawns recorded sessions or writes extra files
+2. One-shot helpers (Commit AI and Prompt Enhancer) globally enforce `--no-chat-recording`
+3. `QwenInternalSessionFilter` **automatically hides legacy internal one-shot sessions** from both Session History and Usage statistics—no manual cleanup required
+
+### Scrolling feels laggy on macOS Retina displays?
+
+Open `Help → Edit Custom VM Options`, add the flag below to disable JCEF GPU compositing, and restart the IDE:
+
+```text
 -Dide.browser.jcef.gpu.disable=true
 ```
 
-and restart the IDE.
+### Can I stop confirming every single file edit?
 
-### The AI asks for approval on every file edit. Can I turn it off?
+Switch the permission selector at the bottom-left of the composer from `Ask Permission` to **`Auto-Edit`** (file edits apply automatically with full native Diff review while shell commands still prompt), or check **remember for this session** inside an approval dialog.
 
-Approval is a safety mechanism for sensitive operations; file edits always require confirmation. If you do not want to confirm each time, choose to remember the decision for the session in the approval dialog, and similar actions stop prompting.
+### Restoring a very old session says "Session resume failed"?
 
-### A shortcut conflicts with another plugin?
+You can always browse and export the local transcript, but resuming live generation can be rejected if the upstream checkpoint or server-side thread has expired. Copy the key takeaways and continue in a fresh tab.
 
-Search for `QwenMate` in `Settings → Keymap` and rebind the action.
+## Reporting Issues
 
-### How do I install in a fully offline intranet?
-
-1. Download the plugin ZIP on a machine with internet access and install it via `Install Plugin from Disk…`
-2. Use the Qwen SDK offline package: run `install-offline.bat` / `install-offline.sh` in a terminal to install into `~/.qwenmate/dependencies/qwen-sdk/`
-3. Configure authentication according to your intranet's Qwen service setup
-
-### Where is plugin data stored?
-
-- `~/.qwenmate/`: plugin data and the SDK dependency
-- `~/.qwen/`: Qwen Code CLI configuration and sessions
-
-When cleaning up for troubleshooting, exit the IDE first and delete the relevant directory; back up session records before deleting.
-
-## Report a problem
-
-For anything not covered here, open an issue on [GitHub Issues](https://github.com/LiangshouX/qwen-mate/issues) and include the error message, IDE version, and reproduction steps.
+Still stuck? Open a ticket on [GitHub Issues](https://github.com/LiangshouX/qwen-mate/issues) with your **IDE name and build number, OS, Node.js version, reproduction steps, and error logs**.

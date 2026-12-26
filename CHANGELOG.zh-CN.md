@@ -1,50 +1,34 @@
 # 更新日志
 
-##### 1.2.0 (2026-12-23)
+##### 1.2.0 (2026-12-26)
 
-跨版本兼容性与稳定性版本：在 IntelliJ IDEA 2023.3 – 2026.3.2（`233.0 – 263.*`）全支持区间内实现平台弃用（Deprecated）、实验性（Experimental）、内部（Internal）及仅限重写（Override-only）API 告警全面清零。
+重磅升级版本：围绕 **Precision Studio 视觉与对话舱体验**、**首帧并行静默短标题与零 Node 子进程秒开历史**、**JCEF OSR 零残影渲染与企业内网冷启动韧性**，以及 **IntelliJ IDEA 2023.3 – 2026.3.2（`233.0 – 263.*`）跨代平台 API 零弃用告警** 四条主线完成重构。
+
+新增：
+
+- **Precision Studio 视觉体系与离线可变字体**：全新深浅双槽 WCAG 2.1 自适应反差色板（支持暗色/亮色独立配色与一键恢复当前主题默认色）、`28px` 无框工具时间线与等宽数字；内置 SIL OFL 可变字体 Geist Sans 与 Geist Mono（`Geist-Variable.woff2` / `GeistMono-Variable.woff2`），与不超过 15 MB 的自定义 `.woff2` / `.ttf` / `.otf` 字体统一以 `data:font/...;base64,...` 离线内联注入，兼容 remote-mode JCEF
+- **四态限高内滚过程舱与常驻三栏底舱**：展开的思考/工具/子代理过程升级为限高内滚视口（`max-height: clamp(220px, 38vh, 340px)`），配备吸顶舱头、流式智能贴底与「最新步骤」回跳胶囊、`Ctrl/Cmd+F` 搜索自动展开定位；流式期保持稳态不因阶段性文本中途跳变，正常完结后平滑折叠为单行过程摘要条（`220ms` CSS Grid 动画并做滚动锚点补偿，支持左下角快捷开关与 `autoCollapseProcessEnabled` 配置），停止或异常中断以终态高亮收拢；悬浮输入舱底部常驻「任务 | 子代理 | 编辑」三栏状态骨架
+- **空输入框幽灵后续建议（Ghost Follow-up）**：每轮回复结束后优先经进程内 HTTP(S) 静默直连（8 秒上限、关闭思考）或 `Tip:` 零 Token 提取生成单行后续建议，以真实 DOM 叠层（`followup-ghost-overlay`）渲染在空输入框中，按 `Tab` 或 `→` 一键采纳且不误自动提交，可在设置中随时开关
+- **首帧并行静默短标题与单次调用全局禁录**：新会话在首帧 `session_init` 即与主对话流并行触发短标题生成，经共享进程内 `/chat/completions` 直连客户端（`side-chat-client.js`）静默请求、拦截示例复读并通过 `_originalStdoutWrite` 带外刷新标题；`askOneShot`（Commit AI、提示词增强等辅助链路）全局启用 `--no-chat-recording` 与独立 `oneshot-*` 系统默认覆写，绝不在历史会话中落盘脏记录，存量内部单次会话亦由 `QwenInternalSessionFilter` 在历史列表与用量看板中自动静默隐藏
+- **6 栏高内聚设置中心**：重构为「通用、模型与运行时、AI 功能、MCP、资源库（智能体 | 技能 | 提示词）、用量」6 栏架构并配双层 Keep-Alive 切页防闪烁缓存，保留 100% 旧深链兼容；「模型与运行时」顶栏新增运行时健康详情胶囊开关，供应商分组卡片展示「已配置 / 总数 / 使用中」统计胶囊；「用量」恢复纯本地 366 天会话转录实时聚合看板
+- **思考深度 `Default` 档位与独立思考开关**：新增默认思考档位 `Default`（跟随 CLI 配置，不再向自定义 OpenAI 兼容网关强制注入非标 `reasoning` 参数），并全链路打通左下角独立思考开关（关闭时通过最低优先级系统默认覆写禁用推理，不改写用户 `~/.qwen/settings.json`）
 
 优化：
 
-- 消除 IntelliJ IDEA 2026.3.2 新增的经典终端选区键 `JBTerminalWidget.SELECTED_TEXT_DATA_KEY` 弃用告警：改为运行时按序反射探测 `TerminalPlatformDataKeys` 与 `JBTerminalWidget` 并以 `JBTerminalWidget.TERMINAL_DATA_KEY` 实例方法二级兜底，在不引入 `@Experimental` 字节码引用的前提下完整保留新旧终端「发送选区到 QwenMate」能力
-- 打开文件与行号区间定位由已废弃的 `FileEditorManager.openFile` / `openTextEditor` 全面迁移至 `OpenFileDescriptor.navigate(true)`，统一行号越界夹取与选区定位语义
-- 完成四项跨代 API 升级：`QwenMateBundle` 改为组合委托 `DynamicBundle(Class, String)`；控制台选区改为运行时按序反射解析 `ExecutionDataKeys` / `LangDataKeys`；Java 类源码跳转改走 `OpenSourceUtil.navigate`（消除 `Navigatable.navigate` override-only 告警）；MCP 市场客户端改用 `URI.create(...).toURL()`（消除 JDK 20+ `URL(String)` 构造器弃用告警）
-- 升级自动化兼容性验证矩阵（覆盖 `233.15619.7` 至 `263.9005.84` / 2026.3.2 正式版）与编译产物字节码常量池门禁，将弃用与 override-only 告警纳入构建硬阻断
-- Webview 丝滑度与视觉交互全面升级：对话中间思考/工具过程在尾部最终答复开始流式输出时自动折叠为紧凑过程摘要条（`220ms` CSS Grid 平滑动画并做滚动锚点补偿），历史轮次默认折叠；左下角新增快捷开关并支持 `autoCollapseProcessEnabled` 配置（默认开启，持久化于 `~/.qwenmate/config.json`）
-- 内置 SIL OFL 可变字体 Geist Sans 与 Geist Mono（`Geist-Variable.woff2` / `GeistMono-Variable.woff2`），由插件 JAR 离线流式加载；新增默认字体模式 `modernPreset`，并放开自定义 `.woff2` 字体支持
-- Precision Studio 明暗双色板（三级海拔、微光发丝边框、Electric Indigo 柔光胶囊选中态、低侵略性用户卡片与等宽数字）、状态面板融入输入框的一体化悬浮输入舱与 `28px` 无框工具时间线（Ghost Timeline Rows）
-- 设置页重构为 6 栏高内聚信息架构（常规与外观、模型与环境、AI 辅助特性、MCP 服务、定制资产库 (Agents | Skills | Prompts)、用量与统计），配 Lucide `1.75px` 线性图标；Agents 与 Prompts 孤儿页正式转正并保持 100% 旧深链兼容
-- 双层 Keep-Alive 页面缓存，切页防叠影、防闪烁
-- 内网冷启动韧性增强：修复未挂载聊天窗口时 `Restart Interface` 空操作、修复 `BridgeDirectoryResolver` 重试 Future 死锁，新增杀软锁退避与 `~/.qwenmate/runtime` 回退，合并重复 `node --version` 探测并放宽冷启动超时（`20s` / `30s`）
-- 四态流式稳态机与限高内滚过程舱：展开的思考/工具过程新增限高滚动视口（`max-height: clamp(220px, 38vh, 340px)`）、吸顶舱头、流式智能贴底与「最新步骤」回跳胶囊、`Ctrl/Cmd+F` 搜索自动展开定位以及可滚动时的底部收起条；流式期不再因阶段性文本中途折叠跳变，正常完结后一次平滑收拢，Stop 中断与异常中断分别以「已停止」/ 错误高亮限高舱收拢，不再无界撑爆侧栏
-- Qwen Code 同构空框幽灵后续建议：新增 `ai-bridge` `followup-suggestion-service`（`Tip:` 零 Token 提取、`disableThinking` 单行预测与全套质量过滤器）；空输入框以淡化幽灵文本展示后续建议，支持 `Tab` / `→` 一键采纳并置光标于句末且绝不误自动提交，设置页提供极简开关；本地输入历史改为 `localStorage` 保存最近 100 条完整提问，彻底移除每条消息冷起 Node 子进程的机械切词
-- 深浅双槽 WCAG 2.1 自适应反差配色：暗色/亮色主题独立配色槽位，按相对亮度自动选择高反差前景色，首项提供原生默认预设并支持一键恢复当前主题默认色；同步升级行内代码胶囊与 Indigo 开关
-- remote-mode JCEF 字体内联修复：内置 Geist Sans / Geist Mono 与不超过 15 MB 的自定义字体统一输出 `data:font/...;base64,...` 原位内联，并落地 `uiTypographySchemaVersion: 2` 一次性迁移，存量未配置自定义字体的配置自动升级为 `modernPreset`
-- 一体式底舱三栏常驻骨架：新会话或空数据时底舱仍常驻静默展示「任务 | 子代理 | 编辑」三栏，可由右上角按钮平滑收起展开；壳层标题栏、配置选择器与设置页图标统一迁移为线性 `AppIcon`
-- AI 会话标题与存量历史还原：标题生成全链路透传当前会话模型、`cwd` 与 `disableThinking`，剥离 `@path` 引用并增强代码围栏 JSON 解析；重开会话按「手动标题 > `customTitle` > AI 标题 > 清洗首句」回填标题；兼容旧 `human` / `user` 记录，修复空白 `displayText` 覆盖消息体与 `<command-args>` 子串误杀，完整保留人类提问
-- `3B-4` 大历史冷启动：首屏分页加载最新 15 轮并下发分页信息，OSR 首帧栅栏提升至 `2500ms` 并按 `300ms / 800ms / 1500ms` 退避自动重装（最多 3 次），首帧 8 秒未发布由看门狗自动诊断刷新
-- 自治「用量统计」回归与单文件瘦身：设置页用量恢复内置 `<UsageStatsSection />` 并增加纯本地会话转录来源提示；实时聚合覆盖 366 天并在续聊转录更新时覆盖旧持久化记录，`supported` 修正为存在数据文件或用量记录即支持；物理清退 `TokenTracker` 仪表盘与旧历史编辑器/预览等 157 个文件，单文件 `dist/index.html` 缩减 `-1,235.71 kB`（`-13.69%`），显著加速 JCEF 首屏水合
-- 10 种界面语言同步补齐限高过程舱、幽灵建议、双槽色板与设置页新增文案
-- 全站清除模态遮罩高斯模糊（移除全部 `backdrop-filter: blur(...)` / `-webkit-backdrop-filter: blur(...)` 规则），并加装 JCEF OSR 浮层卸载自动重绘守卫（`useOsrPortalRepaintGuard`）：监听被移除的 overlay / dialog / modal 子树并触发合并的 `overlay-unmount` 重绘脉冲，杜绝浮层关闭后的 OSR 残影与撕裂
-- 历史会话列表零 Node 子进程加载：收藏与标题合并改由纯 Java `HistoryLocalMetadataStore` 进程内直读（mtime+size 缓存，不再拉起 Node.js 子进程），持久化会话索引在全部候选 `chats` 目录间复用，首帧就绪后延迟 3 秒后台静默预热当前项目会话索引与本地元数据缓存
-- 「模型与环境」顶栏新增显式胶囊开关（含目录上下文与 `SlidersHorizontal` 图标）控制运行时健康详情展开，供应商管理分组卡片舱精修并展示已配置 / 总数 / 使用中分组统计胶囊
-- 幽灵后续建议进程内 `fetch` 直连快车道与真实 DOM 幽灵叠层：`followup-suggestion-service` 在 CLI 守护进程回退前优先直连 HTTP(S) 模型端点（`direct_http` 来源、8 秒上限、关闭思考），空输入框幽灵建议改由真实 DOM 叠层 `followup-ghost-overlay` 渲染并带一键采纳胶囊与可见性变化合并重绘
-- 会话标题在首帧 `session_init` 即与流式输出并行触发，并通过 `_originalStdoutWrite` 带外流式刷新且不干扰主协议流；新增共享进程内 `/chat/completions` 静默直连客户端（`side-chat-client.js`），统一支撑标题与后续建议并在标题链路拦截示例复读，`askOneShot` 通过 `--no-chat-recording` 与独立 `oneshot-*` 系统默认覆写全局关闭聊天记录
-- 存量内部单次会话由 `QwenInternalSessionFilter` 在历史列表与用量看板中静默隐藏且不重扫持久化索引；首帧监测按非 OSR / OSR 模式分别门控，OSR 升级为 `25s` 单次受控恢复（`OsrFirstFrameRetryPolicy`），历史预热改由受管执行器调度并支持窗口级取消，浮层重绘守卫扩围至下拉菜单与弹出层
+- **零 Node 子进程秒开历史与大历史分页**：历史会话列表的收藏与标题合并改由纯 Java `HistoryLocalMetadataStore` 进程内直读（`mtime + size` 缓存，零 Node 子进程开销），持久化索引在全部候选 `chats` 目录间复用，并在首帧就绪 3 秒后由受管执行器后台静默预热；大历史会话首屏分页加载最新 15 轮；本地输入历史改为 `localStorage` 保存最近 100 条完整提问，彻底移除逐条消息冷起 Node 子进程切词；单文件 Webview 产物精简清退 157 个废弃文件，`dist/index.html` 体积缩减 `-13.69%`（`-1,235.71 kB`）
+- **JCEF OSR 零残影与企业内网冷启动韧性**：全站清零模态层与浮层高斯模糊（`backdrop-filter: blur(...)` 归零），加装覆盖弹窗、下拉菜单与气泡层的 OSR 卸载自动重绘守卫（`useOsrPortalRepaintGuard`）；首帧监测按非 OSR / OSR 模式差异化门控（OSR 升级为 `25s` 单次受控恢复 `OsrFirstFrameRetryPolicy`）；修复 `BridgeDirectoryResolver` 重试死锁与未挂载窗口时 `Restart Interface` 空操作，新增杀软锁退避、`~/.qwenmate/runtime` 解压回退及 `20s / 30s` 宽限超时
+- **2023.3 – 2026.3.2 跨代平台 API 零弃用清零**：运行时反射兼容 2026.3.2 新旧终端选区（`TerminalPlatformDataKeys` / `JBTerminalWidget`）与控制台选区（`ExecutionDataKeys` / `LangDataKeys`），文件与行区间跳转全面迁移至 `OpenFileDescriptor.navigate(true)`，完成 `DynamicBundle(Class, String)` 组合委托、`OpenSourceUtil.navigate` 与 `URI.create(...).toURL()` 升级，并将字节码常量池弃用 / override-only 检查纳入构建硬阻断门禁
+- **10 国语言全量对齐**：同步补齐限高过程舱、幽灵后续建议、双槽配色与 6 栏设置中心的多语言文案
 
 修复：
 
-- 修复历史会话命令永久转圈问题：终态守卫确保工具块停留在终态，命令非成功结束时正确呈现中断状态
-- 修复历史工具结果 `callId` 配对与流式思考快照去重，恢复会话时工具状态显示正确
-
-- 修复打开文件指令携带倒置行区间（如 `Main.java:60-40`）时被误判为文件名导致报错找不到文件的问题：现自动归一化为打开文件并将光标定位至起始行且不产生选区
-- 修复 `McpMarketplaceHttpClient.toUrl` 传入 `null` 或纯空白地址时抛出未受检 `NullPointerException` 的边界问题：现统一抛出受检 `IOException`，确保本地过期市场缓存降级链路稳健生效
-- 新增默认思考强度档位 `Default`，跟随 CLI 配置，不再默认向自定义 OpenAI 兼容网关强制注入非标 `reasoning` 参数
-- 全链路打通左下角思考开关：关闭时抑制 `effort`，并通过最低优先级的系统默认覆写禁用推理，不污染用户 `~/.qwen/settings.json`
+- 修复第三方服务商模型（DeepSeek / MiMo 等）下 AI 会话标题无法生成的问题（补齐当前会话模型透传、`cwd` 保留、`disableThinking` 与 `@path` 引用剥离）
+- 修复存量历史会话中人类提问丢失并坍缩成单个过程块的问题（空白 `displayText` 不再覆盖消息正文，兼容旧 `human` / `user` 记录变体，命令过滤收紧为精确 CLI 合成帧匹配）
+- 修复恢复历史会话时命令块永久转圈与工具结果 `callId` 配对错位问题，并消除流式思考快照重复
 - 修复窄工具窗口下思考强度二级菜单与模型列表重叠时的悬停误关问题（`#1`）
-- 修复第三方服务商模型（DeepSeek / MiMo 等）下 AI 会话标题始终无法生成的问题（补齐当前会话模型透传、`cwd` 保留、`disableThinking` 与 `@path` 清洗）
-- 修复存量旧会话中人类提问丢失并坍缩成单个过程块的问题（空白 `displayText` 不再覆盖消息体，兼容旧 `human` / `user` 记录变体，命令过滤收紧为精确 CLI 合成帧匹配）
-- 修复「用量统计」设置页误挂已废弃第三方 TokenTracker 占位、导致 Qwen 用量数据丢失的问题
+- 修复打开文件携带倒置行区间（如 `Main.java:60-40`）时报错找不到文件的问题，现自动归一化并定位至起始行
+- 修复 `McpMarketplaceHttpClient.toUrl` 传入空白地址时抛出未受检 `NullPointerException` 的边界问题，确保本地市场缓存降级稳健生效
+- 修复「用量」设置页误挂废弃占位组件导致 Qwen 本地用量数据不展示的问题
 
 ##### 1.1.1 (2026-10-27)
 

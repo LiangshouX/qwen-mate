@@ -1600,7 +1600,7 @@
     "title": "デフォルトモデル",
     "hint": "ここで選択すると Qwen Code のグローバルなデフォルトモデルが変更されます。現在のセッションだけ切り替えるには、入力欄下部のモデル選択を使用してください。",
     "empty": "~/.qwen/settings.json にモデルがまだ設定されていません。先に「プロバイダー管理」で追加してください。",
-    "openProviderSettings": "プロバイダー管理を開く",
+    "openProviderSettings": "モデルとランタイムを開く",
     "current": "現在のデフォルト",
     "saving": "保存中…",
     "saved": "{{model}} をグローバルなデフォルトモデルに設定しました",
@@ -1608,7 +1608,7 @@
     "sessionSet": "このセッションのモデルを {{model}} に切り替えました",
     "usageHint": "使い方：/model でグローバルなデフォルトを選択、/model <model-id> で現在のセッションを切り替え、/model --global <model-id> でグローバルなデフォルトを設定します。",
     "fastUnsupported": "入力欄から高速モデルを切り替えることはまだできません。入力欄下部のモデル設定を使用してください。",
-    "projectUnsupported": "プロジェクト単位のモデル設定はまだサポートされていません。設定 → プロバイダー管理 で変更してください。"
+    "projectUnsupported": "プロジェクト単位のモデル設定はまだサポートされていません。設定 → モデルとランタイム で変更してください。"
   },
   "modes": {
     "plan": {
@@ -1724,7 +1724,7 @@
     "notConfigured": "未設定",
     "notConfiguredEmpty": "未設定（値が空または欠落）",
     "defaultBaseUrl": "デフォルト（明示的な設定なし）",
-    "configTip": "ヒント：CLI は環境変数または settings.json から読み取れますが、このプラグインは問題を避けるため settings.json からの読み取りのみサポートしています。プラグイン右上の設定 > プロバイダー管理で設定できます",
+    "configTip": "ヒント：CLI は環境変数または settings.json から読み取れますが、このプラグインは整合性のため ~/.qwen/settings.json のみ読み取ります。右上の「設定 → モデルとランタイム」から設定できます。",
     "apiError": "API エラー",
     "apiErrorCauses": "考えられる原因：\n1. API Key が正しく設定されていない\n2. サードパーティプロキシサービスの設定問題\n3. ~/.qwen/settings.json の設定を確認してください",
     "codexAuthError": "認証エラー：",
@@ -1749,7 +1749,7 @@
   },
   "error": {
     "providerNotConfigured": "プロバイダー未設定",
-    "providerNotConfiguredDesc": "AIプロバイダーがまだ設定されていないか、ローカル設定の使用が許可されていません。会話を開始する前に、プロバイダー管理設定でセットアップを完了してください。",
+    "providerNotConfiguredDesc": "AIプロバイダーがまだ設定されていないか、ローカル設定の使用が許可されていません。会話を開始する前に「設定 → モデルとランタイム」でセットアップを完了してください。",
     "goToProviderSettings": "設定へ"
   },
   "errorDiagnostic": {

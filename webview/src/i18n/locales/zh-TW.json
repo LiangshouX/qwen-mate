@@ -1605,8 +1605,8 @@
   "modelSelect": {
     "title": "預設模型",
     "hint": "在這裡選擇會修改 Qwen Code 的全域預設模型。若只想在目前工作階段生效，可直接透過底部的模型選擇。",
-    "empty": "~/.qwen/settings.json 中尚未設定模型，請先在「供應商管理」中新增。",
-    "openProviderSettings": "開啟供應商管理",
+    "empty": "~/.qwen/settings.json 中尚未設定模型，請先在「設定 → 模型與執行環境」中新增。",
+    "openProviderSettings": "前往模型與執行環境",
     "current": "目前預設",
     "saving": "正在儲存…",
     "saved": "已將 {{model}} 設為全域預設模型",
@@ -1614,7 +1614,7 @@
     "sessionSet": "目前已將工作階段模型切換為 {{model}}",
     "usageHint": "用法：/model 選擇全域預設模型，/model <model-id> 切換目前工作階段，/model --global <model-id> 設定全域預設。",
     "fastUnsupported": "暫不支援在輸入框切換快速模型，請使用輸入框底部的模型設定。",
-    "projectUnsupported": "暫不支援專案層級模型設定，請在 設定 → 供應商管理 中修改。"
+    "projectUnsupported": "暫不支援專案層級模型設定，請在 設定 → 模型與執行環境 中修改。"
   },
   "modes": {
     "plan": {
@@ -1741,7 +1741,7 @@
     "notConfigured": "未配置",
     "notConfiguredEmpty": "未配置（值為空或缺失）",
     "defaultBaseUrl": "預設值（未顯式設定）",
-    "configTip": "提示：CLI 可以讀取環境變數或 settings.json 兩種方式；本外掛為了避免產生問題，只支援讀取 settings.json 內容，您可以在本外掛右上角設定 - 供應商管理配置下即可使用",
+    "configTip": "提示：CLI 可以讀取環境變數或 settings.json 兩種方式；本外掛為了避免衝突，只讀取 ~/.qwen/settings.json，您可以在右上角「設定 → 模型與執行環境」中完成設定。",
     "apiError": "API 錯誤",
     "apiErrorCauses": "可能的原因：\n1. API Key 配置不正確\n2. 第三方代理服務配置問題\n3. 請檢查 ~/.qwen/settings.json 中的配置",
     "codexAuthError": "認證錯誤：",
@@ -1766,7 +1766,7 @@
   },
   "error": {
     "providerNotConfigured": "供應商未設定",
-    "providerNotConfiguredDesc": "尚未設定 AI 供應商或未授權使用本機設定，請先在供應商管理設定中完成設定後再開始對話。",
+    "providerNotConfiguredDesc": "尚未設定 AI 供應商或未授權使用本機設定，請先在「設定 → 模型與執行環境」中完成設定後再開始對話。",
     "goToProviderSettings": "前往設定"
   },
   "errorDiagnostic": {

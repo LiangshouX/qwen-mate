@@ -7,63 +7,57 @@
     <resource-bundle>messages.QwenMateBundle</resource-bundle>
 
     <description><![CDATA[
-        <h2>QwenMate - Visual GUI for Qwen Code in JetBrains IDEs</h2>
-        <h2>QwenMate — Qwen Code 可视化 GUI for JetBrains IDEs</h2>
-        <p>QwenMate 把 Qwen Code 搬进 JetBrains IDE：在右侧工具窗口中对话、查看代码 Diff、管理历史会话，配合编辑器右键菜单与快捷键使用。MIT 开源，源码见 <a href="https://github.com/LiangshouX/qwen-mate">GitHub</a>。</p>
-        <p>QwenMate brings Qwen Code into JetBrains IDEs: chat, review diffs, and manage session history in a tool window, with editor context actions and keyboard shortcuts. Open source under the MIT license.</p>
+        <h2>QwenMate - Visual Workspace for Qwen Code in JetBrains IDEs</h2>
+        <h2>QwenMate — JetBrains IDE 内的 Qwen Code 可视化工作台</h2>
+        <p>QwenMate 把开源编程智能体 Qwen Code 带入 JetBrains IDE（2023.3 – 2026.3）：在右侧工具窗口中完成流式对话、四态过程审阅、原生代码 Diff 对比与历史会话管理，配合编辑器、终端与 Git 提交面板协同工作。MIT 开源，源码见 <a href="https://github.com/LiangshouX/qwen-mate">GitHub</a>，文档见 <a href="https://liangshoux.github.io/qwen-mate/">在线帮助站</a>。</p>
+        <p>QwenMate brings Qwen Code into JetBrains IDEs (2023.3 – 2026.3): stream conversations, inspect bounded tool timelines, review native IDE diffs, and manage session history right from a tool window integrated with your editor, terminal, and Git commit workflow. MIT licensed.</p>
 
-        <h3>关于 Qwen Code / About Qwen Code</h3>
-        <p>Qwen Code 是通义千问团队开源的终端 AI 编程智能体（agentic coding tool）：用自然语言规划、编写和调试代码，能直接编辑文件、执行命令，并通过 MCP 接入外部工具。QwenMate 目前仅支持 Qwen Code 这一个引擎，通过其官方 TypeScript SDK 与 ACP 接口驱动，与 CLI 共享配置（<code>~/.qwen/settings.json</code>）和会话数据：你在终端里配好的模型、认证、MCP、Skills，在插件里可以直接使用。</p>
-        <p>Qwen Code is the Qwen team's open-source agentic coding tool for the terminal. QwenMate drives it through the official TypeScript SDK and ACP, sharing the CLI's configuration and session data, so everything you set up in the terminal works here as-is.</p>
+        <h3>架构定位 / Architecture</h3>
+        <p>QwenMate 通过官方 <code>@qwen-code/sdk</code> 的 <code>query()</code> 流式接口在本地直接驱动内置的 Qwen Code CLI，与终端 CLI 完整共享配置文件（<code>~/.qwen/settings.json</code>）与项目会话记录（<code>~/.qwen/projects/</code>）。你在终端配好的模型、认证、MCP、Skills 与自定义命令在插件内即开即用；若直接配置 API Key，也无需单独全局安装 <code>qwen</code> 命令。</p>
+        <p>QwenMate drives Qwen Code locally via the official <code>@qwen-code/sdk</code> <code>query()</code> streaming API (which bundles the CLI), sharing <code>~/.qwen/settings.json</code> and <code>~/.qwen/projects/</code> with the terminal CLI. Terminal setups work as-is, and global CLI installation is optional when configuring API keys directly.</p>
 
         <h3>核心功能 / Features</h3>
         <ul>
-            <li>智能对话：流式输出与思考过程展示；@ 引用文件、# 唤起智能体、! 插入提示词；图片附件 / Streaming chat with thinking display, @file references, agent and prompt shortcuts, image attachments</li>
-            <li>思考强度与消息排队：5 档思考强度（输入框菜单或 /effort 命令）、AI 工作期间消息自动排队（Ctrl+Q，可放回输入框编辑）、托管记忆开关 / Five reasoning-effort tiers (input menu or /effort), message queue while the AI works (Ctrl+Q, put back to edit), managed memory toggle</li>
-            <li>斜杠命令对齐 Qwen Code 命令表，当前模式不可用的命令本地直接提示 / Slash commands aligned with the Qwen Code command set; unavailable ones are rejected locally</li>
-            <li>代码 Diff：可视化对比改动，并跳转到编辑器中定位 / Visual diff with editor navigation</li>
-            <li>用量统计：本机 token 消耗，今日 / 7 天 / 30 天窗口与全量 / 按项目 / 按会话维度，含模型份额、每日趋势与热力图 / Usage statistics: local token consumption across time windows and all / by-project / by-session dimensions, with model share, daily trends and a heatmap</li>
-            <li>上下文用量占比：输入区实时显示当前上下文占用，任务进行中同步更新 / Context usage indicator in the input area, updating live while a task runs</li>
-            <li>会话管理：历史记录、恢复、收藏、搜索、导出，AI 自动生成会话标题 / Session history, restore, favorites, search, export, AI-generated titles</li>
-            <li>IDE 集成：编辑器右键发送选中代码（<kbd>Ctrl+Alt+K</kbd> / <kbd>Cmd+Alt+K</kbd>）、快速修复（<kbd>Ctrl+Shift+Q</kbd>）、文件树与控制台发送、运行/调试输出监听 / Editor popup actions, quick fix, run/debug output monitoring</li>
-            <li>Commit AI：在 Git 提交面板一键生成提交信息 / AI-generated Git commit messages</li>
-            <li>提示词增强：发送前自动改写输入 / Prompt enhancer</li>
-            <li>MCP 服务器：内置市场浏览、增删改配置、连接状态与工具列表 / MCP marketplace, server management, status and tool lists</li>
-            <li>Skills：浏览与管理 Qwen Code 技能 / Skills browsing and management</li>
-            <li>权限审批：AI 执行文件修改等敏感操作前弹窗确认 / Approval dialogs before sensitive tool calls</li>
-            <li>外观与国际化：深色/浅色主题、IDE 字体同步、10 种界面语言 / Light/dark themes, IDE font sync, 10 UI languages</li>
-            <li>SDK 依赖管理：在线安装、更新、回退 Qwen Code SDK，支持离线安装包 / Install, update, or roll back the Qwen Code SDK; offline packages supported</li>
-            <li>CLI 检测：只读检测本机 qwen 命令行的安装状态 / Read-only detection of your local qwen CLI</li>
-            <li>供应商可视化配置：连接、编辑、删除 CLI 预置供应商与模型（协议、Wire API、Base URL、API Key、模型与高级项），API Key 状态徽标与只写不读的安全处理，改动写回 <code>~/.qwen/settings.json</code> 并保持注释与格式 / Visual configuration of the CLI-preset providers and models (protocol, Wire API, base URL, API key, models, advanced options) with API-key status badges; writes go back to ~/.qwen/settings.json with comments and formatting preserved</li>
+            <li>Precision Studio 对话舱：四态限高内滚过程舱（思考/工具/子代理聚合与自动收拢）、常驻「任务 | 子代理 | 编辑」三栏状态舱、空输入框 <kbd>Tab</kbd> 幽灵后续建议、<code>@</code> 引用文件、<code>#</code> 唤起智能体、<code>!</code> 插入提示词与图片附件 / Precision Studio workspace with four-state bounded process pod, persistent 3-column status bar, <kbd>Tab</kbd> ghost follow-up suggestions, <code>@file</code> refs, agent/prompt shortcuts, and image attachments</li>
+            <li>思考控制与消息队列：6 档思考强度（Default / Low / Medium / High / XHigh / Max，支持菜单或 <code>/effort</code> 切换）配独立思考开关；AI 工作期间消息自动排队（<kbd>Ctrl+Q</kbd>，可撤回重编）；托管记忆开关 / Six reasoning-effort tiers with an independent thinking toggle, <kbd>Ctrl+Q</kbd> message queue while the agent works, and managed memory toggle</li>
+            <li>本地斜杠命令：<code>/model</code> 底部弹窗一键切换全局默认或会话模型，<code>/mcp</code>、<code>/skills</code>、<code>/clear</code>、<code>/effort</code> 对齐 CLI 命令表 / Local <code>/model</code> picker plus CLI-aligned slash commands</li>
+            <li>原生代码 Diff 与权限审批：文件写入与命令执行前按权限模式显式确认，一键唤起 IDE 原生 Diff 对比与回滚 / Permission gates before sensitive tool calls, paired with native IDE diff review and rollback</li>
+            <li>零 Node 子进程秒开历史与静默短标题：纯 Java 本地元数据直读秒开历史列表，首帧并行静默生成同语种会话短标题，支持收藏、搜索、分页恢复与导出 / Zero-Node instant session history with silent parallel AI titles, favorites, search, paged restore, and export</li>
+            <li>IDE 深度集成：编辑器选区发送（<kbd>Ctrl+Alt+K</kbd> / <kbd>Cmd+Alt+K</kbd>）、快速修复提问（<kbd>Ctrl+Shift+Q</kbd> / <kbd>Cmd+Shift+Q</kbd>）、新旧终端与控制台选区发送、Run/Debug 输出监听、多标签与独立浮动窗口 / Editor selection, quick fix, Reworked &amp; Classic terminal selection, Run/Debug output monitoring, multi-tab and detached windows</li>
+            <li>AI 辅助特性：Git 提交面板一键生成提交信息（Commit AI）与发送前提示词增强（Prompt Enhancer），单次调用全局禁用聊天落盘，不污染会话历史 / Commit AI and Prompt Enhancer running on no-record one-shot lanes that keep session history clean</li>
+            <li>模型与运行时可视化管理：在「设置 → 模型与运行时」在线安装/升级/回退 SDK（支持内网离线包），连接与编辑 Alibaba ModelStudio、第三方服务商及自定义网关（OpenAI / Anthropic / Gemini 兼容协议、Wire API、Base URL、API Key 与 ModelConfig 全字段），JSONC 无损写回 <code>~/.qwen/settings.json</code> / Visual SDK and provider studio under Settings → Models &amp; Runtime with lossless JSONC write-back to <code>~/.qwen/settings.json</code></li>
+            <li>MCP 与资源库：内置 MCP 市场与服务器状态检测；统一管理智能体（Agents）、技能与自定义命令（Skills &amp; Commands）、提示词库（Prompts） / Built-in MCP marketplace and unified Library for Agents, Skills/Commands, and Prompts</li>
+            <li>366 天纯本地用量看板：基于本机转录实时聚合全量 / 按项目 / 按会话 Token 消耗、模型份额、每日趋势与 12 个月热力图 / Local 366-day usage analytics across all, per-project, and per-session dimensions</li>
+            <li>外观与无障碍体验：深浅双槽 WCAG 2.1 自适应反差色板、内置离线 Geist Sans / Geist Mono 可变字体与自定义字体、10 种界面语言、JCEF OSR 零高斯模糊与浮层重绘守卫 / Dual-slot WCAG 2.1 adaptive themes, bundled offline Geist variable fonts, 10 UI languages, and JCEF OSR repaint guard</li>
         </ul>
 
         <h3>网络请求 / Network</h3>
         <ul>
-            <li>AI 请求由本机运行的 Qwen Code 发往你在 CLI 配置中选定的模型端点（如百炼/DashScope 或任意 OpenAI 兼容端点），插件不代理、不中转 / AI requests go to the model endpoint you configured for the Qwen Code CLI; the plugin neither proxies nor relays them</li>
-            <li>SDK 安装与版本检查访问 npm registry（含你配置的镜像）/ SDK install and update checks reach the npm registry or your configured mirror</li>
-            <li>MCP 市场浏览访问 registry.modelcontextprotocol.io 与 api.github.com；状态检查会连接你自己配置的 MCP 服务器 / MCP marketplace browsing reaches registry.modelcontextprotocol.io and api.github.com; status checks connect to your own MCP servers</li>
-            <li>插件无遥测，不上报使用统计 / No telemetry, no usage reporting</li>
+            <li>AI 请求由本机运行的 Qwen Code SDK 直连你配置的模型端点（如百炼 / ModelStudio、主流兼容网关或企业内网端点），插件不设任何代理或中转服务器 / AI requests go directly from the local Qwen Code SDK to your configured model endpoint; the plugin runs no proxy or relay servers</li>
+            <li>SDK 在线安装与版本检查访问 npm registry（或你配置的镜像源）/ SDK online install and update checks access the npm registry or your configured mirror</li>
+            <li>MCP 市场浏览访问 registry.modelcontextprotocol.io 与 api.github.com；服务器状态检查仅连接你自己配置的 MCP 服务 / MCP marketplace browsing accesses registry.modelcontextprotocol.io and api.github.com; status checks connect only to your configured MCP servers</li>
+            <li>插件无遥测，不上报任何代码或使用统计 / Zero telemetry and no usage reporting</li>
         </ul>
 
         <h3>文件访问与凭证 / File access &amp; credentials</h3>
         <ul>
-            <li>读取 <code>~/.qwen/settings.json</code>：模型目录用于模型选择器，「供应商管理」页用于展示与编辑供应商，mcpServers 定义用于 MCP 设置页 / Reads ~/.qwen/settings.json for the model catalog and MCP server definitions, and for the Providers page</li>
-            <li>「供应商管理」与 MCP 设置页会把改动写回该文件：供应商页只改动 modelProviders 与相关 env 键，MCP 页只改动 mcpServers 与启用状态，其余内容（含注释与格式）原样保留 / The Providers and MCP pages write changes back to that file — only modelProviders plus related env keys, or the mcpServers block and enable/disable state — leaving the rest (comments and formatting included) untouched</li>
-            <li>读取 <code>~/.qwen/projects/</code> 下的会话记录用于历史面板；项目文件按你的指令读取以构建上下文与 Diff / Session transcripts under ~/.qwen/projects/ power the history panel; project files are read on demand for context and diffs</li>
-            <li>API Key 仅在「供应商管理」页按需录入（密码型输入框，已存密钥永不回显、不落日志），由本机 Node 服务写入 <code>~/.qwen/settings.json</code>；插件不扫描磁盘寻找密钥，登录态仍由 Qwen Code CLI 管理 / API keys are entered only on the Providers page (a password field; saved keys are never echoed or logged) and written to ~/.qwen/settings.json by a local Node service; the plugin never scans your disk for keys, and login state stays with the Qwen Code CLI</li>
-            <li>插件自身数据（配置、SDK 依赖）存放在 <code>~/.qwenmate/</code> / Plugin data lives under ~/.qwenmate/</li>
+            <li>读取 <code>~/.qwen/settings.json</code>：用于同步模型目录、「模型与运行时」供应商配置及 MCP 服务定义 / Reads <code>~/.qwen/settings.json</code> for the model catalog, Models &amp; Runtime provider studio, and MCP server definitions</li>
+            <li>「模型与运行时」与 MCP 设置页将改动原子写回 <code>~/.qwen/settings.json</code>，仅修改对应的 <code>modelProviders</code>、关联 <code>env</code> 键或 <code>mcpServers</code> 块，注释、缩进与 BOM 原样保留 / Models &amp; Runtime and MCP pages write back atomically to <code>~/.qwen/settings.json</code>, preserving comments, indentation, and BOM</li>
+            <li>读取 <code>~/.qwen/projects/</code> 下的本地会话记录用于历史面板与本地用量统计；项目源码仅按你的对话指令读取以构建上下文与 Diff / Reads local session transcripts under <code>~/.qwen/projects/</code> for history and local usage stats; project files are accessed on demand for context and diffs</li>
+            <li>API Key 仅在「设置 → 模型与运行时」密码框按需录入（已存密钥永不回显、不落日志），经本机 Node 服务写入 <code>~/.qwen/settings.json</code>；插件不扫描磁盘搜寻密钥，OAuth 登录态由 Qwen Code CLI 管理 / API keys are entered via password fields in Settings → Models &amp; Runtime (never echoed back or logged) and written locally to <code>~/.qwen/settings.json</code>; OAuth login remains managed by the Qwen Code CLI</li>
+            <li>插件自身配置、独立 SDK 依赖与本地标题索引存放在 <code>~/.qwenmate/</code> / Plugin preferences, isolated SDK dependencies, and local title metadata live under <code>~/.qwenmate/</code></li>
         </ul>
 
-        <h3>使用方法 / Getting started</h3>
+        <h3>快速开始 / Getting started</h3>
         <ul>
-            <li>从右侧边栏打开 QwenMate 工具窗口 / Open the QwenMate tool window from the right sidebar</li>
-            <li>首次对话前按「设置 → SDK 依赖」安装 Qwen Code SDK（支持离线包）/ Install the Qwen Code SDK first via Settings → SDK Dependencies (offline packages supported)</li>
-            <li>选中代码后按 <kbd>Ctrl+Alt+K</kbd>（Win/Linux）或 <kbd>Cmd+Alt+K</kbd>（Mac）发送给 AI / Select code and press Ctrl+Alt+K (Win/Linux) or Cmd+Alt+K (Mac)</li>
+            <li>从 IDE 右侧边栏打开 QwenMate 工具窗口 / Open the QwenMate tool window from the right sidebar</li>
+            <li>首次使用前往「设置 → 模型与运行时」一键安装 Qwen Code SDK（支持内网离线包）并连接模型供应商或复用终端 CLI 登录态 / Open Settings → Models &amp; Runtime to install the Qwen Code SDK (offline bundles supported) and configure a provider or reuse your CLI login</li>
+            <li>在编辑器选中代码按 <kbd>Ctrl+Alt+K</kbd>（Win/Linux）或 <kbd>Cmd+Alt+K</kbd>（macOS）直接发起对话 / Select code and press <kbd>Ctrl+Alt+K</kbd> (Win/Linux) or <kbd>Cmd+Alt+K</kbd> (macOS) to chat</li>
         </ul>
 
         <p><em>QwenMate is a community project and is not affiliated with, endorsed by, or sponsored by Alibaba Cloud or JetBrains. / QwenMate 为社区项目，与阿里云、JetBrains 无隶属或背书关系。</em></p>
 
-        <p><em>Keywords: Qwen, Qwen Code, Qwen3, DashScope, Code Generation, AI Coding, AI Coding Assistant, MCP</em></p>
+        <p><em>Keywords: Qwen, Qwen Code, Qwen3, DashScope, ModelStudio, Code Generation, AI Coding, AI Agent, MCP</em></p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
@@ -127,7 +121,7 @@
                            relative-to-action="QwenMate.SendSelectionToTerminalAction"/>
         </action>
 
-        <!-- Quick Fix with Claude Action -->
+        <!-- Quick Fix with QwenMate Action -->
         <action id="QwenMate.QuickFixWithQwenMateAction"
                 class="com.qwenmate.action.editor.QuickFixWithQwenMateAction"
                 icon="/icons/logo-16.png">

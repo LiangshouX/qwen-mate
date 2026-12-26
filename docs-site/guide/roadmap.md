@@ -1,77 +1,55 @@
 # 迭代计划与技术说明
 
-## 当前状态
+## 当前正式版基线：`v1.2.0`
 
-QwenMate 最新正式版为 1.1.1（2026-10-27 发布），发布渠道为 GitHub Releases 与 JetBrains Marketplace，两个渠道分发同一份构建产物。
+QwenMate 当前最新正式版为 **`1.2.0`**（2026-12-26），通过 [GitHub Releases](https://github.com/LiangshouX/qwen-mate/releases) 与 [JetBrains Marketplace（ID `34842`）](https://plugins.jetbrains.com/plugin/34842) 同步分发同一份构建产物。
 
-已具备的核心能力：
+已落地的核心能力版图：
 
-- 对话：流式输出、思考展示、上下文引用（@ / # / !）、图片附件、提示词增强、5 档推理强度、斜杠命令对齐、消息排队（`Ctrl+Q` 与 CLI 一致）
-- IDE 集成：编辑器右键动作与快捷键、文件树和控制台内容发送、运行输出监听、Commit AI、审批与 Diff
-- 生态：MCP 服务器管理、Skills 管理、会话历史与模板
-- 用量：设置页用量统计，本机 token 消耗、模型份额、每日趋势与 12 个月热力图，支持今日 / 7 天 / 30 天切换与全量 / 按项目 / 按会话三个维度
-- 配置：与 Qwen Code CLI 共享 `~/.qwen/settings.json`，供应商与模型可在插件内可视化增删改（写回用户级文件，格式与 CLI 一致）
+- **Precision Studio 对话工作台**：深浅双槽 WCAG 2.1 自适应色板、JAR 离线 Base64 内联 Geist Sans / Geist Mono 可变字体、四态限高内滚过程舱、常驻「任务 | 子代理 | 编辑」三栏底舱、空输入框 `Tab` 幽灵后续建议、首帧并行静默短标题
+- **推理与上下文控制**：`Default` + 5 档（`Low` – `Max`）思考深度、独立思考开关、本地 `/model` 底部单选弹窗与 CLI 对齐的斜杠命令表、`Ctrl+Q` 无打断消息队列、`@ / # / !` 引用与异步图片缩略图附件
+- **IDE 全场景集成**：编辑器选区（`Ctrl+Alt+K`）、快速修复（`Ctrl+Shift+Q`）、2023.3 – 2026.3 新旧终端与控制台选区反射兼容、Run/Debug 输出监听、五档权限模式与原生 Diff 审阅回滚、多标签与分离浮动窗口
+- **6 栏设置中心与生态**：通用、模型与运行时（运行时健康胶囊 + 供应商/模型全字段可视化配置 + JSONC 无损写回 `~/.qwen/settings.json`）、AI 功能（全局 `--no-chat-recording` 的 Commit AI 与提示词增强）、内置 MCP 市场与诊断、资源库（Agents | Skills & 自定义命令 | Prompts）、纯本地 366 天三维用量看板
+- **工程韧性与跨代兼容**：纯 Java `HistoryLocalMetadataStore` 零 Node 子进程秒开历史、大历史 15 轮分页冷启动、全站零高斯模糊与 JCEF OSR 浮层重绘守卫、企业杀软文件锁退避与 `~/.qwenmate/runtime` 回退，以及 IntelliJ Platform `233.0 – 263.*` 全区间 **零弃用 / 零实验性 / 零 override-only API 字节码门禁**
 
-版本细节与历史见仓库中的 [CHANGELOG（中文）](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.zh-CN.md)与 [CHANGELOG（English）](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.md)。
+完整版本演进记录请参阅仓库内的 [CHANGELOG.zh-CN.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.zh-CN.md) 与 [CHANGELOG.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.md)。
 
-## 架构概览
+## 架构概览与本地数据边界
 
-QwenMate 是一个三段式架构：
+![QwenMate 架构与本地数据边界](/media/architecture.zh.svg)
 
-```
-React 前端 (JCEF Webview)
-        ↕  JCEF 桥
-Java 插件层（工具窗口、动作、审批、通知）
-        ↕  NDJSON + marker 协议 + 权限文件 IPC
-Node 进程（TypeScript SDK）
-        ↕  ACP（qwen agent stdio）
-qwen CLI（引擎，独立子进程）
-```
+QwenMate 采用清晰的本机分层架构，坚持 **「不改写上游引擎语义、不设云端中转服务」** 两项基本原则：
 
-几个关键设计：
+1. **JCEF Webview 交互层（React 19 + TypeScript）**：打包为精简的单文件内联资源，经 `JBCefJSQuery` 与宿主通信；负责四态过程舱状态机、双层 Keep-Alive 六栏设置与 OSR 重绘守卫
+2. **JetBrains IDE 宿主层（Java 17）**：负责编辑器/新旧终端/Git4Idea 原生扩展、原生 `DiffManager` 对比回滚、`HistoryLocalMetadataStore` 纯 Java 历史元数据合并与后台受管预热，以及非 OSR / OSR 分模式首帧看门狗
+3. **Node.js 桥接与旁路层（`ai-bridge`）**：
+   - **主对话持久化 SDK 通道**：Java 与常驻 `ai-bridge` 之间走 NDJSON + Marker 协议（配合文件 IPC 完成 `canUseTool` 权限审批），`ai-bridge` 动态加载 `@qwen-code/sdk` 并调用 `query()` 异步流（底层以双向 `stream-json` stdio 协议驱动内置的 Qwen Code CLI），而非标准的 `--acp` 跨厂商子集——这是完整保留思考流、6 档推理强度与实时上下文占比的关键；供应商/MCP 可视化读写与 366 天本地用量则直接基于 `~/.qwen` 本地文件聚合
+   - **进程内静默旁路与单次禁录通道**：通过 `side-chat-client.js` 在进程内直连 `/chat/completions` 完成首帧并行短标题与空框幽灵后续建议；Commit AI 与提示词增强则通过 `askOneShot` 全局携带 `--no-chat-recording` 与独立 `oneshot-*` 系统默认覆写，确保辅助调用零历史污染
 
-- 引擎永远是独立子进程。TS SDK 不是引擎本身，而是客户端，主通道走 ACP（基于 JSON-RPC 的标准协议）
-- 插件与 CLI 共享配置和会话数据，终端里配好的模型、认证、MCP、Skills 在插件里直接可用
-- 前端与 Java 之间通过 JCEF 桥通信，这一层是 Webview 架构固有的
+详细的模块职责与协议对照可参阅仓库内的 [技术设计文档](https://github.com/LiangshouX/qwen-mate/blob/main/docs/%E6%8A%80%E6%9C%AF%E8%AE%BE%E8%AE%A1%E6%96%87%E6%A1%A3.md) 与 [ACP 能力矩阵](https://github.com/LiangshouX/qwen-mate/blob/main/docs/ACP%E8%83%BD%E5%8A%9B%E7%9F%A9%E9%98%B5.md)。
 
-## 演进方向：Java SDK 迁移（评估中）
+## 后续演进方向：官方 Java SDK 直连评估
 
-这是当前在评估的架构方向，尚未排期，以下为调研结论。
+上游 `QwenLM/qwen-code` 仓库正在演进官方 Java SDK 模块。我们持续跟踪评估将 `Java ⇄ ai-bridge (Node) ⇄ SDK` 进一步收敛为 `Java ⇄ 官方 Java SDK ⇄ Qwen CLI 子进程` 的可行性：
 
-### 背景
+### 上游模块现状评估
 
-现有链路中，Java 与 Node 之间有一层自建桥接（NDJSON + marker 协议 + 权限文件 IPC），权限审批的文件 IPC 是历史 bug 高发区。如果用官方 Java 版 SDK 替换 TS SDK，这层桥接有望去掉。
+- **`acp-sdk`（Java 8 通用 ACP 客户端）**：目前对 Qwen 专有扩展面（如流式思考片段、细粒度实时 Token 用量、环境变量注入、MCP 状态探测与模型切换）覆盖尚不完整，暂不满足主力工作台需求
+- **`qwencode-sdk`（Java 11，处于 Alpha 演进期）**：
+  - *Legacy stdio API*：消息族、五档权限模式与会话恢复和 `@qwen-code/sdk` 高度同构，是主要评估候选；当前待补齐图片多模态附件传输与 MCP 状态探测接口
+  - *Daemon API（`qwen serve` REST + SSE）*：回调体系完整，但现阶段建连选模与动态权限切换仍在迭代中
 
-### 官方 Java SDK 现状
+### 演进守则
 
-qwen-code 仓库已提供 Java SDK，共四个模块，与插件相关的是两个：
+- **零体验退化前提**：只有在思考流、实时上下文占比、多模态贴图、本地斜杠命令、五档动态权限与 JSONC 无损配置能力 100% 对齐现有 `ai-bridge` 测试基线后，才会按切片推进替换
+- **共享配置与独立引擎原则不变**：无论桥接层如何演进，底层仍由官方 Qwen Code 引擎执行，且与 `~/.qwen/settings.json` 及 `~/.qwen/projects/` 的双向兼容承诺保持不变
 
-- `acp-sdk`（Java 8，通用 ACP 客户端）：能力缺口较大，全程无 thinking、无 usage 统计、不支持注入环境变量、MCP 状态不可探测、不能选择模型，不适合作为主链路
-- `qwencode-sdk`（Java 11，两套 API）：
-  - legacy stdio API：与 `@qwen-code/sdk` 同构，消息族、权限模式、会话恢复一一对应，是当前评估的首选。缺口是 `sendPrompt` 只支持纯文本，图片附件需要扩展 API，MCP 状态探测无覆盖
-  - daemon API（`qwen serve` REST + SSE）：回调齐全，但 alpha 阶段创建会话不能选模型、无动态权限切换、与 CLI 版本强耦合，暂不适合插件
+## 质量门禁与发布流水线
 
-两个 SDK 目前均为 alpha 版本。
+- **四重自动化构建门禁**：每次发版均通过 `ai-bridge` 协议与写入器单测、`webview` 组件单测与单文件构建、Java 单元测试与 Checkstyle，以及覆盖 `233.15619.7` 至 `263.9005.84`（2026.3.2 GA）的编译期字节码常量池零弃用校验
+- **同源构建双渠道发布**：推送 `v*` 版本标签触发 GitHub Actions 一次构建产出签名一致的插件 ZIP，同步发布至 GitHub Releases 与 JetBrains Marketplace
+- **文档站持续部署**：`main` 分支下的 `docs-site/` 更新后自动通过 VitePress 构建并执行 `smoke.mjs` 全站 12 页标题、导航结构、静态资源与内部链接完整性核验，随后自动部署至 GitHub Pages
 
-### 计划路径
+## 开源致谢与免责声明
 
-1. 协议边界从 npm SDK 的私有消息换成 ACP 标准
-2. 前置核对 ACP 覆盖度：thinking、usage 统计、斜杠命令、附件、权限模式切换，这是最大的风险点
-3. 按切片迁移，`ai-bridge` 现有测试用例平移作为验收标准
-
-迁移完成后，收益是 DaemonBridge 心跳与重启状态机、marker 双向翻译整体消失，权限审批从文件 IPC 变成进程内调用。
-
-### 不变的部分
-
-- qwen CLI 本身是 Node 程序，CLI 检测与启动依赖会保留
-- 引擎独立子进程、与上游 qwen-code 保持同步的原则不变
-- 前端 JCEF 桥不动
-
-## 发布流程
-
-- 打 `v*` 标签触发 CI，一次构建产出的 ZIP 同时发布到 GitHub Release，手动派发时可同包上传 JetBrains Marketplace
-- 帮助文档站（本站）在推送 main 且 `docs-site/` 有变更时自动构建部署
-
-## 免责声明
-
-QwenMate 为社区项目，与阿里云、JetBrains 无隶属或背书关系。针对 Qwen Code 做了专门适配，基于 CC GUI（MIT）开发，以 MIT 许可开源。
+QwenMate 为独立开源社区项目，与阿里云（Alibaba Cloud）及 JetBrains 无隶属、官方合作或背书关系。项目早期基础框架源自 [CC GUI](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui)（MIT），以 MIT 许可证开放全部源码。

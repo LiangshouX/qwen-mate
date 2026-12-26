@@ -29,7 +29,8 @@ import java.util.function.Consumer;
  * Java contract mirrors the reference bridge send shape:
  * session/epoch/cwd/attachments/permissionMode/model/openedFiles/agentPrompt/streaming/reasoning.
  *
- * Node transport is ACP primary ({@code qwen agent stdio}) which emits Claude-compatible tags.
+ * Node transport invokes {@code @qwen-code/sdk} {@code query()} ({@code stream-json} stdio to the
+ * bundled CLI) and emits marker-protocol tags over {@code ai-bridge}.
  */
 public class QwenSDKBridge extends BaseSDKBridge {
 

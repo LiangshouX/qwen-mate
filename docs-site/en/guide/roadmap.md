@@ -1,77 +1,55 @@
 # Roadmap & Technical Notes
 
-## Current state
+## Current Release Baseline: `v1.2.0`
 
-The latest stable release of QwenMate is 1.1.1 (released 2026-10-27). It ships through GitHub Releases and the JetBrains Marketplace; both channels distribute the same build artifact.
+The latest stable release of QwenMate is **`1.2.0`** (2026-12-26), distributed identically across [GitHub Releases](https://github.com/LiangshouX/qwen-mate/releases) and the [JetBrains Marketplace (Plugin ID `34842`)](https://plugins.jetbrains.com/plugin/34842).
 
-Core capabilities today:
+Capabilities shipping today:
 
-- Conversation: streaming output, thinking display, context references (@ / # / !), image attachments, prompt enhancer, five reasoning effort levels, slash commands aligned with Qwen Code, and a message queue (`Ctrl+Q`, same as the CLI)
-- IDE integration: editor context actions and shortcuts, file tree and console content sending, run output monitoring, Commit AI, approvals and diffs
-- Ecosystem: MCP server management, Skills management, session history and templates
-- Usage: a settings page with local token consumption, model share, daily trend, and a 12-month heatmap, switchable across today / 7 days / 30 days and All / By project / By session
-- Configuration: shares `~/.qwen/settings.json` with the Qwen Code CLI, and providers and models are visually editable in the plugin (written back to the user-level file with CLI-identical formatting)
+- **Precision Studio Workspace**: Dual-slot WCAG 2.1 adaptive themes, offline Base64-inlined Geist Sans / Geist Mono variable fonts, a four-state height-capped process pod, persistent `Tasks | Subagents | Edits` composer bar, empty-input `Tab` ghost follow-up suggestions, and first-frame parallel silent session titles
+- **Reasoning & Context Controls**: Six effort tiers (`Default` plus `Low` – `Max`) with an independent thinking switch, local `/model` bottom-sheet default picker, CLI-aligned slash commands, `Ctrl+Q` message queueing, `@ / # / !` references, and async image thumbnail attachments
+- **Full-Spectrum IDE Integration**: Editor selection (`Ctrl+Alt+K`), quick fix (`Ctrl+Shift+Q`), reflective compatibility across Reworked and Classic terminals (`2023.3 – 2026.3`), Run/Debug output monitoring, five permission modes with native JetBrains Diff review/rollback, multi-tab sessions, and detached floating windows
+- **6-Section Settings Center & Ecosystem**: `General`, `Models & Runtime` (runtime health capsule + visual provider/model studio + lossless JSONC write-back to `~/.qwen/settings.json`), `AI Features` (`--no-chat-recording` Commit AI and Prompt Enhancer), `MCP` marketplace and health diagnostics, `Library` (`Agents | Skills & Custom Commands | Prompts`), and 366-day local `Usage` analytics
+- **Resilience & Zero-Deprecation Compatibility**: Pure-Java `HistoryLocalMetadataStore` for zero-Node instant history, 15-turn paged cold start on large chats, zero `backdrop-filter: blur(...)` rules paired with `useOsrPortalRepaintGuard`, corporate antivirus-lock backoff with `~/.qwenmate/runtime` fallback, and a compiled bytecode gate enforcing **zero deprecated, experimental, internal, or override-only platform APIs** across builds `233.0 – 263.*`
 
-See [CHANGELOG](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.md) in the repository for version history.
+For complete release notes, see [CHANGELOG.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.md) and [CHANGELOG.zh-CN.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.zh-CN.md).
 
-## Architecture overview
+## Architecture Overview & Local Data Boundary
 
-QwenMate is a three-stage architecture:
+![QwenMate architecture and local data boundary](/media/architecture.en.svg)
 
-```
-React frontend (JCEF Webview)
-        ↕  JCEF bridge
-Java plugin layer (tool window, actions, approvals, notifications)
-        ↕  NDJSON + marker protocol + permission file IPC
-Node process (TypeScript SDK)
-        ↕  ACP (qwen agent stdio)
-qwen CLI (engine, separate child process)
-```
+QwenMate follows a strict local-first, three-tier architecture built around two invariants—**never fork upstream agent semantics** and **never route user traffic through middleman servers**:
 
-Key design points:
+1. **JCEF Webview Studio (React 19 + TypeScript)**: Compiled into a lean single-file bundle communicating over `JBCefJSQuery`; drives the four-state process pod state machine, double-layer Keep-Alive Settings Center, and OSR portal repaint guards
+2. **JetBrains IDE Host Layer (Java 17)**: Orchestrates editor, terminal, and Git4Idea actions, native `DiffManager` side-by-side reviews, `HistoryLocalMetadataStore` zero-Node metadata merging and cancellable 3s background prewarm, plus mode-aware non-OSR / OSR first-frame watchdogs
+3. **Node.js Bridge & Silent Side Lanes (`ai-bridge`)**:
+   - **Persistent SDK Session Lane**: Java talks to the resident `ai-bridge` daemon over NDJSON + Marker lines (paired with file IPC for `canUseTool` approvals), while `ai-bridge` invokes `@qwen-code/sdk` `query()`—which drives the bundled Qwen Code CLI over bidirectional `stream-json` stdio rather than the standard `--acp` cross-vendor subset. This is what preserves full thinking deltas, 6 effort tiers, and live context occupancy; visual provider/MCP editing and 366-day local usage analytics are powered directly by local `~/.qwen` file aggregation
+   - **In-Process Silent & No-Record Lanes**: `side-chat-client.js` calls `/chat/completions` directly in-process for parallel session titles and empty-input ghost follow-ups, while `askOneShot` enforces `--no-chat-recording` and isolated `oneshot-*` system defaults globally for Commit AI and Prompt Enhancer
 
-- The engine is always a separate child process. The TS SDK is a client rather than the engine itself; the main channel speaks ACP, a standard JSON-RPC based protocol
-- Plugin and CLI share configuration and session data, so anything set up in the terminal works in the plugin
-- Frontend and Java communicate over the JCEF bridge, which is inherent to the Webview architecture
+For deeper protocol analysis, see the repository's [ACP Capability Matrix](https://github.com/LiangshouX/qwen-mate/blob/main/docs/ACP-capability-matrix.en.md).
 
-## Evolution: Java SDK migration (under evaluation)
+## Future Direction: Official Java SDK Evaluation
 
-This is an architecture direction currently under evaluation; nothing is scheduled yet. The following summarizes findings from research.
+Upstream `QwenLM/qwen-code` is developing official Java SDK packages. We are evaluating whether `Java ⇄ ai-bridge (Node) ⇄ SDK` can eventually simplify into `Java ⇄ Official Java SDK ⇄ Qwen CLI child process`:
 
-### Background
+### Upstream Module Assessment
 
-The current link includes a custom Java-to-Node bridge (NDJSON + marker protocol + permission file IPC), and the file-based IPC for permission approvals has historically been a hotspot for bugs. Replacing the TS SDK with an official Java SDK could remove that bridge layer.
+- **`acp-sdk` (Java 8 generic ACP client)**: Currently lacks coverage for Qwen-specific extensions such as streaming thinking deltas, live per-turn token occupancy, environment variable injection, MCP health probing, and model switching
+- **`qwencode-sdk` (Java 11, currently Alpha)**:
+  - *Legacy stdio API*: Closely mirrors `@qwen-code/sdk` message families, permission modes, and session resume—our primary candidate once multimodal image attachments and MCP status probing reach parity
+  - *Daemon API (`qwen serve` REST + SSE)*: Rich callback model, though per-session model selection and dynamic permission switching are still maturing in alpha
 
-### Official Java SDK status
+### Migration Principles
 
-The qwen-code repository ships a Java SDK with four modules; two are relevant to the plugin:
+- **Zero UX regression**: Any slice migration must pass 100% of the existing `ai-bridge` test suite across thinking streams, live context usage, image attachments, local slash commands, dynamic permission modes, and lossless JSONC writes
+- **Shared `~/.qwen` state stays permanent**: Regardless of bridge internals, the official Qwen Code engine remains an isolated local process sharing `~/.qwen/settings.json` and `~/.qwen/projects/` with the terminal CLI
 
-- `acp-sdk` (Java 8, generic ACP client): substantial gaps. No thinking output, no usage statistics, no environment variable injection, no MCP status probing, no model selection. Not suitable as the main channel
-- `qwencode-sdk` (Java 11, two APIs):
-  - legacy stdio API: isomorphic with `@qwen-code/sdk`, message families, permission modes, and session resume map one-to-one. This is the current front-runner. Gaps: `sendPrompt` is text-only (image attachments need an API extension), and MCP status probing is not covered
-  - daemon API (`qwen serve` REST + SSE): complete callbacks, but in alpha it cannot pick a model at session creation, has no dynamic permission switching, and is tightly coupled to the CLI version. Not suitable for the plugin yet
+## Quality Gates & Release Pipeline
 
-Both SDKs are currently alpha.
+- **Four-gate verification**: Every release clears `ai-bridge` unit tests, `webview` unit tests + single-file production bundling, Java unit tests + Checkstyle, and a compiled bytecode constant-pool check verified against IntelliJ Platform `233.15619.7` through `263.9005.84` (2026.3.2 GA)
+- **Single-artifact dual publishing**: Pushing a `v*` tag triggers GitHub Actions to build one reproducible ZIP published to GitHub Releases and uploaded verbatim to the JetBrains Marketplace
+- **Automated docs deployment**: Changes under `docs-site/` on `main` build with VitePress, run `smoke.mjs` across all 12 pages (verifying expected `<h1>` headings, navigation chrome, sitemap count, and HTTP `200` on every internal link and SVG/media asset), and deploy to GitHub Pages
 
-### Planned path
+## Credits & Disclaimer
 
-1. Move the protocol boundary from npm SDK private messages to the ACP standard
-2. Verify ACP coverage first: thinking, usage statistics, slash commands, attachments, permission mode switching. This is the biggest risk
-3. Migrate in slices, using the existing `ai-bridge` test suite as acceptance criteria
-
-The payoff is removal of the DaemonBridge heartbeat and restart state machine, removal of bidirectional marker translation, and permission approvals becoming an in-process call instead of file IPC.
-
-### What stays
-
-- The qwen CLI is a Node program, so CLI detection and launch dependencies stay
-- The engine remains a separate child process, and staying in sync with upstream qwen-code is unchanged
-- The frontend JCEF bridge is untouched
-
-## Release process
-
-- Pushing a `v*` tag triggers CI: one build produces the ZIP attached to the GitHub Release, and on manual dispatch the same ZIP is uploaded to the JetBrains Marketplace
-- This help site rebuilds and redeploys automatically when `docs-site/` changes are pushed to main
-
-## Disclaimer
-
-QwenMate is a community project, not affiliated with, endorsed by, or sponsored by Alibaba Cloud or JetBrains. It is derived from CC GUI (MIT) and open-sourced under the MIT license.
+QwenMate is an independent open-source community project and is not affiliated with, endorsed by, or sponsored by Alibaba Cloud or JetBrains. Initially derived from [CC GUI](https://github.com/zhukunpenglinyutong/jetbrains-cc-gui) (MIT) and released under the MIT License.

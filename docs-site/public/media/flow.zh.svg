@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 356" width="960" height="356" role="img" aria-label="QWENMATE WORKFLOW · 本机 SDK 会话闭环">
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1E293B" stroke-width="0.6" opacity="0.45"/>
+    </pattern>
+    <radialGradient id="glow" cx="82%" cy="12%" r="55%">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0B0E14" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="356" rx="18" fill="#0B0E14"/>
+  <rect width="960" height="356" rx="18" fill="url(#grid)"/>
+  <rect width="960" height="356" rx="18" fill="url(#glow)"/>
+  <rect x="0.75" y="0.75" width="958.5" height="354.5" rx="17.25" fill="none" stroke="#1F2937" stroke-width="1.5"/>
+
+  <circle cx="38" cy="34" r="4.5" fill="#818CF8"/>
+  <text x="50" y="38" fill="#E2E8F0" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" letter-spacing="0.5">QWENMATE WORKFLOW · 本机 SDK 会话闭环</text>
+
+  <rect x="640" y="20" width="292" height="26" rx="13" fill="#131B2E" stroke="#312E81" stroke-width="1"/>
+  <circle cx="656" cy="33" r="3.5" fill="#34D399"/>
+  <text x="668" y="37" fill="#C7D2FE" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="10.8">零中转 · 共享 ~/.qwen 配置与会话</text>
+
+  
+        <g>
+          <rect x="28" y="66" width="220" height="240" rx="14" fill="#121723" stroke="#242E42" stroke-width="1.2"/>
+          <rect x="28" y="66" width="220" height="3" rx="1.5" fill="#818CF8" opacity="0.85"/>
+          <rect x="44" y="84" width="36" height="36" rx="9" fill="#818CF8" fill-opacity="0.13" stroke="#818CF8" stroke-opacity="0.35" stroke-width="1"/>
+          <g transform="translate(50, 90)"><polyline points="9 8 5 12 9 16" fill="none" stroke="#818CF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><polyline points="15 8 19 12 15 16" fill="none" stroke="#818CF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><line x1="13" y1="6" x2="11" y2="18" stroke="#818CF8" stroke-width="1.8" stroke-linecap="round"/></g>
+          <text x="230" y="107" text-anchor="end" fill="#818CF8" fill-opacity="0.85" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="12.2" font-weight="700">STEP 01</text>
+          <text x="44" y="148" fill="#F8FAFC" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.2" font-weight="700">采集 IDE 上下文</text>
+          <text x="44" y="170" fill="#94A3B8" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="10.6">选区 · 诊断 · 终端 · Git</text>
+          <line x1="44" y1="187" x2="232" y2="187" stroke="#1E293B" stroke-width="1"/>
+          <circle cx="48" cy="210" r="2.6" fill="#818CF8"/><text x="59" y="214" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">Ctrl+Alt+K 代码选区直达</text><circle cx="48" cy="238" r="2.6" fill="#818CF8"/><text x="59" y="242" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">@文件 / 图像粘贴引用</text><circle cx="48" cy="266" r="2.6" fill="#818CF8"/><text x="59" y="270" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">终端报错与 Git 变更集</text>
+        </g><path d="M246 186 H258 M254 181.5 L259 186 L254 190.5" fill="none" stroke="#6366F1" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <g>
+          <rect x="256" y="66" width="220" height="240" rx="14" fill="#121723" stroke="#242E42" stroke-width="1.2"/>
+          <rect x="256" y="66" width="220" height="3" rx="1.5" fill="#A78BFA" opacity="0.85"/>
+          <rect x="272" y="84" width="36" height="36" rx="9" fill="#A78BFA" fill-opacity="0.13" stroke="#A78BFA" stroke-opacity="0.35" stroke-width="1"/>
+          <g transform="translate(278, 90)"><rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="#A78BFA" stroke-width="1.8"/><line x1="10" y1="4" x2="10" y2="7" stroke="#A78BFA" stroke-width="1.8" stroke-linecap="round"/><line x1="14" y1="4" x2="14" y2="7" stroke="#A78BFA" stroke-width="1.8" stroke-linecap="round"/><line x1="10" y1="17" x2="10" y2="20" stroke="#A78BFA" stroke-width="1.8" stroke-linecap="round"/><line x1="14" y1="17" x2="14" y2="20" stroke="#A78BFA" stroke-width="1.8" stroke-linecap="round"/><line x1="4" y1="10" x2="7" y2="10" stroke="#A78BFA" stroke-width="1.8" stroke-linecap="round"/><line x1="17" y1="10" x2="20" y2="10" stroke="#A78BFA" stroke-width="1.8" stroke-linecap="round"/></g>
+          <text x="458" y="107" text-anchor="end" fill="#A78BFA" fill-opacity="0.85" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="12.2" font-weight="700">STEP 02</text>
+          <text x="272" y="148" fill="#F8FAFC" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.2" font-weight="700">本机 SDK 会话调度</text>
+          <text x="272" y="170" fill="#94A3B8" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="10.6">query() · stream-json 驱动 CLI</text>
+          <line x1="272" y1="187" x2="460" y2="187" stroke="#1E293B" stroke-width="1"/>
+          <circle cx="276" cy="210" r="2.6" fill="#A78BFA"/><text x="287" y="214" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">共享 ~/.qwen/settings.json</text><circle cx="276" cy="238" r="2.6" fill="#A78BFA"/><text x="287" y="242" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">6 档思考强度与独立开关</text><circle cx="276" cy="266" r="2.6" fill="#A78BFA"/><text x="287" y="270" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">首帧并行静默生成短标题</text>
+        </g><path d="M474 186 H486 M482 181.5 L487 186 L482 190.5" fill="none" stroke="#6366F1" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <g>
+          <rect x="484" y="66" width="220" height="240" rx="14" fill="#121723" stroke="#242E42" stroke-width="1.2"/>
+          <rect x="484" y="66" width="220" height="3" rx="1.5" fill="#34D399" opacity="0.85"/>
+          <rect x="500" y="84" width="36" height="36" rx="9" fill="#34D399" fill-opacity="0.13" stroke="#34D399" stroke-opacity="0.35" stroke-width="1"/>
+          <g transform="translate(506, 90)"><path d="M12 4L6 6.5V11.5C6 15.6 8.6 19.1 12 20C15.4 19.1 18 15.6 18 11.5V6.5L12 4Z" fill="none" stroke="#34D399" stroke-width="1.8" stroke-linejoin="round"/><polyline points="9.5 12 11.2 13.8 14.8 10.2" fill="none" stroke="#34D399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+          <text x="686" y="107" text-anchor="end" fill="#34D399" fill-opacity="0.85" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="12.2" font-weight="700">STEP 03</text>
+          <text x="500" y="148" fill="#F8FAFC" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.2" font-weight="700">四态过程舱与审批</text>
+          <text x="500" y="170" fill="#94A3B8" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="10.6">限高视口 · 显式权限门禁</text>
+          <line x1="500" y1="187" x2="688" y2="187" stroke="#1E293B" stroke-width="1"/>
+          <circle cx="504" cy="210" r="2.6" fill="#34D399"/><text x="515" y="214" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">思考 / 工具 / 子代理聚合</text><circle cx="504" cy="238" r="2.6" fill="#34D399"/><text x="515" y="242" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">文件写入与命令逐项审批</text><circle cx="504" cy="266" r="2.6" fill="#34D399"/><text x="515" y="270" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">常驻任务 · 子代理 · 编辑栏</text>
+        </g><path d="M702 186 H714 M710 181.5 L715 186 L710 190.5" fill="none" stroke="#6366F1" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <g>
+          <rect x="712" y="66" width="220" height="240" rx="14" fill="#121723" stroke="#242E42" stroke-width="1.2"/>
+          <rect x="712" y="66" width="220" height="3" rx="1.5" fill="#FBBF24" opacity="0.85"/>
+          <rect x="728" y="84" width="36" height="36" rx="9" fill="#FBBF24" fill-opacity="0.13" stroke="#FBBF24" stroke-opacity="0.35" stroke-width="1"/>
+          <g transform="translate(734, 90)"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="none" stroke="#FBBF24" stroke-width="1.8"/><line x1="12" y1="8" x2="12" y2="16" stroke="#FBBF24" stroke-width="1.6" stroke-dasharray="2 2"/><line x1="7.5" y1="10.5" x2="10" y2="10.5" stroke="#FBBF24" stroke-width="1.8" stroke-linecap="round"/><line x1="14" y1="13.5" x2="16.5" y2="13.5" stroke="#FBBF24" stroke-width="1.8" stroke-linecap="round"/></g>
+          <text x="914" y="107" text-anchor="end" fill="#FBBF24" fill-opacity="0.85" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="12.2" font-weight="700">STEP 04</text>
+          <text x="728" y="148" fill="#F8FAFC" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.2" font-weight="700">原生审阅与本地沉淀</text>
+          <text x="728" y="170" fill="#94A3B8" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="10.6">IDE Diff · 零进程历史</text>
+          <line x1="728" y1="187" x2="916" y2="187" stroke="#1E293B" stroke-width="1"/>
+          <circle cx="732" cy="210" r="2.6" fill="#FBBF24"/><text x="743" y="214" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">调用 IDE 原生 Diff 对比</text><circle cx="732" cy="238" r="2.6" fill="#FBBF24"/><text x="743" y="242" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">Tab 采纳空输入后续建议</text><circle cx="732" cy="266" r="2.6" fill="#FBBF24"/><text x="743" y="270" fill="#CBD5E1" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.2">秒开历史与 366 天本地用量</text>
+        </g>
+
+  <text x="480" y="334" text-anchor="middle" fill="#64748B" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">所有推理请求由本机 Qwen Code SDK (内置 CLI) 直连你配置的模型端点，插件不设任何中转服务。</text>
+</svg>

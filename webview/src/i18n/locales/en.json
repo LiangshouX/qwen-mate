@@ -1696,8 +1696,8 @@
   "modelSelect": {
     "title": "Default model",
     "hint": "Choosing here changes Qwen Code's global default model. To switch only the current session, use the model selector below the input box.",
-    "empty": "No models are configured in ~/.qwen/settings.json yet. Add one in Provider settings first.",
-    "openProviderSettings": "Open provider settings",
+    "empty": "No models are configured in ~/.qwen/settings.json yet. Add one in Settings → Models & Runtime first.",
+    "openProviderSettings": "Open Models & Runtime",
     "current": "Current default",
     "saving": "Saving…",
     "saved": "Default model set to {{model}}",
@@ -1705,7 +1705,7 @@
     "sessionSet": "Model switched to {{model}} for this session",
     "usageHint": "Usage: /model to pick the global default, /model <model-id> to switch this session, /model --global <model-id> to set the global default.",
     "fastUnsupported": "Switching the fast model from the chat input is not supported yet. Use the model settings at the bottom of the input box.",
-    "projectUnsupported": "Project-scoped model settings are not supported yet. Use Settings → Providers to change them."
+    "projectUnsupported": "Project-scoped model settings are not supported yet. Use Settings → Models & Runtime to change them."
   },
   "modes": {
     "plan": {
@@ -1866,7 +1866,7 @@
     "notConfigured": "Not configured",
     "notConfiguredEmpty": "Not configured (value is empty or missing)",
     "defaultBaseUrl": "Default (not explicitly configured)",
-    "configTip": "Tip: CLI can read from environment variables or settings.json; this plugin only supports reading from settings.json to avoid issues. You can configure it in the plugin's top-right Settings > Provider Management",
+    "configTip": "Tip: While the CLI can read from environment variables or settings.json, this plugin reads exclusively from ~/.qwen/settings.json for consistency. Configure providers under Settings → Models & Runtime.",
     "apiError": "API error",
     "apiErrorCauses": "Possible causes:\n1. API Key is not configured correctly\n2. Third-party proxy service configuration issue\n3. Please check the configuration in ~/.qwen/settings.json",
     "codexAuthError": "Authentication error:",
@@ -1891,7 +1891,7 @@
   },
   "error": {
     "providerNotConfigured": "Provider Not Configured",
-    "providerNotConfiguredDesc": "No AI provider is configured yet, or access to the local configuration has not been authorized. Please complete setup in Provider Management settings before starting a conversation.",
+    "providerNotConfiguredDesc": "No AI provider is configured yet, or access to the local configuration has not been authorized. Complete setup in Settings → Models & Runtime before starting a conversation.",
     "goToProviderSettings": "Go to Settings"
   },
   "errorDiagnostic": {

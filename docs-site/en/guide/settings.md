@@ -1,87 +1,90 @@
 # Settings Reference
 
-Open settings from the gear icon in the QwenMate panel header. The sidebar contains nine pages, described below in order.
+Click the gear icon in the top-right corner of the QwenMate tool window to open the **Settings Center**. In `v1.2.0`, Settings is organized into **six high-cohesion sections** backed by double-layer Keep-Alive caching for zero-flicker switching and 100% backward compatibility with legacy deep links.
 
-## Basic Configuration
+## 1. General
 
-Appearance, behavior, and runtime environment.
+Controls Precision Studio appearance, typography, localization, and conversation interaction behavior.
 
-- **Theme**: dark / light, following the IDE or set independently
-- **Colors**: user message background and chat bar color, with preset swatches, a custom hex value, and a one-click reset
-- **UI font / code font**: follow the IDE editor font by default, or point to a custom font file
-- **DIFF theme**: four options, follow panel theme, follow editor, light, soft dark
-- **Language**: manual selection or follow the IDE; defaults to Chinese until you set it once
-- **Behavior toggles**: switches for conversation behavior such as streaming output, including managed memory (off by default; when on, a turn also waits for the background memory task, which can add tens of seconds to minutes)
-- **Notifications**: sound notification (custom sound supported), AskUserQuestion prompts, and more
-- **Environment**: Node.js executable path and working directory; the plugin auto-detects Node.js when the path is empty
+### Appearance & Typography
 
-## Providers
+- **Theme**: Choose **Follow IDE**, **Dark**, or **Light**
+- **Dual-slot WCAG 2.1 adaptive palettes**: Dark and Light modes maintain **independent** accent and user-bubble color slots, automatically computing high-contrast foreground text via WCAG 2.1 relative luminance. Pick from curated presets, enter any hex color, or reset the active theme's default in one click
+- **Three typography modes**:
+  - **Modern Preset (Default, `modernPreset`)**: Bundles SIL OFL variable fonts **Geist Sans** and **Geist Mono** (`Geist-Variable.woff2` / `GeistMono-Variable.woff2`), inlined offline from the plugin JAR as `data:font/...;base64,...` URIs so both standard and remote-mode JCEF render crisp UI and code type with zero network requests
+  - **Follow IDE**: Synchronizes font families and sizes with your JetBrains IDE UI and editor settings
+  - **Custom Font**: Load local `.woff2`, `.woff`, `.ttf`, or `.otf` font files (files up to 15 MB are automatically Base64-inlined)
+- **Diff Theme**: Four options—follow panel theme, follow IDE editor, light, or soft dark
+- **Language**: Ten built-in UI locales (English, Simplified Chinese, Traditional Chinese, Japanese, Korean, Spanish, French, Brazilian Portuguese, Russian, and Hindi), set manually or synced with the IDE
 
-Two tabs:
+### Interaction & Notifications
 
-- **Model Providers**: visual configuration of the model providers and models in `~/.qwen/settings.json`
-- **CLI Tools**: read-only detection of the local `qwen` command (installed or not, plus version), with an entry point to the install guide
+- **Streaming & auto-collapse process steps**: Toggle live streaming and whether completed process pods fold smoothly into a single-line summary bar (`autoCollapseProcessEnabled`, mirrored by the quick switch at the bottom-left of the composer)
+- **Smart follow-up suggestions**: Enable or disable empty-input ghost follow-up overlays (`Tab` / `→` to adopt)
+- **Managed memory**: Toggle CLI background memory consolidation at turn end (off by default to avoid post-turn wait time)
+- **Send shortcut & local input history**: Configure send keybindings and clear the local prompt history (`localStorage` stores your latest 100 full prompts with zero Node subprocess overhead)
+- **Notifications & approval timeout**: Configure task-completion audio cues (custom sound supported), `AskUserQuestion` balloon alerts, and tool-approval timeout windows
 
-### Model Providers
+## 2. Models & Runtime
 
-The page groups the CLI-preset providers (Alibaba ModelStudio, third-party services, Custom), custom provider buckets, and standalone models, and lets you:
+Brings underlying Node.js / SDK health management and visual model-provider configuration together in one studio view.
 
-- **Connect / configure / remove**: connect a preset provider and configure its protocol (OpenAI / Anthropic / Gemini compatible), Wire API, endpoint, API key, models (a searchable preset list or custom IDs), and advanced options (thinking, context window, max_tokens, modalities); deletions ask for confirmation
-- **Add, edit, and remove models**: model entries cover the full ModelConfig field set (identity, route and credentials, generation config, extra_body, custom headers), and both preset buckets and standalone models are editable one by one
-- **API key safety**: the input is a password field and saved keys are never echoed back; status badges show "configured / env variable reference / from shell environment / not set", with a two-step "clear key" action
+### Top Bar: Runtime Health Capsule
 
-Changes are written back to the **user-level** `~/.qwen/settings.json` by a local Node service, using the same JSONC-preserving engine as the CLI, so comments, indentation, line endings, and BOM survive untouched, with a pre-write validation and a recovery copy kept on failure. If a project-level `settings.json` defines `modelProviders`, a warning at the top of the page notes the override; this page only edits the user-level file.
+Click the **Runtime Health** capsule toggle in the top bar to inspect or manage local execution dependencies:
 
-Login state stays with the Qwen Code CLI, while API keys can be configured right here on the Model Providers tab.
+- **Node.js Runtime**: Auto-detects your `node` binary and version (plugin check accepts `>= 18`, while the current `@qwen-code/sdk` requires `>= 22`; **`22 LTS` recommended**), with optional manual binary path and working-directory overrides
+- **Qwen Code SDK Dependency**: Displays the active `@qwen-code/sdk` version and integrity status under `~/.qwenmate/dependencies/qwen-sdk/`, supporting one-click online install, upgrade, rollback, reinstall, and offline bundle instructions
+- **Read-only `qwen` CLI Detection**: Probes your `PATH` for a global `qwen` binary and version (remember: the SDK already bundles the CLI, so a global `qwen` binary is only needed for browser OAuth sign-in or standalone terminal usage)
 
-## SDK Dependencies
+### Main Studio: Visual Model Provider Configuration
 
-Install, upgrade, roll back, and reinstall the Qwen Code SDK on this page, offline packages included.
+Collapsible provider group cards display **`Configured / Total / In-Use`** summary pills across **Alibaba ModelStudio**, **Third-Party Providers**, **Custom Gateways**, and **Standalone Models**:
 
-Guidance for incomplete installs and version rollbacks surfaces here as well.
+- **Connect, edit & remove providers**: Configure 13+ CLI-preset providers or custom endpoints across `OpenAI`, `Anthropic`, and `Gemini` compatible protocols, Wire API modes, Base URLs, API keys, and model catalogs, with cascading cleanup and confirmation on delete
+- **Full `ModelConfig` editing**: Add, edit, or delete individual model entries covering model ID, display name, route/credential overrides, thinking/reasoning capability, `contextWindow`, `max_tokens`, modalities, `extra_body`, and custom HTTP headers
+- **Write-only API key security**: API keys use password inputs, pass over local `stdin`, and **saved keys are never echoed back to the UI or written to logs**. Status badges indicate `Configured`, `Env Reference`, `From Shell Env`, or `Not Set`, paired with a two-step **Clear Key** action
+- **Lossless CLI-compatible JSONC write-back**: Edits write atomically to the **user-level** `~/.qwen/settings.json` via a port of the CLI's JSONC writer—**preserving comments, indentation, line endings, and BOM byte-for-byte** with pre-write validation and failure recovery backups. If a project-level `.qwen/settings.json` overrides `modelProviders`, an explicit banner warns you at the top of the page
 
-## Usage Stats
+## 3. AI Features
 
-Local usage data written by the Qwen Code CLI: token consumption, sessions, requests, tool calls, and lines of code changed. The dimension switches between All / By project / By session (session view shows the selected session for the whole page, and the trend line only for sessions spanning multiple days), across three time windows (today / 7 days / 30 days), with a token split, model share, skill ranking, a daily trend, and a 12-month heatmap; refresh on demand. If your Qwen Code version is too old to record usage data, the page shows a version notice.
+Configures QwenMate's built-in one-shot AI helpers. Both helpers run through `askOneShot` with global `--no-chat-recording` and isolated `oneshot-*` system defaults, so **helper calls never create ghost entries in your session history or usage transcripts**:
 
-## MCP Servers
+- **Commit AI (Commit Message Generation)**: Pick a dedicated provider/model and customize the system prompt used by the Git Commit toolbar button, with one-click reset to defaults
+- **Prompt Enhancer**: Configure the model, mode (auto/manual), and rewrite instructions used when expanding drafts in the chat composer
 
-Manage Model Context Protocol servers:
+## 4. MCP
 
-- Browse the built-in marketplace to add common servers quickly
-- Add, edit, and remove server configurations manually
-- Inspect connection status and the tool list each server provides
+Manage Model Context Protocol servers bidirectionally with the `mcpServers` block in `~/.qwen/settings.json`:
 
-MCP servers configured in the terminal show up here as well; the configuration is shared with the CLI.
+- **Built-in MCP Marketplace**: Discover and add popular community and official MCP servers in seconds (with graceful local cache fallback when offline)
+- **Server CRUD & toggles**: Add, edit, enable/disable, or remove `stdio`, `sse`, and `http` servers with custom arguments and environment variables
+- **Live health & tool inventory**: Inspect real-time connection status and browse the exact tools exposed by each server
 
-## Prompt Enhancer
+## 5. Library
 
-Configure the prompt enhancer rule that rewrites your input before sending. The rule is customizable and can be reset to the default in one click.
+A segmented asset hub for your reusable customization building blocks:
 
-## Commit AI
+- **Agents**: Create, edit, import, and export specialized personas (invoked in chat with `#name`)
+- **Skills & Custom Commands**: Switch between Qwen Code Skills and Custom Slash Commands scanned from user-level `~/.qwen/commands` and project-level `.qwen/commands`, complete with `All / Global / Project` counters, search, expandable YAML frontmatter, and **one-click open in the IDE editor**
+- **Prompts**: Curate reusable prompt templates (inserted in chat with `!keyword`)
 
-Configuration for Git commit message generation. The entry point is the IDE's commit panel; see [Getting Started](./getting-started#commit-ai).
+## 6. Usage
 
-## Skills
+Pure-local, zero-telemetry token and coding activity analytics:
 
-Browse and manage Qwen Code skills, sharing the same skill directory as the CLI.
+- **366-day live transcript aggregation**: Aggregates local session transcripts directly from `~/.qwen/projects/` across the past 366 days (silently filtering out legacy internal one-shot helper transcripts and refreshing automatically when resumed sessions grow)
+- **Three dimensions & time windows**: Slice by **All / By Project / By Session** across **Today / 7 Days / 30 Days** (session view focuses the entire dashboard on the chosen session and plots trend lines for multi-day sessions)
+- **Visual breakdown**: Input / output / cached token splits, session and tool-call counts, lines of code added/removed, model share, skill rankings, daily trend charts, and a **12-month activity heatmap**
 
-## Other Settings
+## Local Configuration Files & Data Boundaries
 
-- **Input history completion**: toggle history auto-completion, view and delete history entries, clear low-importance items
-- Miscellaneous settings
-
-## Configuration files
-
-| Location | Contents | Who edits it |
+| Path | Contents | Managed By |
 | --- | --- | --- |
-| `~/.qwen/settings.json` | Model, authentication, MCP, Skills, and other CLI configuration | Qwen Code CLI, the plugin (Providers / MCP pages), or a direct file edit |
-| `~/.qwen/` | CLI session data | Shared between CLI and plugin |
-| `~/.qwenmate/` | Plugin data and SDK dependency | Managed by the plugin |
-
-Conversation parameters such as reasoning effort are adjusted in the conversation UI, not on the settings pages.
-
-## Notes
-
-- Plugin and CLI configuration and sessions are fully shared, so anything you set up in the terminal works in the plugin
-- Provider and model changes are written back to the user-level `settings.json` with CLI-identical formatting; login state stays with the Qwen Code CLI
+| `~/.qwen/settings.json` | Model providers (`modelProviders`), default model, MCP servers (`mcpServers`), and CLI settings | Shared bidirectionally between Qwen Code CLI and QwenMate (`Models & Runtime`, `MCP`, `/model`), preserving JSONC comments |
+| `<project>/.qwen/settings.json` | Optional project-scoped CLI overrides | Read-only detection in QwenMate (displays an override notice; never mutated by the plugin) |
+| `~/.qwen/projects/` | Per-project JSONL session transcripts | Shared between CLI and plugin; powers session history restore and 366-day local usage analytics |
+| `~/.qwen/commands/` & `<project>/.qwen/commands/` | Global and project custom slash commands (Markdown + frontmatter) | Scanned in `Library → Skills` with one-click editing in the IDE |
+| `~/.qwenmate/config.json` | UI theme, dual-slot colors, font mode, auto-collapse, and ghost follow-up preferences | QwenMate plugin |
+| `~/.qwenmate/dependencies/qwen-sdk/` | Isolated `@qwen-code/sdk` installation (including its bundled CLI) | `Models & Runtime` SDK manager or offline installer script |
+| `~/.qwenmate/runtime/` | Fallback `ai-bridge` extraction directory when corporate antivirus locks standard plugin temp paths | QwenMate startup resolver |
