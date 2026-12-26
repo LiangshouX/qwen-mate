@@ -14,6 +14,7 @@ import {
   stripThinkBlocks,
 } from './side-chat-client.js';
 import sessionTitles from './session-titles-service.cjs';
+import { syncCliSessionTitle } from './cli-session-title-sync.js';
 import { getQwenMateDir } from '../utils/path-utils.js';
 
 const DEFAULT_TITLE_MODEL = 'auto';
@@ -690,11 +691,13 @@ export async function generateTitleViaAsk(userMessage, options = {}) {
 }
 
 /**
- * Save AI title to the provider-agnostic session titles store.
+ * Save AI title to the provider-agnostic session titles store and mirror it
+ * into the CLI session transcript/sidecar (same persistence as `/rename --auto`).
  * @param {string} sessionId
  * @param {string} title
+ * @param {object} [options] - { cwd, homeDir, skipCliSync }
  */
-async function saveAiTitle(sessionId, title) {
+async function saveAiTitle(sessionId, title, options = {}) {
   try {
     const titleStore = sessionTitleTestHooks.titleStore || sessionTitles;
     if (!titleStore.setAiTitle(sessionId, title)) {
@@ -704,6 +707,18 @@ async function saveAiTitle(sessionId, title) {
 
     // Notify the Java layer so it can forward to the frontend for display
     emitTitleGenerated(sessionId, title);
+
+    if (!options.skipCliSync) {
+      const cliSync = syncCliSessionTitle(sessionId, title, {
+        cwd: options.cwd,
+        homeDir: options.homeDir,
+      });
+      if (cliSync.synced) {
+        logTitleEvent('info', 'Synced AI title to CLI session: "' + title + '" for session ' + sessionId);
+      } else if (cliSync.reason && cliSync.reason !== 'transcript-not-found') {
+        logTitleEvent('info', 'CLI session title sync skipped: ' + cliSync.reason);
+      }
+    }
     return true;
   } catch (e) {
     logTitleEvent('error', 'Failed to save AI title: ' + e.message);
@@ -830,9 +845,24 @@ export async function generateSessionTitle(userMessage, sessionId, cwd, model, o
 
     const title = await generateTitleWithLane(input, { cwd, model, ...titleOptions }, meta);
     if (title) {
+      // A manually renamed session (plugin edit) must keep its title on the
+      // CLI side too; only auto-titled sessions are mirrored into the transcript.
+      let hasManualTitle = false;
+      try {
+        const titleStore = sessionTitleTestHooks.titleStore || sessionTitles;
+        if (typeof titleStore.getTitle === 'function') {
+          hasManualTitle = Boolean(titleStore.getTitle(sessionId));
+        }
+      } catch {
+        hasManualTitle = false;
+      }
       // saveAiTitle returning false signals an FS error; don't retry — disk
       // problems are usually persistent and a retry storm helps no one.
-      const saved = await saveAiTitle(sessionId, title);
+      const saved = await saveAiTitle(sessionId, title, {
+        cwd,
+        homeDir: titleOptions.homeDir || sessionTitleTestHooks.homeDir,
+        skipCliSync: hasManualTitle,
+      });
       status = saved ? 'emitted' : 'failed';
       return true;
     }
