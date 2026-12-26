@@ -1,5 +1,20 @@
 # Changelog
 
+##### 1.2.1 (2026-12-26)
+
+Maintenance release fixing font-scale rendering artifacts, narrow-window input layouts, settings-file safety, and compatibility with IDEs that do not include the Java, Python, or Terminal plugins.
+
+Fixed:
+
+- Fixed ghost dropdown/dialog artifacts in OSR mode and after changing the interface font size: generic repaints no longer apply CSS zoom to the app root and now request a native browser surface invalidation
+- Fixed completion and selector dropdowns overflowing very narrow tool windows, and prevented attachment, message-queue, and editor areas from pushing the input box or send button out of short windows
+- Fixed unsent chat-input attachments leaking between side-by-side chat tabs; attachment drafts are now isolated per tab
+- Fixed MCP server save/delete and follow-up-suggestion writes corrupting JSONC comments or formatting, failing to create a missing `~/.qwen` directory on first save, or silently writing a stale legacy config when `settings.json` is malformed or read-only; write failures are now reported to the user
+- Fixed the stored API key being sent back to the webview in the Qwen configuration payload; the UI now only receives whether a key is configured
+- Fixed hung Node.js helper processes ignoring their timeout and lingering daemon child process trees after shutdown
+- Fixed provider configuration and Skills requests blocking the IDE UI thread
+- Fixed class navigation, Java/Python context collection, and terminal context collection failing in IDEs where the corresponding optional plugin is unavailable or disabled
+
 ##### 1.2.0 (2026-12-26)
 
 Major release delivering the **Precision Studio UI & four-state bounded process pod**, **first-frame parallel silent session titles & zero-Node instant history**, **JCEF OSR artifact-free rendering & enterprise intranet cold-start resilience**, and **zero deprecated / experimental / internal / override-only platform API usages across IntelliJ IDEA 2023.3 – 2026.3.2 (`233.0 – 263.*`)**.
