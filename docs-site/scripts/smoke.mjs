@@ -137,7 +137,11 @@ async function checkPage(path, expectedH1) {
     if (!checkedLinks.has(target)) {
       checkedLinks.add(target)
       const r = await get(target)
-      if (r.status !== 200) failures.push(`${path} -> ${target}: HTTP ${r.status}`)
+      if (r.status !== 200) {
+        failures.push(`${path} -> ${target}: HTTP ${r.status}`)
+      } else if (target.endsWith('.svg') && /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(r.body)) {
+        failures.push(`${path} -> ${target}: unescaped '&' in SVG XML`)
+      }
     }
   }
 }

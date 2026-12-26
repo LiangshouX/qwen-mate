@@ -29,14 +29,14 @@
   <polygon points="340,237 348,237 344,243" fill="#818CF8"/>
 
   <rect x="28" y="244" width="632" height="92" rx="14" fill="#111622" stroke="#2E3654" stroke-width="1.2"/>
-  <text x="44" y="266" fill="#C4B5FD" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="11.2" font-weight="700">Node.js 桥接层 (ai-bridge · Node >= 18, 推荐 20/22 LTS)</text>
+  <text x="44" y="266" fill="#C4B5FD" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace" font-size="11.2" font-weight="700">Node.js 桥接层 (ai-bridge · Node &gt;= 18, 推荐 20/22 LTS)</text>
 
   <rect x="42" y="276" width="290" height="48" rx="8" fill="#171F32" stroke="#312E81" stroke-width="1"/>
   <text x="54" y="294" fill="#E0E7FF" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">主对话持久化 SDK 通道</text>
   <text x="54" y="313" fill="#94A3B8" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.2">query() 经 stream-json 驱动内置 CLI · 3s 预热</text>
 
   <rect x="344" y="276" width="302" height="48" rx="8" fill="#171F32" stroke="#065F46" stroke-width="1"/>
-  <text x="356" y="294" fill="#D1FAE5" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">进程内静默旁路 & 单次禁录通道</text>
+  <text x="356" y="294" fill="#D1FAE5" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700">进程内静默旁路 &amp; 单次禁录通道</text>
   <text x="356" y="313" fill="#94A3B8" font-family="'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.1">HTTP 直连短标题与后续建议 · 单次调用 --no-chat-recording</text>
 
   <line x1="344" y1="336" x2="344" y2="352" stroke="#FBBF24" stroke-width="1.8"/>
