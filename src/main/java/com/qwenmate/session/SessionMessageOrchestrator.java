@@ -4,6 +4,7 @@ import com.qwenmate.handler.SettingsHandler;
 import com.qwenmate.notifications.QwenMateNotifier;
 import com.qwenmate.provider.common.SessionHistoryIncompleteException;
 import com.qwenmate.provider.common.SessionHistoryNotFoundException;
+import com.qwenmate.provider.qwen.QwenTranscriptLiveCursor;
 import com.qwenmate.util.TokenUsageUtils;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -348,6 +349,161 @@ public class SessionMessageOrchestrator {
                 callbackFacade.notifyQwenMateHistoryPageError(sessionId, e.getMessage());
             }
         });
+    }
+
+    /** Outcome of a quiet live-follow page refresh. */
+    public static final class LivePageRefresh {
+        public final boolean applied;
+        public final boolean trailingTurnIncomplete;
+        public final String lastConversationUuid;
+
+        LivePageRefresh(boolean applied, boolean trailingTurnIncomplete, String lastConversationUuid) {
+            this.applied = applied;
+            this.trailingTurnIncomplete = trailingTurnIncomplete;
+            this.lastConversationUuid = lastConversationUuid;
+        }
+
+        public static LivePageRefresh skipped() {
+            return new LivePageRefresh(false, false, null);
+        }
+    }
+
+    /**
+     * Quietly reload the latest history page for a session that is being followed
+     * while an external CLI owns it. Unlike {@link #loadFromServer()} this does not
+     * flip the loading flag, so the follow poller cannot make the UI flicker with
+     * spinners between tool steps. Returns {@code applied=false} when the session is
+     * busy/loading or changed underneath the caller.
+     */
+    public LivePageRefresh refreshLivePageQuietly() {
+        String requestedSessionId = state.getSessionId();
+        if (requestedSessionId == null || requestedSessionId.isBlank()) {
+            return LivePageRefresh.skipped();
+        }
+        String requestedCwd = state.getCwd();
+        String requestedProvider = state.getProvider();
+        try {
+            JsonObject firstPage = null;
+            List<JsonObject> serverMessages = null;
+            if ("qwen".equalsIgnoreCase(requestedProvider)) {
+                try {
+                    firstPage = historyAccess.getProviderSessionMessagesPage(
+                            requestedProvider, requestedSessionId, requestedCwd, null, FIRST_SCREEN_TURN_LIMIT);
+                } catch (Exception e) {
+                    LOG.debug("Live history page read failed, falling back to full load: " + e.getMessage());
+                    firstPage = null;
+                }
+            }
+            boolean paginated = firstPage != null && isSuccessfulPage(firstPage);
+            if (paginated) {
+                serverMessages = new ArrayList<>();
+                for (JsonElement element : firstPage.getAsJsonArray("messages")) {
+                    if (element.isJsonObject()) {
+                        serverMessages.add(element.getAsJsonObject());
+                    }
+                }
+            } else {
+                serverMessages = historyAccess.getProviderSessionMessages(
+                        requestedProvider, requestedSessionId, requestedCwd);
+            }
+            if (serverMessages == null) {
+                return LivePageRefresh.skipped();
+            }
+            List<QwenMateSession.Message> loadedMessages = new ArrayList<>(serverMessages.size());
+            JsonObject lastParsedServerMessage = null;
+            for (JsonObject msg : serverMessages) {
+                QwenMateSession.Message message = messageParser.parseServerMessage(msg);
+                if (message != null) {
+                    loadedMessages.add(message);
+                    lastParsedServerMessage = msg;
+                }
+            }
+            boolean trailingIncomplete = QwenTranscriptLiveCursor.isTrailingMessageIncomplete(lastParsedServerMessage);
+            String lastUuid = lastParsedServerMessage != null
+                    ? QwenTranscriptParserSupport.uuidOf(lastParsedServerMessage)
+                    : null;
+
+            synchronized (state.getMessageStateLock()) {
+                if (!Objects.equals(requestedSessionId, state.getSessionId())
+                        || !Objects.equals(requestedCwd, state.getCwd())
+                        || !Objects.equals(requestedProvider, state.getProvider())
+                        || state.isBusy()
+                        || state.isLoading()) {
+                    return LivePageRefresh.skipped();
+                }
+                state.replaceMessages(loadedMessages);
+                state.setError(null);
+                state.updateLastModifiedTime();
+                callbackFacade.notifyMessageUpdate(state.getMessagesSnapshot());
+                if (paginated) {
+                    int fromTurn = intField(firstPage, "fromTurn", 0);
+                    int totalTurns = intField(firstPage, "totalTurns", 0);
+                    boolean hasMore = firstPage.has("hasMore") && firstPage.get("hasMore").getAsBoolean();
+                    historyFromTurn = fromTurn;
+                    historyTotalTurns = totalTurns;
+                    historyHasMore = hasMore;
+                    String title = extractSessionTitle(firstPage);
+                    if (title == null) {
+                        title = resolveFallbackTitle(requestedProvider, requestedSessionId, requestedCwd);
+                    }
+                    callbackFacade.notifyQwenMateHistoryPageInfo(
+                            requestedSessionId, fromTurn, totalTurns, hasMore, false, title);
+                } else {
+                    String title = resolveFallbackTitle(requestedProvider, requestedSessionId, requestedCwd);
+                    seedHistoryPageInfoAfterFullLoad(requestedSessionId, loadedMessages, title);
+                }
+            }
+            return new LivePageRefresh(true, trailingIncomplete, lastUuid);
+        } catch (Exception e) {
+            LOG.debug("Quiet live history refresh failed: " + e.getMessage());
+            return LivePageRefresh.skipped();
+        }
+    }
+
+    /**
+     * Append unconverted server messages produced by a live transcript tail read.
+     * Runs only while the session is idle so it can never race a plugin-owned
+     * streaming turn.
+     *
+     * @return true when the messages were accepted and pushed to the frontend
+     */
+    public boolean appendLiveFollowMessages(List<JsonObject> serverMessages) {
+        if (serverMessages == null || serverMessages.isEmpty()) {
+            return false;
+        }
+        List<QwenMateSession.Message> parsed = new ArrayList<>(serverMessages.size());
+        for (JsonObject msg : serverMessages) {
+            QwenMateSession.Message message = messageParser.parseServerMessage(msg);
+            if (message != null) {
+                parsed.add(message);
+            }
+        }
+        if (parsed.isEmpty()) {
+            return false;
+        }
+        synchronized (state.getMessageStateLock()) {
+            if (state.getSessionId() == null || state.isBusy() || state.isLoading()) {
+                return false;
+            }
+            state.getMessagesReference().addAll(parsed);
+            state.updateLastModifiedTime();
+            callbackFacade.notifyMessageUpdate(state.getMessagesSnapshot());
+        }
+        return true;
+    }
+
+    /** Small static helper kept local to the orchestrator to avoid widening parser API. */
+    private static final class QwenTranscriptParserSupport {
+        static String uuidOf(JsonObject message) {
+            if (message == null || !message.has("uuid") || message.get("uuid").isJsonNull()) {
+                return null;
+            }
+            try {
+                return message.get("uuid").getAsString();
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
     }
 
     /**

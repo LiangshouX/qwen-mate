@@ -11,6 +11,7 @@ import { downloadJSON } from '../../../utils/exportMarkdown';
 import { releaseSessionTransition } from '../sessionTransition';
 import { drainPendingDependencyStatus } from '../settingsBootstrap';
 import { applyRunningSessionsFromBridge } from '../../../utils/runningSessions';
+import { applySessionFollowStateFromBridge } from '../../../utils/sessionFollowState';
 import {
   isDependencyStatusResponse,
   settleDependencyStatusRequest,
@@ -144,6 +145,10 @@ export function registerSessionAndSdkCallbacks(
 
   window.updateRunningSessions = (json: string) => {
     applyRunningSessionsFromBridge(json);
+  };
+
+  window.updateSessionFollowState = (json: string) => {
+    applySessionFollowStateFromBridge(json);
   };
 
   // Backend rejected a history load because the session is actively running in

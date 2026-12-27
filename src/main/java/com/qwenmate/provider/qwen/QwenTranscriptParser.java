@@ -384,7 +384,7 @@ public final class QwenTranscriptParser {
         return convertRecord(record, new HashMap<>());
     }
 
-    private static List<JsonObject> convertRecord(
+    static List<JsonObject> convertRecord(
             JsonObject record,
             Map<String, Deque<String>> pendingToolCallIdsByName
     ) {
@@ -1117,7 +1117,7 @@ public final class QwenTranscriptParser {
         return status != null && (status.equalsIgnoreCase("error") || status.equalsIgnoreCase("failed"));
     }
 
-    private static boolean isSidechain(JsonObject record) {
+    static boolean isSidechain(JsonObject record) {
         if (record == null || !record.has("isSidechain") || record.get("isSidechain").isJsonNull()) {
             return false;
         }
@@ -1129,7 +1129,7 @@ public final class QwenTranscriptParser {
     }
 
     /** Parse one JSONL line into an object record, or null for anything unusable. */
-    private static JsonObject tryParseRecord(String line) {
+    static JsonObject tryParseRecord(String line) {
         try {
             JsonElement parsed = JsonParser.parseString(line);
             return parsed.isJsonObject() ? parsed.getAsJsonObject() : null;
@@ -1139,7 +1139,7 @@ public final class QwenTranscriptParser {
         }
     }
 
-    private static String getString(JsonObject object, String key) {
+    static String getString(JsonObject object, String key) {
         if (object == null || !object.has(key) || object.get(key).isJsonNull()) {
             return null;
         }
@@ -1147,7 +1147,7 @@ public final class QwenTranscriptParser {
         return element.isJsonPrimitive() ? element.getAsString() : null;
     }
 
-    private static JsonObject getObject(JsonObject object, String key) {
+    static JsonObject getObject(JsonObject object, String key) {
         if (object == null || !object.has(key) || !object.get(key).isJsonObject()) {
             return null;
         }

@@ -594,6 +594,9 @@ public class ChatWindowDelegate {
         // never shown. The webview is now ready, so replay whatever is pending.
         host.getPermissionHandler().replayPendingDialogsToWebview();
         replayCurrentSessionStateToFrontend();
+        if (host.getOwnerWindow() != null) {
+            host.getOwnerWindow().replayLiveFollowStateToFrontend();
+        }
         if (runtimeRecovery) {
             refreshFrontendDerivedState();
         }

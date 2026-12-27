@@ -2,7 +2,7 @@
 
 ##### 1.2.1 (2026-12-26)
 
-Maintenance release fixing font-scale rendering artifacts, narrow-window input layouts, settings-file safety, session history navigation, CLI title sync, usage statistics, and compatibility with IDEs that do not include the Java, Python, or Terminal plugins.
+Maintenance release fixing font-scale rendering artifacts, narrow-window input layouts, settings-file safety, session history navigation, live CLI session sync, CLI title sync, usage statistics, and compatibility with IDEs that do not include the Java, Python, or Terminal plugins.
 
 Fixed:
 
@@ -15,6 +15,7 @@ Fixed:
 - Fixed the stored API key being sent back to the webview in the Qwen configuration payload; the UI now only receives whether a key is configured
 - Fixed hung Node.js helper processes ignoring their timeout and lingering daemon child process trees after shutdown
 - Fixed the session history view covering the app header with no visible back/exit button; history now provides a back button and `Esc` to return, and clicking a session that is still running in another chat tab switches to that live tab instead of showing a static snapshot
+- Sessions still running in an external Qwen Code CLI now keep syncing into the chat view after each assistant/tool step (about 1-second polling) instead of rendering as a stopped or interrupted snapshot, and remain marked as running while the CLI process is alive
 - Auto-generated session titles are now written back to the CLI session transcript and title sidecar so CLI session lists and `--resume` show the summary title, without overwriting manual `/rename` titles
 - Fixed undercounted usage statistics under Qwen Code 0.31.x by accumulating run-scoped usage segments and merging telemetry sidecar and inline sources
 - Fixed provider configuration and Skills requests blocking the IDE UI thread

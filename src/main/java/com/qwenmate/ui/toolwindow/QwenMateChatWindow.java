@@ -10,13 +10,16 @@ import com.qwenmate.handler.core.MessageDispatcher;
 import com.qwenmate.handler.PermissionHandler;
 import com.qwenmate.notifications.QwenMateNotifier;
 import com.qwenmate.permission.PermissionService;
-import com.qwenmate.provider.qwen.QwenHistoryReader;
-import com.qwenmate.provider.qwen.QwenSDKBridge;
 import com.qwenmate.provider.common.DaemonBridge;
 import com.qwenmate.provider.common.MessageCallback;
+import com.qwenmate.provider.qwen.QwenHistoryReader;
+import com.qwenmate.provider.qwen.QwenLiveCliSessionDetector;
+import com.qwenmate.provider.qwen.QwenSDKBridge;
+import com.qwenmate.provider.qwen.QwenTranscriptLiveCursor;
 import com.qwenmate.session.QwenMateSession;
 import com.qwenmate.session.SessionCallbackAdapter;
 import com.qwenmate.session.SessionLifecycleManager;
+import com.qwenmate.session.SessionMessageOrchestrator;
 import com.qwenmate.session.SessionState;
 import com.qwenmate.session.StreamMessageCoalescer;
 import com.qwenmate.settings.QwenMateSettingsService;
@@ -56,6 +59,7 @@ import java.awt.event.HierarchyEvent;
 import java.awt.event.HierarchyListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -193,6 +197,24 @@ public class QwenMateChatWindow {
             Disposer.newDisposable("ccgui-deferred-reload-safety");
     private final Alarm deferredReloadSafetyAlarm =
             new Alarm(Alarm.ThreadToUse.POOLED_THREAD, safetyAlarmDisposable);
+
+    // Transient follow state for a session still owned by an external CLI process.
+    // Mutated only on the pooled follow alarm thread; the published payload is
+    // volatile so a webview reload can replay the current follow marker.
+    private static final long LIVE_FOLLOW_POLL_MS = 1000L;
+    private static final int LIVE_FOLLOW_BASELINE_RETRIES = 3;
+    private final Disposable liveFollowAlarmDisposable =
+            Disposer.newDisposable("ccgui-live-session-follow");
+    private final Alarm liveFollowAlarm =
+            new Alarm(Alarm.ThreadToUse.POOLED_THREAD, liveFollowAlarmDisposable);
+    private String liveFollowSessionId;
+    private Path liveFollowTranscriptPath;
+    private QwenTranscriptLiveCursor liveFollowCursor;
+    private String liveFollowPublishedSessionId = "";
+    private boolean liveFollowPublishedFollowing;
+    private boolean liveFollowPublishedRunning;
+    private volatile String liveFollowPublishedPayload =
+            "{\"sessionId\":\"\",\"following\":false,\"running\":false}";
 
     private HandlerContext handlerContext;
     // volatile: assigned once on the EDT during init, then read lock-free from the JCEF UI thread
@@ -451,6 +473,7 @@ public class QwenMateChatWindow {
 
         setupSessionCallbacks();
         initializeSessionInfo();
+        scheduleLiveFollowTick(LIVE_FOLLOW_POLL_MS);
 
         // Delay JCEF browser creation to avoid service initialization conflicts
         // during JBCefApp$Holder class init (ProxyMigrationService dependency).
@@ -614,6 +637,220 @@ public class QwenMateChatWindow {
         } catch (Exception e) {
             LOG.warn("[QwenMateChatWindow] Failed to broadcast running sessions: " + e.getMessage());
         }
+    }
+
+    // ==================== External CLI live follow ====================
+
+    private void scheduleLiveFollowTick(long delayMs) {
+        if (disposed) {
+            return;
+        }
+        liveFollowAlarm.cancelAllRequests();
+        liveFollowAlarm.addRequest(this::liveFollowTick, delayMs);
+    }
+
+    private void liveFollowTick() {
+        if (disposed) {
+            return;
+        }
+        try {
+            runLiveFollowStep();
+        } catch (Exception e) {
+            LOG.debug("[LiveFollow] tick failed: " + e.getMessage());
+        } finally {
+            if (!disposed) {
+                scheduleLiveFollowTick(LIVE_FOLLOW_POLL_MS);
+            }
+        }
+    }
+
+    private void runLiveFollowStep() {
+        QwenMateSession current = session;
+        if (current == null) {
+            stopLiveFollow("no-session");
+            return;
+        }
+        String sid = current.getSessionId();
+        String provider = current.getProvider();
+        if (sid == null || sid.isBlank() || !"qwen".equalsIgnoreCase(provider)) {
+            stopLiveFollow("session-ineligible");
+            return;
+        }
+        boolean idle = !current.isBusy() && !current.isLoading()
+                && (streamCoalescer == null
+                    || (!streamCoalescer.isStreamActive() && !streamCoalescer.isSnapshotBuildPending()));
+        if (!idle) {
+            stopLiveFollow("session-busy");
+            return;
+        }
+        if (QwenMateChatWindow.findRunningSessionWindow(project, sid, this) != null) {
+            stopLiveFollow("other-tab-running");
+            return;
+        }
+        String cwd = current.getCwd();
+        if (cwd == null || cwd.isBlank()) {
+            cwd = project.getBasePath();
+        }
+        QwenLiveCliSessionDetector.LiveSession live =
+                QwenLiveCliSessionDetector.findLiveSession(sid, cwd);
+        if (live == null) {
+            finishLiveFollow(current, sid);
+            return;
+        }
+        if (!sid.equals(liveFollowSessionId) || liveFollowCursor == null) {
+            startLiveFollow(current, sid, cwd, live);
+            return;
+        }
+        if (!live.transcriptFile.equals(liveFollowTranscriptPath)) {
+            stopLiveFollow("transcript-changed");
+            startLiveFollow(current, sid, cwd, live);
+            return;
+        }
+        pollLiveFollow(current, sid, cwd, live);
+    }
+
+    private void startLiveFollow(
+            QwenMateSession current,
+            String sid,
+            String cwd,
+            QwenLiveCliSessionDetector.LiveSession live
+    ) {
+        clearLiveFollowCursor();
+        SessionMessageOrchestrator.LivePageRefresh baseline = null;
+        QwenTranscriptLiveCursor cursor = null;
+        try {
+            for (int attempt = 0; attempt < LIVE_FOLLOW_BASELINE_RETRIES; attempt++) {
+                baseline = current.getOrchestrator().refreshLivePageQuietly();
+                if (!baseline.applied) {
+                    return;
+                }
+                cursor = QwenTranscriptLiveCursor.openAtEnd(
+                        live.transcriptFile, baseline.trailingTurnIncomplete);
+                String stateUuid = baseline.lastConversationUuid;
+                String cursorUuid = cursor.getLastConversationRecordUuid();
+                if (stateUuid == null || cursorUuid == null || stateUuid.equals(cursorUuid)) {
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("[LiveFollow] baseline failed: " + e.getMessage());
+            return;
+        }
+        if (baseline == null || !baseline.applied || cursor == null) {
+            return;
+        }
+        liveFollowSessionId = sid;
+        liveFollowTranscriptPath = live.transcriptFile;
+        liveFollowCursor = cursor;
+        boolean running = cursor.isTurnRunning();
+        publishLiveFollowState(sid, true, running);
+        LOG.info("[LiveFollow] following external CLI session " + sid
+                + " pid=" + live.pid + " running=" + running);
+    }
+
+    private void pollLiveFollow(
+            QwenMateSession current,
+            String sid,
+            String cwd,
+            QwenLiveCliSessionDetector.LiveSession live
+    ) {
+        QwenTranscriptLiveCursor.PollResult result;
+        try {
+            result = liveFollowCursor.poll();
+        } catch (Exception e) {
+            LOG.debug("[LiveFollow] poll failed: " + e.getMessage());
+            stopLiveFollow("poll-error");
+            return;
+        }
+        if (result.resetRequired) {
+            LOG.info("[LiveFollow] transcript changed shape; reloading baseline for " + sid);
+            startLiveFollow(current, sid, cwd, live);
+            return;
+        }
+        if (!result.newMessages.isEmpty()) {
+            boolean applied = current.getOrchestrator().appendLiveFollowMessages(result.newMessages);
+            if (!applied) {
+                stopLiveFollow("append-rejected");
+                return;
+            }
+            LOG.debug("[LiveFollow] appended " + result.newMessages.size() + " messages for " + sid);
+        }
+        publishLiveFollowState(sid, true, result.turnRunning);
+    }
+
+    private void finishLiveFollow(QwenMateSession current, String sid) {
+        boolean wasFollowing = sid.equals(liveFollowSessionId) && liveFollowCursor != null;
+        QwenTranscriptLiveCursor cursor = liveFollowCursor;
+        if (wasFollowing && cursor != null) {
+            try {
+                QwenTranscriptLiveCursor.PollResult result = cursor.poll();
+                if (!result.resetRequired && !result.newMessages.isEmpty()) {
+                    current.getOrchestrator().appendLiveFollowMessages(result.newMessages);
+                }
+            } catch (Exception e) {
+                LOG.debug("[LiveFollow] final poll failed: " + e.getMessage());
+            }
+        }
+        clearLiveFollowCursor();
+        if (wasFollowing) {
+            try {
+                current.getOrchestrator().refreshLivePageQuietly();
+            } catch (Exception e) {
+                LOG.debug("[LiveFollow] final refresh failed: " + e.getMessage());
+            }
+        }
+        publishLiveFollowState("", false, false);
+    }
+
+    private void stopLiveFollow(String reason) {
+        boolean hadState = liveFollowCursor != null || liveFollowSessionId != null;
+        clearLiveFollowCursor();
+        if (hadState || !"".equals(liveFollowPublishedSessionId)) {
+            LOG.debug("[LiveFollow] stopped (" + reason + ")");
+            publishLiveFollowState("", false, false);
+        }
+    }
+
+    private void clearLiveFollowCursor() {
+        liveFollowSessionId = null;
+        liveFollowTranscriptPath = null;
+        liveFollowCursor = null;
+    }
+
+    private void publishLiveFollowState(String sessionId, boolean following, boolean running) {
+        String effectiveSid = sessionId != null ? sessionId : "";
+        boolean effectiveFollowing = following && !effectiveSid.isEmpty();
+        boolean effectiveRunning = effectiveFollowing && running;
+        if (effectiveSid.equals(liveFollowPublishedSessionId)
+                && effectiveFollowing == liveFollowPublishedFollowing
+                && effectiveRunning == liveFollowPublishedRunning
+                && liveFollowPublishedPayload != null) {
+            return;
+        }
+        JsonObject payload = new JsonObject();
+        payload.addProperty("sessionId", effectiveSid);
+        payload.addProperty("following", effectiveFollowing);
+        payload.addProperty("running", effectiveRunning);
+        if (effectiveFollowing) {
+            payload.addProperty("source", "cli");
+        }
+        String json = payload.toString();
+        liveFollowPublishedSessionId = effectiveSid;
+        liveFollowPublishedFollowing = effectiveFollowing;
+        liveFollowPublishedRunning = effectiveRunning;
+        liveFollowPublishedPayload = json;
+        if (!disposed) {
+            callJavaScript("updateSessionFollowState", JsUtils.escapeJs(json));
+        }
+    }
+
+    /** Re-push the current live-follow marker after a webview reload. */
+    public void replayLiveFollowStateToFrontend() {
+        String payload = liveFollowPublishedPayload;
+        if (disposed || payload == null) {
+            return;
+        }
+        callJavaScript("updateSessionFollowState", JsUtils.escapeJs(payload));
     }
 
     private boolean isActiveContent() {
@@ -3142,6 +3379,9 @@ public class QwenMateChatWindow {
         Disposer.dispose(surfaceRefreshAlarmDisposable);
         deferredReloadSafetyAlarm.cancelAllRequests();
         Disposer.dispose(safetyAlarmDisposable);
+        liveFollowAlarm.cancelAllRequests();
+        clearLiveFollowCursor();
+        Disposer.dispose(liveFollowAlarmDisposable);
         historyPrewarmAlarm.cancelAllRequests();
         cancelHistoryPrewarm();
         Disposer.dispose(historyPrewarmAlarmDisposable);

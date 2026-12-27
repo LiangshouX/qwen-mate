@@ -25,6 +25,7 @@ import type { QwenMateMessage, TodoItem, ToolResultBlock } from '../types';
 import type { useMessageProcessing, useFileChanges, useSubagents, useFileChangesManagement, useModelProviderState, useMessageQueue } from '../hooks';
 import type { GetToolResultRawFn } from '../contexts/SubagentContext';
 import { reconcileMessageKeys, type MessageKeySnapshot } from '../utils/messageUtils';
+import { isLiveFollowRunning, useSessionFollowState } from '../utils/sessionFollowState';
 
 type SubagentHistoryMap = ReturnType<typeof useMessages>['subagentHistories'];
 type ProviderState = ReturnType<typeof useModelProviderState>;
@@ -153,6 +154,9 @@ export const ChatScreen = ({
   const { t } = useTranslation();
   const { messages, loading, isThinking, streamingActive, loadingStartTime, subagentHistories } = useMessages();
   const { currentSessionId } = useSession();
+  const followState = useSessionFollowState();
+  const liveFollowRunning = isLiveFollowRunning(followState, currentSessionId);
+  const displayStreamingActive = streamingActive || liveFollowRunning;
   const previousMessageKeySnapshotRef = useRef<MessageKeySnapshot | undefined>(undefined);
   const messageKeySnapshot = useMemo(
     () => reconcileMessageKeys(
@@ -260,7 +264,7 @@ export const ChatScreen = ({
                   ref={messageListRef}
                   messages={mergedMessages}
                   messageKeys={messageKeySnapshot.keys}
-                  streamingActive={streamingActive}
+                  streamingActive={displayStreamingActive}
                   isThinking={isThinking}
                   loading={loading}
                   loadingStartTime={loadingStartTime}

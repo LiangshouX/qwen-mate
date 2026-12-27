@@ -592,6 +592,12 @@ interface Window {
   updateRunningSessions?: (json: string) => void;
 
   /**
+   * Live-follow snapshot for a session owned by an external CLI process:
+   * JSON object { sessionId, following, running, source? }.
+   */
+  updateSessionFollowState?: (json: string) => void;
+
+  /**
    * Restore this tab's session context after a history load was redirected to
    * the tab that is actively running the requested session.
    */
