@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://liangshoux.github.io/qwen-mate/en/">Documentation</a> · <a href="https://plugins.jetbrains.com/plugin/34842">JetBrains Marketplace</a> · <a href="./CHANGELOG.md">Changelog</a>
+  <a href="./README.md">English</a> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://liangshoux.github.io/qwen-mate/en/">Documentation</a> · <a href="https://plugins.jetbrains.com/plugin/34842">JetBrains Marketplace</a> · <a href="./CHANGELOG.en.md">Changelog</a>
 </p>
 
 QwenMate neither forks a closed agent engine nor routes traffic through a proxy server. All planning, file reads and edits, shell commands, and MCP tool calls are executed on your machine by the official `@qwen-code/sdk` via its `query()` API—the SDK bundles the Qwen Code CLI and drives it over bidirectional `stream-json` stdio rather than a narrow generic ACP subset.
@@ -102,7 +102,7 @@ Online Help Site: **[https://liangshoux.github.io/qwen-mate/en/](https://liangsh
 | [Technical Design (ZH)](./docs/技术设计文档.md) | Contributors | Three-tier Java / React Webview / `ai-bridge` architecture, threading, startup state machine |
 | [ACP Capability Matrix](./docs/ACP-capability-matrix.en.md) | Contributors | Evidence-backed comparison of standard ACP vs. QwenMate's direct SDK path |
 | [Compatibility Verification](./docs/compatibility/README.md) | Maintainers | 2023.3 – 2026.3.2 reflective API strategy, verification matrix, bytecode zero-deprecation gate |
-| [Changelog](./CHANGELOG.md) | All users | Release history of features, improvements, and bug fixes |
+| [Changelog](./CHANGELOG.en.md) | All users | Release history of features, improvements, and bug fixes |
 
 ---
 

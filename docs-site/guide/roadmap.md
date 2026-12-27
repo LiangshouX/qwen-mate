@@ -12,7 +12,7 @@ QwenMate 当前最新正式版为 **`1.2.0`**（2026-12-26），通过 [GitHub R
 - **6 栏设置中心与生态**：通用、模型与运行时（运行时健康胶囊 + 供应商/模型全字段可视化配置 + JSONC 无损写回 `~/.qwen/settings.json`）、AI 功能（全局 `--no-chat-recording` 的 Commit AI 与提示词增强）、内置 MCP 市场与诊断、资源库（Agents | Skills & 自定义命令 | Prompts）、纯本地 366 天三维用量看板
 - **工程韧性与跨代兼容**：纯 Java `HistoryLocalMetadataStore` 零 Node 子进程秒开历史、大历史 15 轮分页冷启动、全站零高斯模糊与 JCEF OSR 浮层重绘守卫、企业杀软文件锁退避与 `~/.qwenmate/runtime` 回退，以及 IntelliJ Platform `233.0 – 263.*` 全区间 **零弃用 / 零实验性 / 零 override-only API 字节码门禁**
 
-完整版本演进记录请参阅仓库内的 [CHANGELOG.zh-CN.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.zh-CN.md) 与 [CHANGELOG.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.md)。
+完整版本演进记录请参阅仓库内的 [CHANGELOG.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.md)（中文）与 [CHANGELOG.en.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.en.md)（English）。
 
 ## 架构概览与本地数据边界
 

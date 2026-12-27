@@ -12,7 +12,7 @@ Capabilities shipping today:
 - **6-Section Settings Center & Ecosystem**: `General`, `Models & Runtime` (runtime health capsule + visual provider/model studio + lossless JSONC write-back to `~/.qwen/settings.json`), `AI Features` (`--no-chat-recording` Commit AI and Prompt Enhancer), `MCP` marketplace and health diagnostics, `Library` (`Agents | Skills & Custom Commands | Prompts`), and 366-day local `Usage` analytics
 - **Resilience & Zero-Deprecation Compatibility**: Pure-Java `HistoryLocalMetadataStore` for zero-Node instant history, 15-turn paged cold start on large chats, zero `backdrop-filter: blur(...)` rules paired with `useOsrPortalRepaintGuard`, corporate antivirus-lock backoff with `~/.qwenmate/runtime` fallback, and a compiled bytecode gate enforcing **zero deprecated, experimental, internal, or override-only platform APIs** across builds `233.0 – 263.*`
 
-For complete release notes, see [CHANGELOG.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.md) and [CHANGELOG.zh-CN.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.zh-CN.md).
+For complete release notes, see [CHANGELOG.en.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.en.md) and [CHANGELOG.md](https://github.com/LiangshouX/qwen-mate/blob/main/CHANGELOG.md) (Chinese).
 
 ## Architecture Overview & Local Data Boundary
 

@@ -1,219 +1,218 @@
-# Changelog
+# 更新日志
 
 ##### 1.2.1 (2026-12-26)
 
-Maintenance release fixing font-scale rendering artifacts, narrow-window input layouts, settings-file safety, session history navigation, live CLI session sync, CLI title sync, usage statistics, and compatibility with IDEs that do not include the Java, Python, or Terminal plugins.
+维护版本，修复字体缩放后的界面残影、窄矮窗口输入区布局、配置文件写入安全、历史会话导航、外部 CLI 运行中会话同步、CLI 标题同步与用量统计问题，以及未安装 Java / Python / 终端插件时的兼容性问题。
 
-Fixed:
+修复：
 
-- Fixed ghost dropdown/dialog artifacts in OSR mode and after changing the interface font size: generic repaints no longer apply CSS zoom to the app root and now request a native browser surface invalidation
-- Fixed the bundled Geist modern preset hint appearing twice under each font selector in Settings
-- Fixed completion and selector dropdowns overflowing very narrow tool windows, and prevented attachment, message-queue, and editor areas from pushing the input box or send button out of short windows
-- Fixed inline input-history completion suffixes lingering beside the placeholder after submitting or clearing the chat input
-- Fixed unsent chat-input attachments leaking between side-by-side chat tabs; attachment drafts are now isolated per tab
-- Fixed MCP server save/delete and follow-up-suggestion writes corrupting JSONC comments or formatting, failing to create a missing `~/.qwen` directory on first save, or silently writing a stale legacy config when `settings.json` is malformed or read-only; write failures are now reported to the user
-- Fixed the stored API key being sent back to the webview in the Qwen configuration payload; the UI now only receives whether a key is configured
-- Fixed hung Node.js helper processes ignoring their timeout and lingering daemon child process trees after shutdown
-- Fixed the session history view covering the app header with no visible back/exit button; history now provides a back button and `Esc` to return, and clicking a session that is still running in another chat tab switches to that live tab instead of showing a static snapshot
-- Sessions still running in an external Qwen Code CLI now keep syncing into the chat view after each assistant/tool step (about 1-second polling) instead of rendering as a stopped or interrupted snapshot, and remain marked as running while the CLI process is alive
-- Auto-generated session titles are now written back to the CLI session transcript and title sidecar so CLI session lists and `--resume` show the summary title, without overwriting manual `/rename` titles
-- Fixed undercounted usage statistics under Qwen Code 0.31.x by accumulating run-scoped usage segments and merging telemetry sidecar and inline sources
-- Fixed provider configuration and Skills requests blocking the IDE UI thread
-- Eliminated direct bytecode references to optional Java, Python, and Terminal plugin classes so static compatibility verification passes cleanly in non-Java IDEs (such as PyCharm and WebStorm) and disabling the Terminal plugin no longer triggers class-loading errors
+- 修复 OSR 模式下以及调整界面字号后下拉框、弹窗残留残影的问题：通用重绘不再对应用根节点施加 CSS zoom，并改为请求原生浏览器刷新渲染表面
+- 修复设置页「UI 字体」「代码字体」下的内置 Geist 预设提示重复显示两遍的问题
+- 修复补全与选择下拉框在极窄工具窗口中溢出视口，以及附件、排队消息和编辑区在矮窗口中挤出输入框或发送按钮的问题
+- 修复发送消息或清空输入框后，本地历史输入补全后缀偶发残留并与空框占位提示同屏拼接的问题
+- 修复未发送的输入框附件草稿在左右分屏的多个会话标签间互相覆盖或误删的问题：附件草稿现按标签页独立隔离
+- 修复 MCP 服务器保存/删除与「后续建议」开关写入时破坏 JSONC 注释与格式、首次保存时无法自动创建缺失的 `~/.qwen` 目录，以及 `settings.json` 损坏或只读时静默写入旧版配置并伪装成功的问题；写入失败现会明确提示用户
+- 修复已配置的 API Key 会在 Qwen 配置回传中被发回前端的问题：界面现在只会收到“是否已配置密钥”的状态
+- 修复挂起的 Node.js 辅助子进程不遵守超时设置、以及守护进程关闭后子进程树仍常驻的问题
+- 修复历史会话列表全屏覆盖应用头部且没有返回/退出按钮的问题：现提供返回按钮并支持 `Esc` 退出，点击仍在其他聊天标签页运行的会话会直接切换到该运行中标签页，不再只显示静态快照
+- 外部 Qwen Code CLI 中仍在运行的会话现会在每段助手回复或工具步骤完成后自动同步到聊天界面（约 1 秒轮询），不再把运行中的快照显示成「已停止 / 执行中断」，并在 CLI 进程仍存活时持续显示为执行中
+- 自动生成的会话摘要标题现会同步写回 CLI 会话记录与标题侧车文件，使 CLI 会话列表与 `--resume` 显示摘要标题，同时不覆盖用户手动 `/rename` 的标题
+- 修复 Qwen Code 0.31.x 下用量统计少算的问题：按 runScoped 分段累加用量记录，并合并遥测侧车与内联双源
+- 修复供应商配置与 Skills 列表请求阻塞 IDE 界面线程的问题
+- 消除核心字节码对可选插件（Java / Python / 终端）的静态硬引用，解决 PyCharm、WebStorm 等非 Java IDE 的插件市场静态兼容性告警以及禁用终端插件时的类加载异常
 
 ##### 1.2.0 (2026-12-26)
 
-Major release delivering the **Precision Studio UI & four-state bounded process pod**, **first-frame parallel silent session titles & zero-Node instant history**, **JCEF OSR artifact-free rendering & enterprise intranet cold-start resilience**, and **zero deprecated / experimental / internal / override-only platform API usages across IntelliJ IDEA 2023.3 – 2026.3.2 (`233.0 – 263.*`)**.
+重磅升级版本：围绕 **Precision Studio 视觉与对话舱体验**、**首帧并行静默短标题与零 Node 子进程秒开历史**、**JCEF OSR 零残影渲染与企业内网冷启动韧性**，以及 **IntelliJ IDEA 2023.3 – 2026.3.2（`233.0 – 263.*`）跨代平台 API 零弃用告警** 四条主线完成重构。
 
-Added:
+新增：
 
-- **Precision Studio visual system & bundled variable fonts**: dual-slot WCAG 2.1 adaptive light/dark palettes (independent per-theme accent slots with one-click reset to theme defaults), `28px` frameless Ghost Timeline tool rows, and tabular numerals; bundled SIL OFL variable fonts Geist Sans and Geist Mono (`Geist-Variable.woff2` / `GeistMono-Variable.woff2`) plus custom `.woff2` / `.ttf` / `.otf` fonts (up to 15 MB) inlined offline as `data:font/...;base64,...` for full remote-mode JCEF compatibility
-- **Four-state bounded process pod & persistent 3-column composer bar**: expanded thinking, tool, and subagent timelines now run inside a height-capped scroll viewport (`max-height: clamp(220px, 38vh, 340px)`) with a sticky header, smart follow-latest jump pill, and `Ctrl/Cmd+F` auto-expand; streaming turns stay stable without mid-turn collapse jumps, settle smoothly into a single-line summary bar on completion (`220ms` CSS Grid transition with scroll-anchor compensation, bottom-left quick toggle, and `autoCollapseProcessEnabled` setting), and highlight stopped or errored terminal states; the integrated floating composer keeps a persistent `Tasks | Subagents | Edits` status bar
-- **Empty-input ghost follow-up suggestions**: after each completed reply, an in-process direct HTTP(S) fast lane (`8s` ceiling, thinking disabled) or zero-token `Tip:` extractor surfaces a single-line next-step prompt as a real DOM ghost overlay (`followup-ghost-overlay`) inside an empty composer; press `Tab` or `→` to adopt without auto-submitting, with a dedicated toggle in Settings
-- **First-frame parallel silent session titles & global no-record one-shot lanes**: new sessions trigger short title generation in parallel on the first `session_init` frame via a shared in-process `/chat/completions` client (`side-chat-client.js`) with prompt-example echo rejection and out-of-band `_originalStdoutWrite` updates; `askOneShot` (powering Commit AI and Prompt Enhancer) globally enforces `--no-chat-recording` and isolated `oneshot-*` system-default overrides so helper calls never pollute session history, while `QwenInternalSessionFilter` silently hides legacy internal one-shot transcripts from history and usage analytics
-- **6-section Settings Center**: reorganized Settings into `General`, `Models & Runtime`, `AI Features`, `MCP`, `Library (Agents | Skills | Prompts)`, and `Usage` with double-layer Keep-Alive caching and 100% legacy deep-link compatibility; `Models & Runtime` adds a top-bar runtime health capsule toggle and configured / total / in-use provider group badges, while `Usage` restores 366-day pure-local session transcript analytics
-- **`Default` reasoning effort tier & independent thinking toggle**: added a `Default` effort level that respects CLI configuration without forcing non-standard `reasoning` fields onto custom OpenAI-compatible gateways, paired with an end-to-end bottom-left thinking toggle that disables reasoning via lowest-precedence system defaults without mutating `~/.qwen/settings.json`
+- **Precision Studio 视觉体系与离线可变字体**：全新深浅双槽 WCAG 2.1 自适应反差色板（支持暗色/亮色独立配色与一键恢复当前主题默认色）、`28px` 无框工具时间线与等宽数字；内置 SIL OFL 可变字体 Geist Sans 与 Geist Mono（`Geist-Variable.woff2` / `GeistMono-Variable.woff2`），与不超过 15 MB 的自定义 `.woff2` / `.ttf` / `.otf` 字体统一以 `data:font/...;base64,...` 离线内联注入，兼容 remote-mode JCEF
+- **四态限高内滚过程舱与常驻三栏底舱**：展开的思考/工具/子代理过程升级为限高内滚视口（`max-height: clamp(220px, 38vh, 340px)`），配备吸顶舱头、流式智能贴底与「最新步骤」回跳胶囊、`Ctrl/Cmd+F` 搜索自动展开定位；流式期保持稳态不因阶段性文本中途跳变，正常完结后平滑折叠为单行过程摘要条（`220ms` CSS Grid 动画并做滚动锚点补偿，支持左下角快捷开关与 `autoCollapseProcessEnabled` 配置），停止或异常中断以终态高亮收拢；悬浮输入舱底部常驻「任务 | 子代理 | 编辑」三栏状态骨架
+- **空输入框幽灵后续建议（Ghost Follow-up）**：每轮回复结束后优先经进程内 HTTP(S) 静默直连（8 秒上限、关闭思考）或 `Tip:` 零 Token 提取生成单行后续建议，以真实 DOM 叠层（`followup-ghost-overlay`）渲染在空输入框中，按 `Tab` 或 `→` 一键采纳且不误自动提交，可在设置中随时开关
+- **首帧并行静默短标题与单次调用全局禁录**：新会话在首帧 `session_init` 即与主对话流并行触发短标题生成，经共享进程内 `/chat/completions` 直连客户端（`side-chat-client.js`）静默请求、拦截示例复读并通过 `_originalStdoutWrite` 带外刷新标题；`askOneShot`（Commit AI、提示词增强等辅助链路）全局启用 `--no-chat-recording` 与独立 `oneshot-*` 系统默认覆写，绝不在历史会话中落盘脏记录，存量内部单次会话亦由 `QwenInternalSessionFilter` 在历史列表与用量看板中自动静默隐藏
+- **6 栏高内聚设置中心**：重构为「通用、模型与运行时、AI 功能、MCP、资源库（智能体 | 技能 | 提示词）、用量」6 栏架构并配双层 Keep-Alive 切页防闪烁缓存，保留 100% 旧深链兼容；「模型与运行时」顶栏新增运行时健康详情胶囊开关，供应商分组卡片展示「已配置 / 总数 / 使用中」统计胶囊；「用量」恢复纯本地 366 天会话转录实时聚合看板
+- **思考深度 `Default` 档位与独立思考开关**：新增默认思考档位 `Default`（跟随 CLI 配置，不再向自定义 OpenAI 兼容网关强制注入非标 `reasoning` 参数），并全链路打通左下角独立思考开关（关闭时通过最低优先级系统默认覆写禁用推理，不改写用户 `~/.qwen/settings.json`）
 
-Improvements:
+优化：
 
-- **Zero-Node instant history, paged cold start & bundle slimming**: session history favorites and titles are merged in-process by pure Java `HistoryLocalMetadataStore` (`mtime + size` cached, zero Node.js subprocesses), durable session indexes are reused across candidate `chats` directories and prewarmed 3s after first frame on a managed cancellable executor, and large transcripts load the latest 15 turns first; local input history stores up to 100 full prompts in `localStorage` without spawning Node per message; removing 157 retired dashboard/editor files shrinks single-file `dist/index.html` by `-13.69%` (`-1,235.71 kB`)
-- **JCEF OSR zero-ghosting & intranet cold-start resilience**: removed all `backdrop-filter: blur(...)` rules across modals and overlays and added `useOsrPortalRepaintGuard` covering modals, dialogs, dropdowns, and popovers; gated first-frame monitoring by non-OSR vs. OSR mode with a single controlled `25s` OSR reload policy (`OsrFirstFrameRetryPolicy`); fixed `BridgeDirectoryResolver` retry future deadlocks and unmounted `Restart Interface` no-ops, adding antivirus-lock backoff, `~/.qwenmate/runtime` extraction fallback, and `20s / 30s` cold-start budgets
-- **Zero-deprecation platform API compatibility (2023.3 – 2026.3.2)**: migrated terminal selection (`TerminalPlatformDataKeys` / `JBTerminalWidget` reflective lookup for Reworked & Classic terminals) and console selection (`ExecutionDataKeys` / `LangDataKeys`), replaced deprecated editor navigation with `OpenFileDescriptor.navigate(true)`, updated `QwenMateBundle` to composition delegation (`DynamicBundle(Class, String)`), migrated class navigation to `OpenSourceUtil.navigate` and URLs to `URI.create(...).toURL()`, and enforced a compiled bytecode constant-pool gate across `233.15619.7` – `263.9005.84`
-- **10-language UI localization**: updated all 10 UI locales for the bounded process pod, ghost follow-ups, dual-slot themes, and 6-section Settings Center
+- **零 Node 子进程秒开历史与大历史分页**：历史会话列表的收藏与标题合并改由纯 Java `HistoryLocalMetadataStore` 进程内直读（`mtime + size` 缓存，零 Node 子进程开销），持久化索引在全部候选 `chats` 目录间复用，并在首帧就绪 3 秒后由受管执行器后台静默预热；大历史会话首屏分页加载最新 15 轮；本地输入历史改为 `localStorage` 保存最近 100 条完整提问，彻底移除逐条消息冷起 Node 子进程切词；单文件 Webview 产物精简清退 157 个废弃文件，`dist/index.html` 体积缩减 `-13.69%`（`-1,235.71 kB`）
+- **JCEF OSR 零残影与企业内网冷启动韧性**：全站清零模态层与浮层高斯模糊（`backdrop-filter: blur(...)` 归零），加装覆盖弹窗、下拉菜单与气泡层的 OSR 卸载自动重绘守卫（`useOsrPortalRepaintGuard`）；首帧监测按非 OSR / OSR 模式差异化门控（OSR 升级为 `25s` 单次受控恢复 `OsrFirstFrameRetryPolicy`）；修复 `BridgeDirectoryResolver` 重试死锁与未挂载窗口时 `Restart Interface` 空操作，新增杀软锁退避、`~/.qwenmate/runtime` 解压回退及 `20s / 30s` 宽限超时
+- **2023.3 – 2026.3.2 跨代平台 API 零弃用清零**：运行时反射兼容 2026.3.2 新旧终端选区（`TerminalPlatformDataKeys` / `JBTerminalWidget`）与控制台选区（`ExecutionDataKeys` / `LangDataKeys`），文件与行区间跳转全面迁移至 `OpenFileDescriptor.navigate(true)`，完成 `DynamicBundle(Class, String)` 组合委托、`OpenSourceUtil.navigate` 与 `URI.create(...).toURL()` 升级，并将字节码常量池弃用 / override-only 检查纳入构建硬阻断门禁
+- **10 国语言全量对齐**：同步补齐限高过程舱、幽灵后续建议、双槽配色与 6 栏设置中心的多语言文案
 
-Fixed:
+修复：
 
-- Fixed AI session titles failing to generate on third-party providers (DeepSeek, MiMo, etc.) by forwarding the active session model, preserving `cwd`, disabling thinking, and stripping `@path` tokens
-- Fixed legacy session user prompts collapsing into a single process block by preventing blank `displayText` overwrites, supporting legacy `human` / `user` record variants, and tightening synthetic CLI command frame matching
-- Fixed restored historical tool blocks spinning indefinitely, corrected `callId` result pairing, and deduplicated streamed thinking snapshots
-- Fixed the reasoning-effort submenu closing prematurely on hover when overlapping the model list in narrow tool windows (`#1`)
-- Fixed file-open navigation with inverted line ranges (e.g., `Main.java:60-40`) failing as file-not-found instead of placing the caret at the start line
-- Fixed `McpMarketplaceHttpClient.toUrl` throwing an unchecked `NullPointerException` on blank URLs so stale local marketplace cache fallback remains reliable
-- Fixed `Settings → Usage` mounting a retired placeholder component instead of Qwen's local usage analytics
+- 修复第三方服务商模型（DeepSeek / MiMo 等）下 AI 会话标题无法生成的问题（补齐当前会话模型透传、`cwd` 保留、`disableThinking` 与 `@path` 引用剥离）
+- 修复存量历史会话中人类提问丢失并坍缩成单个过程块的问题（空白 `displayText` 不再覆盖消息正文，兼容旧 `human` / `user` 记录变体，命令过滤收紧为精确 CLI 合成帧匹配）
+- 修复恢复历史会话时命令块永久转圈与工具结果 `callId` 配对错位问题，并消除流式思考快照重复
+- 修复窄工具窗口下思考强度二级菜单与模型列表重叠时的悬停误关问题（`#1`）
+- 修复打开文件携带倒置行区间（如 `Main.java:60-40`）时报错找不到文件的问题，现自动归一化并定位至起始行
+- 修复 `McpMarketplaceHttpClient.toUrl` 传入空白地址时抛出未受检 `NullPointerException` 的边界问题，确保本地市场缓存降级稳健生效
+- 修复「用量」设置页误挂废弃占位组件导致 Qwen 本地用量数据不展示的问题
 
 ##### 1.1.1 (2026-10-27)
 
-Maintenance release focused on slash-command UX and Skills: `/model` is now handled by the GUI with a global-default picker, and the Skills page manages custom commands as well as skills.
+维护版本，聚焦斜杠命令体验与 Skills：`/model` 改由界面本地处理并提供全局默认模型弹窗，Skills 页同时管理自定义命令。
 
-Added:
+新增：
 
-- `/model` is handled locally instead of being forwarded to the CLI (which only replied with usage text): the bare command opens a bottom-sheet single select for the CLI's global default model, built from the `modelProviders` catalog in `~/.qwen/settings.json` with the current default checked; picking a model writes it immediately and closes the sheet, with a hint that session-only switching stays in the model selector below the input box
-- `/model <model-id>` switches the current session model locally; `/model --global <model-id>` persists the default (`model.name` / `model.baseUrl`, with the auth protocol kept in sync); `--fast` / `--project` are rejected locally with a hint and never forwarded; all forms also work while a turn is loading
-- Settings → Skills now has Skills/Commands tabs: custom commands are scanned from `~/.qwen/commands` and `.qwen/commands`, with all/global/project counts, search, expanded frontmatter, and one-click editing in the IDE
+- `/model` 不再转发给 CLI（headless 只回一段用法文本）：无参命令弹出底部半弹窗，单选 Qwen Code 的全局默认模型；列表来自 `~/.qwen/settings.json` 的 `modelProviders` 并标出当前默认，点击即写入并关闭，同时提示"仅当前会话生效可用输入框下方的模型选择"
+- `/model <model-id>` 在本地切换当前会话模型；`/model --global <model-id>` 写入全局默认（`model.name` / `model.baseUrl`，并同步认证协议）；`--fast` / `--project` 本地提示暂不支持、绝不转发；以上形式在任务进行中也立即生效
+- 设置 → Skills 新增 Skills/命令 Tab：扫描 `~/.qwen/commands` 与项目 `.qwen/commands` 的自定义命令，提供全部/全局/项目计数、搜索、frontmatter 展开与一键在 IDE 中编辑
 
-Improvements:
+优化：
 
-- Default-model writes go through the same JSONC-preserving settings writer as the Providers page: comments, indentation, line endings, and BOM survive, and the model catalog refreshes so the selector's "current" badge follows the new default without a restart
-- The typed `/model --global <id>` form resolves the provider bucket from the cached catalog, so ids shared across buckets still write the right endpoint
-- Added copy for all 10 UI languages plus unit tests for command routing, the dialog, the settings-writer op, and Java dispatch
+- 默认模型写入复用「供应商管理」页的 JSONC 写入器：注释、缩进、换行与 BOM 全部保留；写入成功后自动刷新模型目录，选择器的"当前"徽标无需重启即可更新
+- `/model --global <id>` 会从已缓存的模型目录解析供应商桶，同名模型跨桶时也能写到正确端点
+- 补齐 10 种界面语言文案，并为命令路由、弹窗、写入 op 与 Java 分发补充单元测试
 
-Fixed:
+修复：
 
-- `/model` no longer burns a full turn on the raw "Current model: …" reply; the command never reaches the backend
+- `/model` 不再消耗一整轮并返回 "Current model: …" 的原始文本，命令不再发往后端
 
 ##### 1.1.0 (2026-10-17)
 
-Second stable release. The headline addition is a fully visual provider and model configuration for the Qwen Code CLI; the message-queue and usage-dimension work from 1.1.0-beta1 ships in the same release.
+第二个正式版本。最大新增是模型供应商与模型的可视化配置；1.1.0-beta1 的消息排队与用量维度能力随本次一并发布。
 
-Added:
+新增：
 
-- Providers page upgraded from a read-only view to full visual configuration: connect, reconnect, and remove the 13 CLI-preset providers (Alibaba ModelStudio, third-party services, and Custom), and configure protocol (OpenAI / Anthropic / Gemini compatible), Wire API, endpoint, API key, model IDs (searchable preset list or custom), and advanced options (thinking, context window, max_tokens, modalities)
-- Model entries can be added, edited, and removed across the full ModelConfig field set (identity, route and credentials, generation config, extra_body, custom headers); custom provider buckets and standalone models are listed and editable at model level
-- API key status badges (configured / env variable reference / from shell environment / not set) with an explicit two-step "clear key" action; saved keys are never echoed back and the input is a password field
-- Provider groups can be collapsed, model configuration syncs automatically, and a MiMo Token Plan preset is included
-- Configuration is written to the user-level `~/.qwen/settings.json` through a port of the CLI's own algorithm, preserving comments, indentation, line endings, and BOM; writes are validated and published atomically with a recovery copy kept on failure, and deletions cascade like the CLI (active selection cleared, auxiliary models and fallbacks cleaned up, keys still referenced elsewhere kept)
-- Message queue UX: queued messages can be put back into the input box one by one or all at once (existing drafts and image attachments are kept); the queue header shows the queued count and "sends when the current task finishes"; new Ctrl+Q queue shortcut (parity with the Qwen Code CLI)
-- Usage statistics dimensions: switch between All / By project / By session, with time windows and charts following the dimension (the session dimension shows the selected session for the whole page, and the trend line only for sessions spanning multiple days)
-- New "Documentation" entry in the tool window title bar that opens the help site; the open-source banner button is "View on GitHub" again
+- 「供应商管理」页由只读视图升级为完整可视化配置：连接、重连、删除 13 项 CLI 预置供应商（Alibaba ModelStudio / 第三方服务商 / 自定义接入），配置协议（OpenAI / Anthropic / Gemini 兼容）、Wire API、端点、API Key、模型（可搜索的预置列表或自定义 ID）与高级项（思考、上下文窗口、max_tokens、模态）
+- 模型条目可增、改、删，覆盖 ModelConfig 全字段（标识、路由与凭据、生成配置、extra_body、自定义请求头）；自定义 Provider 桶与独立模型也会列出，支持模型级编辑
+- API Key 状态徽标（已配置 / 引用环境变量 / 来自 Shell 环境 / 未设置），另提供两步确认的「清除密钥」；已存密钥永不回显，输入框为密码型
+- 供应商分组可折叠，模型配置自动同步，新增 MiMo Token Plan 预置
+- 改动写入**用户级** `~/.qwen/settings.json`，由移植自 CLI 的算法执行：注释、缩进、换行与 BOM 全部保持，写前校验 + 原子发布 + 失败保留恢复副本；删除级联与 CLI 一致（清除活动选择、清理辅助模型与回退引用、保留仍被引用的密钥）
+- 消息队列体验：排队消息可单条放回输入框编辑、一键全部放回（不丢已输入草稿与图片附件）；队列标题显示排队条数与"当前任务结束后自动发送"说明；新增 Ctrl+Q 排队快捷键（对齐 Qwen Code CLI）
+- 用量统计新增统计维度：全量 / 按项目 / 按会话三选一，时间窗口与图表随维度联动（会话维度展示所选会话的统计，跨天会话才显示趋势线）
+- 工具窗口标题栏新增"查阅文档"入口，一键打开帮助文档站；开源横幅按钮改回"查看 GitHub"
 
-Fixed:
+修复：
 
-- Pasting an image file with Ctrl+V in the chat window did nothing (image files now render as thumbnail attachments, see Improvements below)
-- Pasting a screenshot turned the message into a long JSON blob that filled the context window: images are now saved to a temp file and referenced via @path, and the CLI reads the image into the message on send (same mechanism as the Qwen Code CLI); bubbles show the @image path instead of rendering the image, and the first message no longer duplicates after sending an image
-- Pasting an image did not show the thumbnail immediately and could freeze or hang the UI: image reading and preview generation moved off the UI thread, and only a small preview is transferred
-- Sending an image file made the model recognize the same image twice and duplicate its content
-- The first image message in a new session rendered two bubbles
-- The first bubble after sending an image lacked the @image path reference and only appeared after clicking "Load earlier messages" (which then looked duplicated): the @image path now shows at send time
-- The context usage percentage stopped updating while a task was running: usage is now pushed per turn with a CLI snapshot fallback, so it refreshes live
-- The context percentage read too high under a warm cache: the metric now uses a single input value and no longer double-counts cache reads
+- 修复复制图片文件后在聊天窗口 Ctrl+V 无法粘贴的问题（图片文件现渲染为缩略图附件，见下方"优化"）
+- 修复粘贴截图发送后图片变成一大段 JSON 文本、占满上下文窗口的问题：图片改为保存为临时文件并以 @路径 引用发送，CLI 发送前自动把图片读入消息（与 Qwen Code CLI 的图片引用机制一致）；消息气泡统一显示 @图片路径不再渲染图片，并修复发送图片消息后首条消息重复显示的问题
+- 修复粘贴图片后输入框缩略图不立即渲染、页面卡顿甚至卡死的问题：图片读取与预览生成移出界面线程，界面只传输小尺寸预览图
+- 修复复制图片文件发送时同一张图被模型识别为两张、重复识别内容的问题
+- 修复新会话首轮图片消息重复渲染两条气泡的问题
+- 修复发送图片消息后首个气泡缺少 @图片路径引用、需点击"加载更早消息"才显示（并因此出现重复气泡）的问题：现在发送时即显示 @图片路径
+- 修复上下文用量占比在任务进行中长时间不更新的问题：按轮推送 usage 并补 CLI 快照兜底，任务运行时占比同步刷新
+- 修复暖缓存下上下文占比虚高的问题：占比口径改为 input 单值，不再把缓存读取重复计入
 
-Improvements:
+优化：
 
-- Unified the two image channels (screenshot paste vs. Explorer file copy): copied image files now render as thumbnails in the input box (same as screenshots, carrying the original file name and path) instead of inserting an @file reference; bubbles consistently show @path + text and no longer render inline images or the CLI-expanded "Content from referenced files" wrapper
-- @path references to images outside the workspace (e.g. an external image path pasted into chat) are copied to temp files and inlined before sending, so the model sees the image directly without an extra file-read round trip
-- Provider writes refuse to touch a broken or read-only settings.json, reject reserved keys, and keep the rest of the file byte-for-byte intact; API keys are passed to the local Node service over stdin and never logged
+- 统一截图粘贴与 Explorer 复制图片两种贴图方式的行为：复制的图片文件现在也渲染为输入框缩略图（与截图一致，携带原文件名与路径），而不再插入 @文件引用；气泡统一显示 @路径 + 文字，不再渲染内联图片或 CLI 展开的 "Content from referenced files" 包裹内容
+- 工作区外的图片 @路径引用（如聊天中直接 @ 粘贴的外部图片路径）发送前自动复制为临时文件内联展开，模型直接看到图片，不再多一轮读文件
+- 供应商写入拒绝触碰损坏或只读的 settings.json，拒绝保留字段，文件中其余内容逐字节保持；API Key 经 stdin 传给本机 Node 服务，不落日志
 
 ##### 1.1.0-beta1 (2026-10-16)
 
-Added:
+新增：
 
-- Message queue UX: queued messages can be put back into the input box one by one or all at once (existing drafts and image attachments are kept); the queue header shows the queued count and "sends when the current task finishes"; new Ctrl+Q queue shortcut (parity with the Qwen Code CLI)
-- Usage statistics dimensions: switch between All / By project / By session, with time windows and charts following the dimension (the session dimension shows the selected session for the whole page, and the trend line only for sessions spanning multiple days)
-- New "Documentation" entry in the tool window title bar that opens the help site; the open-source banner button is "View on GitHub" again
+- 消息队列体验：排队消息可单条放回输入框编辑、一键全部放回（不丢已输入草稿与图片附件）；队列标题显示排队条数与"当前任务结束后自动发送"说明；新增 Ctrl+Q 排队快捷键（对齐 Qwen Code CLI）
+- 用量统计新增统计维度：全量 / 按项目 / 按会话三选一，时间窗口与图表随维度联动（会话维度展示所选会话的统计，跨天会话才显示趋势线）
+- 工具窗口标题栏新增"查阅文档"入口，一键打开帮助文档站；开源横幅按钮改回"查看 GitHub"
 
-Fixed:
+修复：
 
-- Pasting an image file with Ctrl+V in the chat window did nothing (image files now render as thumbnail attachments, see Improvements below)
-- Pasting a screenshot turned the message into a long JSON blob that filled the context window: images are now saved to a temp file and referenced via @path, and the CLI reads the image into the message on send (same mechanism as the Qwen Code CLI); bubbles show the @image path instead of rendering the image, and the first message no longer duplicates after sending an image
-- Pasting an image did not show the thumbnail immediately and could freeze or hang the UI: image reading and preview generation moved off the UI thread, and only a small preview is transferred
-- Sending an image file made the model recognize the same image twice and duplicate its content
-- The first image message in a new session rendered two bubbles
-- The first bubble after sending an image lacked the @image path reference and only appeared after clicking "Load earlier messages" (which then looked duplicated): the @image path now shows at send time
-- The context usage percentage stopped updating while a task was running: usage is now pushed per turn with a CLI snapshot fallback, so it refreshes live
-- The context percentage read too high under a warm cache: the metric now uses a single input value and no longer double-counts cache reads
+- 修复复制图片文件后在聊天窗口 Ctrl+V 无法粘贴的问题（图片文件现渲染为缩略图附件，见下方"优化"）
+- 修复粘贴截图发送后图片变成一大段 JSON 文本、占满上下文窗口的问题：图片改为保存为临时文件并以 @路径 引用发送，CLI 发送前自动把图片读入消息（与 Qwen Code CLI 的图片引用机制一致）；消息气泡统一显示 @图片路径不再渲染图片，并修复发送图片消息后首条消息重复显示的问题
+- 修复粘贴图片后输入框缩略图不立即渲染、页面卡顿甚至卡死的问题：图片读取与预览生成移出界面线程，界面只传输小尺寸预览图
+- 修复复制图片文件发送时同一张图被模型识别为两张、重复识别内容的问题
+- 修复新会话首轮图片消息重复渲染两条气泡的问题
+- 修复发送图片消息后首个气泡缺少 @图片路径引用、需点击"加载更早消息"才显示（并因此出现重复气泡）的问题：现在发送时即显示 @图片路径
+- 修复上下文用量占比在任务进行中长时间不更新的问题：按轮推送 usage 并补 CLI 快照兜底，任务运行时占比同步刷新
+- 修复暖缓存下上下文占比虚高的问题：占比口径改为 input 单值，不再把缓存读取重复计入
 
-Improvements:
-- Unified the two image channels (screenshot paste vs. Explorer file copy): copied image files now render as thumbnails in the input box (same as screenshots, carrying the original file name and path) instead of inserting an @file reference; bubbles consistently show @path + text and no longer render inline images or the CLI-expanded "Content from referenced files" wrapper
-- @path references to images outside the workspace (e.g. an external image path pasted into chat) are copied to temp files and inlined before sending, so the model sees the image directly without an extra file-read round trip
-
+优化：
+- 统一截图粘贴与 Explorer 复制图片两种贴图方式的行为：复制的图片文件现在也渲染为输入框缩略图（与截图一致，携带原文件名与路径），而不再插入 @文件引用；气泡统一显示 @路径 + 文字，不再渲染内联图片或 CLI 展开的 "Content from referenced files" 包裹内容
+- 工作区外的图片 @路径引用（如聊天中直接 @ 粘贴的外部图片路径）发送前自动复制为临时文件内联展开，模型直接看到图片，不再多一轮读文件
 ##### 1.0.0 (2026-10-13)
 
-First stable release. Visual GUI for Qwen Code, a JetBrains IDE plugin, MIT licensed.
+首个正式版本。Qwen Code 可视化 GUI，JetBrains IDE 插件，MIT 开源。
 
-Features:
+功能：
 
-- Intelligent conversation: streaming output with thinking display; @ file references, # agent invocation, ! prompt insertion; image attachments; prompt enhancer
-- Reasoning effort: five tiers (low / medium / high / xhigh / max) from the input box menu or the `/effort` command, with an interactive selector on Enter
-- Usage statistics: local token consumption, sessions/requests/tool calls, lines of code changed, model share, skill ranking, daily trend and heatmap, switchable across today / 7 days / 30 days
-- Code Diff: visual comparison of changes with navigation into the editor
-- Session management: history, restore, favorites, search, export, AI-generated session titles
-- IDE integration: editor popup actions to send selected code (Ctrl+Alt+K / Cmd+Alt+K), quick fix (Ctrl+Shift+Q), file tree and console sending, run/debug output monitoring
-- Commit AI: one-click Git commit messages in the commit panel
-- MCP servers: built-in marketplace browsing, add/edit/remove, connection status and tool lists
-- Skills: browse and manage Qwen Code skills
-- Slash commands: aligned with the full Qwen Code command set, calibrated by the runtime list; unsupported commands are reported locally
-- Managed memory: toggle in the input box settings popover (off by default), fixing the long wait after a turn ends
-- Approval dialogs before the AI edits files or performs sensitive actions
-- Appearance and i18n: light/dark themes, IDE font sync, 10 UI languages, Chinese by default
-- SDK dependency management: online install, update, and rollback of the Qwen Code SDK, offline packages supported
-- CLI detection: read-only detection of the locally installed qwen CLI
-- Qwen config (read-only): reads ~/.qwen/settings.json to show the model catalog and current model; authentication stays with the Qwen Code CLI and cannot be edited in the plugin
+- 智能对话：流式输出与思考过程展示；@ 引用文件、# 唤起智能体、! 插入提示词；图片附件；提示词增强
+- 思考强度：输入框菜单与 `/effort` 命令选择 low / medium / high / xhigh / max 五档，输入 `/effort` 回车弹出选择器
+- 用量统计：设置页展示本机 token 消耗、会话/请求/工具调用、代码改动行数、模型占比、技能排行、每日趋势与热力图，支持今日/7 天/30 天切换
+- 代码 Diff：可视化对比改动，并跳转到编辑器中定位
+- 会话管理：历史记录、恢复、收藏、搜索、导出，AI 自动生成会话标题
+- IDE 集成：编辑器右键发送选中代码（Ctrl+Alt+K / Cmd+Alt+K）、快速修复（Ctrl+Shift+Q）、文件树与控制台发送、运行/调试输出监听
+- Commit AI：在 Git 提交面板一键生成提交信息
+- MCP 服务器：内置市场浏览、增删改配置、连接状态与工具列表
+- Skills：浏览与管理 Qwen Code 技能
+- 斜杠命令：对齐 Qwen Code 全量命令表，运行时可用命令为准，不支持的命令本地直接提示
+- 托管记忆：输入框配置弹层提供开关，默认关闭，修复对话结束后的长时间等待
+- 权限审批：AI 执行文件修改等敏感操作前弹窗确认
+- 外观与国际化：深色/浅色主题、IDE 字体同步、10 种界面语言，默认界面语言为中文
+- SDK 依赖管理：在线安装、更新、回退 Qwen Code SDK，支持离线安装包
+- CLI 检测：只读检测本机 qwen 命令行的安装状态
+- Qwen 配置（只读）：读取 ~/.qwen/settings.json 展示模型目录与当前模型，认证由 Qwen Code CLI 管理，插件不提供修改入口
 
-Fixed:
+修复：
 
-- Fixed a completely blank chat panel after rebooting the machine (restarting the IDE did not help): the tool window title bar now has a refresh button (same entry in the gear menu and the startup-failure panel) that rebuilds the interface in one click, and failed startup retries are no longer silent
-- Fixed the reasoning effort selected in the input box not taking effect; it now applies to that turn and the rest of the conversation
-- Fixed a long spinner after a turn ends; the first response also arrives faster
-- Fixed the same error message being shown multiple times after a failure
-- Fixed slash commands unsupported in the current mode only failing after a full turn
-- Fixed the UI becoming unresponsive when pasting an image as a message
-- Fixed errors when typing `/mcp` and `/skills` (they now jump to the matching settings page) and a crash when resuming a session that starts with a slash command
-- Fixed offline packaging picking a stale package instead of the newest by modification time
+- 修复重启电脑后聊天界面完全白屏、重启 IDE 也无效的问题：工具窗口标题栏新增刷新按钮（齿轮菜单与启动失败面板提供同一入口），一键重建界面，启动自动重试失败不再无提示
+- 修复输入框设置的思考强度不生效的问题，设置后对该轮及后续对话全程生效
+- 修复一轮对话结束后长时间转圈等待的问题，首轮响应更快
+- 修复操作失败时同一条错误信息重复显示多条的问题
+- 修复发送当前模式不支持的斜杠命令要等一整轮才报错的问题
+- 修复粘贴图片作为消息发送时界面无响应的问题
+- 修复输入 `/mcp`、`/skills` 报错的问题，现在跳转到对应设置页；修复以斜杠命令开场的会话恢复时崩溃退出的问题
+- 修复离线打包选包不按修改时间取最新、陈旧版本劫持载荷的问题
 
-Improvements:
+优化：
 
-- Various UX improvements
+- 若干体验优化
 
 ##### 1.0.0-beta3 (2026-10-11)
 
-Added:
+新增：
 
-- Click-to-select slash commands: typing `/effort` and pressing Enter opens the reasoning-effort selector (mirroring the CLI's interactive picker), linked to the input box "reasoning effort" menu across five tiers (low / medium / high / xhigh / max)
+- 斜杠命令点击选择：直接输入 `/effort` 回车即可弹出思考强度选择器（对应 CLI 的交互选择界面），与输入框“思考强度”菜单同源联动，支持 low / medium / high / xhigh / max 五档
 
-Fixed:
+修复：
 
-- Fixed the reasoning effort selected in the input box not taking effect; it now applies to that turn and the rest of the conversation
-- Fixed the same error message being shown multiple times after a failure; only one is shown now
-- Fixed sending unsupported commands like `/rename` only failing after a full turn; they are now rejected locally with a list of available commands
-- Fixed the UI becoming unresponsive when pasting an image as a message
-- Fixed errors when typing `/mcp` and `/skills` (they now jump to the matching settings page) and a crash when resuming a session that starts with a slash command
+- 修复输入框设置的思考强度不生效的问题，设置后对该轮及后续对话全程生效
+- 修复操作失败时同一条错误信息重复显示多条的问题，现在只显示一条
+- 修复发送 `/rename` 等当前模式不支持的命令要等一整轮才报错的问题，现在本地直接提示并告知可用命令
+- 修复粘贴图片作为消息发送时界面无响应的问题
+- 修复直接输入 `/mcp`、`/skills` 报错的问题，现在会跳转到对应设置页；修复以斜杠命令开场的会话恢复时崩溃退出的问题
 
-Improvements:
+优化：
 
-- Various UX improvements
+- 若干体验优化
 
 ##### 1.0.0-beta2 (2026-10-10)
 
-Added:
+新增：
 
-- Usage statistics: a new [Usage Stats] settings page parsing local Qwen Code usage data, showing token consumption, sessions/requests/tool calls, lines of code changed, model share, skill ranking, daily trend line and heatmap, switchable across today / 7 days / 30 days with manual refresh; shows a version notice when Qwen Code is older than 0.18.0 (which records no usage data)
-- Managed memory toggle: a quick toggle in the chat input settings popover, injected via the system-defaults layer (off by default), fixing the long wait after a turn ends
-- Slash commands: aligned with the full Qwen Code command set and calibrated against the runtime list, so the actually available commands win
+- 用量统计：设置页新增【用量统计】菜单页，解析本机 Qwen Code 本地用量数据，展示 token 消耗、会话/请求/工具调用、代码改动行数、模型占比、技能排行、每日趋势折线与热力图，支持今日/7 天/30 天切换与手动刷新；Qwen Code 低于 0.18.0（不记录用量数据）时页面给出版本提醒
+- 托管记忆开关：对话输入框配置弹层新增托管记忆快捷开关，经 system-defaults 层注入配置（默认关闭），修复对话结束后长时间等待问题
+- 斜杠命令：对齐 Qwen Code 全量命令表，并接入 CLI 运行时名单校准，运行时实际可用命令为准
 
-Fixed:
+修复：
 
-- Fixed the status bar staying in "waiting" after a turn ends; the daemon and SDK are prewarmed as soon as the frontend is ready, so the first response arrives faster
-- Fixed offline packaging picking a stale package instead of the newest by modification time
+- 修复一轮对话结束后状态栏一直停留在等待中的问题；前端就绪即预热 daemon 与 SDK，首轮响应更快
+- 修复离线打包选包不按修改时间取最新、陈旧版本劫持载荷的问题
 
-Improvements:
+优化：
 
-- Various UX improvements
+- 若干体验优化
 
 ##### 1.0.0-beta1 (2026-10-07)
 
-First release. Visual GUI for Qwen Code, a JetBrains IDE plugin, MIT licensed.
+首个版本。Qwen Code 可视化 GUI，JetBrains IDE 插件，MIT 开源。
 
-Features:
+功能：
 
-- Intelligent conversation: streaming output with thinking display; @ file references, # agent invocation, ! prompt insertion; image attachments; prompt enhancer
-- Code Diff: visual comparison of changes with navigation into the editor
-- Session management: history, restore, favorites, search, export, AI-generated session titles
-- IDE integration: editor popup actions to send selected code (Ctrl+Alt+K / Cmd+Alt+K), quick fix (Ctrl+Shift+Q), file tree and console sending, run/debug output monitoring
-- Commit AI: one-click Git commit messages in the commit panel
-- MCP servers: built-in marketplace browsing, add/edit/remove, connection status and tool lists
-- Skills: browse and manage Qwen Code skills
-- Approval dialogs before the AI edits files or performs sensitive actions
-- Appearance and i18n: light/dark themes, IDE font sync, 10 UI languages, Chinese by default
-- SDK dependency management: online install, update, and rollback of the Qwen Code SDK, offline packages supported
-- CLI detection: read-only detection of the locally installed qwen CLI
-- Qwen config (read-only): reads ~/.qwen/settings.json to show the model catalog and current model; authentication stays with the Qwen Code CLI and cannot be edited in the plugin
+- 智能对话：流式输出与思考过程展示；@ 引用文件、# 唤起智能体、! 插入提示词；图片附件；提示词增强
+- 代码 Diff：可视化对比改动，并跳转到编辑器中定位
+- 会话管理：历史记录、恢复、收藏、搜索、导出，AI 自动生成会话标题
+- IDE 集成：编辑器右键发送选中代码（Ctrl+Alt+K / Cmd+Alt+K）、快速修复（Ctrl+Shift+Q）、文件树与控制台发送、运行/调试输出监听
+- Commit AI：在 Git 提交面板一键生成提交信息
+- MCP 服务器：内置市场浏览、增删改配置、连接状态与工具列表
+- Skills：浏览与管理 Qwen Code 技能
+- 权限审批：AI 执行文件修改等敏感操作前弹窗确认
+- 外观与国际化：深色/浅色主题、IDE 字体同步、10 种界面语言，默认界面语言为中文
+- SDK 依赖管理：在线安装、更新、回退 Qwen Code SDK，支持离线安装包
+- CLI 检测：只读检测本机 qwen 命令行的安装状态
+- Qwen 配置（只读）：读取 ~/.qwen/settings.json 展示模型目录与当前模型，认证由 Qwen Code CLI 管理，插件不提供修改入口

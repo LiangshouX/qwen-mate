@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.md">English</a> · <a href="https://liangshoux.github.io/qwen-mate/">在线帮助文档</a> · <a href="https://plugins.jetbrains.com/plugin/34842">JetBrains 插件市场</a> · <a href="./CHANGELOG.zh-CN.md">更新日志</a>
+  <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.md">English</a> · <a href="https://liangshoux.github.io/qwen-mate/">在线帮助文档</a> · <a href="https://plugins.jetbrains.com/plugin/34842">JetBrains 插件市场</a> · <a href="./CHANGELOG.md">更新日志</a>
 </p>
 
 QwenMate 不复刻封闭的私有 Agent 内核，也不架设任何云端中转服务器。底层任务规划、代码读写、命令执行与 MCP 工具调用，全部由本机运行的官方 `@qwen-code/sdk` 通过 `query()` 接口直接驱动——SDK 已内置 Qwen Code CLI，底层经双向 `stream-json` stdio 协议通信，无需受限于标准 ACP 的通用子集裁剪。
@@ -102,7 +102,7 @@ QwenMate 负责把这套终端智能体工作流与 JetBrains IDE 深度缝合�
 | [架构与技术设计](./docs/技术设计文档.md) | 贡献者 / 架构审阅 | Java 宿主层、React Webview 与 `ai-bridge` 三层设计、线程模型与启动状态机 |
 | [ACP 能力矩阵](./docs/ACP能力矩阵.md) | 贡献者 / 协议对照 | 标准 ACP 通道与 QwenMate SDK 直连路径的能力边界对比及 Java SDK 演进评估 |
 | [跨版本兼容性门禁](./docs/compatibility/README.md) | 维护者 / 发布审阅 | 2023.3 – 2026.3.2 反射兼容策略、IDE 验证矩阵与字节码零弃用扫描脚本 |
-| [更新日志](./CHANGELOG.zh-CN.md) | 全体用户 | 各版本新增特性、体验优化与问题修复记录 |
+| [更新日志](./CHANGELOG.md) | 全体用户 | 各版本新增特性、体验优化与问题修复记录 |
 
 ---
 
